@@ -103,6 +103,11 @@ TidalSwift obviously supports the macOS Dark Mode.
 
 
 
+## Acknowledgements
+
+- **[Tonal](https://ton.al)** (International Classical Music Database) — UI design inspiration.
+- **Melvin Gundlach ([@melgu](https://github.com/melgu))** — author of upstream [TidalSwift](https://github.com/melgu/TidalSwift), [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib), and [UpdateNotification](https://github.com/melgu/UpdateNotification).
+
 ## License
 
 TidalSwift is licensed under the [GNU General Public License v3.0](LICENSE).

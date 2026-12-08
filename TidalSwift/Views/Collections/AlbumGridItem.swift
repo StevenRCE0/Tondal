@@ -1,0 +1,192 @@
+//
+//  AlbumGridItem.swift
+//  TidalSwift
+//
+//  Created by Melvin Gundlach on 01.08.20.
+//  Copyright © 2020 Melvin Gundlach. All rights reserved.
+//
+
+import SwiftUI
+import TidalSwiftLib
+import OSLog
+
+private let logger = Logger(category: "AlbumGridItem")
+
+struct AlbumGridItem: View {
+	let album: Album
+	let showArtists: Bool
+	let showReleaseDate: Bool
+	let session: Session
+	let player: Player
+	
+	@Environment(ViewState.self) private var viewState
+	@Environment(Offline.self) private var offline
+	@Environment(\.columnIndex) private var columnIndex
+	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
+	/// Set inside a grid, which grows its items to fill the width
+	@Environment(\.gridItemSize) private var gridFillSize
+	
+	private var itemSize: CGFloat {
+		gridFillSize ?? CGFloat(gridItemSize)
+	}
+	
+	private var isOffline: Bool {
+		offline.isAlbumOffline(album: album)
+	}
+	
+	init(album: Album, showArtists: Bool, showReleaseDate: Bool = false, session: Session, player: Player) {
+		self.album = album
+		self.showArtists = showArtists
+		self.showReleaseDate = showReleaseDate
+		self.session = session
+		self.player = player
+	}
+	
+	private var isInHierarchy: Bool {
+		viewState.stack.contains { $0.viewType == .album && $0.album == album }
+	}
+	
+	var body: some View {
+		VStack(alignment: .leading, spacing: 6) {
+			ZStack(alignment: .bottomTrailing) {
+				if let albumUrl = album.getCoverUrl(session: session, resolution: 640) {
+					AsyncImage(url: albumUrl, maxPixelSize: 360)
+					.aspectRatio(contentMode: .fill)
+					.frame(width: itemSize, height: itemSize)
+					.cornerRadius(CORNERRADIUS)
+					.accessibilityHidden(true)
+				} else {
+					ZStack {
+						Rectangle()
+							.fill(Color.primary.opacity(0.08))
+							.frame(width: itemSize, height: itemSize)
+							.cornerRadius(CORNERRADIUS)
+						if album.streamReady ?? false {
+							Text(album.title)
+								.foregroundStyle(.primary)
+								.multilineTextAlignment(.center)
+								.lineLimit(5)
+								.padding(8)
+								.frame(width: itemSize)
+						} else {
+							Text("Album not available")
+								.foregroundStyle(.secondary)
+								.multilineTextAlignment(.center)
+								.frame(width: itemSize)
+						}
+					}
+				}
+				if isOffline {
+					Image(systemName: "arrow.down.circle.fill")
+						.font(.system(size: 16))
+						.foregroundStyle(.white)
+						.padding(6)
+						.background(Circle().fill(Color.black.opacity(0.45)))
+						.padding(6)
+				}
+			}
+			VStack(alignment: .leading, spacing: 2) {
+				HStack(alignment: .top, spacing: 4) {
+					Text(album.title)
+						.font(.system(size: 13))
+						.lineLimit(2)
+					if album.hasAttributes {
+						album.attributeHStack
+							.font(.system(size: 11))
+							.layoutPriority(1)
+					}
+				}
+				if showArtists {
+					if let artists = album.artists { // Multiple Artists
+						Text(artists.formArtistString())
+							.font(.system(size: 12))
+							.foregroundStyle(Color.secondary)
+							.lineLimit(1)
+					} else if let artist = album.artist { // Single Artist
+						Text(artist.name)
+							.font(.system(size: 12))
+							.foregroundStyle(Color.secondary)
+							.lineLimit(1)
+					} else {
+						Text("Unknown Artist")
+							.font(.system(size: 12))
+							.foregroundStyle(Color.secondary)
+							.lineLimit(1)
+					}
+				}
+				if showReleaseDate, let releaseDate = album.releaseDate {
+					Text(DateFormatter.dateOnly.string(from: releaseDate))
+						.font(.system(size: 11))
+						.foregroundStyle(.tertiary)
+						.lineLimit(1)
+				}
+			}
+			.frame(width: itemSize, alignment: .leading)
+		}
+		.padding(6)
+		.background(
+			RoundedRectangle(cornerRadius: 6, style: .continuous)
+				.fill(isInHierarchy ? Color.accentColor.opacity(0.12) : Color.clear)
+		)
+		.overlay(
+			RoundedRectangle(cornerRadius: 6, style: .continuous)
+				.strokeBorder(isInHierarchy ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1.5)
+		)
+		.help(toolTipString)
+		.onTapGesture(count: 2, perform: play)
+		.onTapGesture(count: 1, perform: open)
+		.accessibilityElement(children: .combine)
+		.accessibilityAddTraits(.isButton)
+		.accessibilityAction(.default, open)
+		.accessibilityAction(named: "Play", play)
+		.contextMenu {
+			AlbumContextMenu(album: album, session: session, player: player)
+		}
+	}
+	
+	private func open() {
+		logger.debug("First Click. \(album.title)")
+		if album.streamReady ?? false {
+			viewState.navigate(to: [.album(id: album.id, album: album)], from: columnIndex)
+		}
+	}
+	
+	private func play() {
+		logger.debug("Second Click. \(album.title)")
+		player.add(album: album, .now)
+		viewState.navigate(to: [.album(id: album.id, album: album)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+	}
+	
+	private var toolTipString: String {
+		var s = album.title
+		if let artists = album.artists {
+			s += " – \(artists.formArtistString())"
+		}
+		return s
+	}
+}
+
+extension Album {
+	var attributeHStack: some View {
+		HStack(spacing: 2) {
+			if explicit ?? false {
+				Image(systemName: "e.square")
+			}
+			if hasHiRes {
+				Image(systemName: "m.square.fill")
+			} else if audioModes?.contains(.sony360RealityAudio) ?? false {
+				Image(systemName: "headphones")
+			} else if audioModes?.contains(.dolbyAtmos) ?? false {
+				Image(systemName: "hifispeaker.fill")
+			}
+		}
+		.secondaryIconColor()
+	}
+	
+	var hasAttributes: Bool {
+		explicit ?? false ||
+			hasHiRes ||
+			audioModes?.contains(.sony360RealityAudio) ?? false ||
+			audioModes?.contains(.dolbyAtmos) ?? false
+	}
+}

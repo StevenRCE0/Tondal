@@ -1,13 +1,22 @@
 {
-  "originHash" : "3e514e19e32dac368d8b19434b7e3647046d55320e750a326384ec6a8c22989a",
+  "originHash" : "6eb06bc45667b3ca2793171d0114b9515663ce364d195be942e5987c95131111",
   "pins" : [
+    {
+      "identity" : "grdb.swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/groue/GRDB.swift.git",
+      "state" : {
+        "revision" : "ba709ef3c4976c5bde0eea7e997d6a7e31ac1c8d",
+        "version" : "7.12.1"
+      }
+    },
     {
       "identity" : "tidalswiftlib",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/melgu/TidalSwiftLib",
+      "location" : "https://github.com/StevenRCE0/TidalSwiftLib.git",
       "state" : {
-        "revision" : "059411600b1e3749aba83f09cab1912c98e6a96c",
-        "version" : "0.5.2"
+        "branch" : "main",
+        "revision" : "fed1a879c6fbc9ea974eb09de18fec7a189975f5"
       }
     },
     {

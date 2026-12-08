@@ -1,0 +1,110 @@
+//
+//  PlaylistGridItem.swift
+//  TidalSwift
+//
+//  Created by Melvin Gundlach on 01.08.20.
+//  Copyright © 2020 Melvin Gundlach. All rights reserved.
+//
+
+import SwiftUI
+import TidalSwiftLib
+import OSLog
+
+private let logger = Logger(category: "PlaylistGridItem")
+
+struct PlaylistGridItem: View {
+	let playlist: Playlist
+	let session: Session
+	let player: Player
+	
+	@Environment(ViewState.self) private var viewState
+	@Environment(Offline.self) private var offline
+	@Environment(\.columnIndex) private var columnIndex
+	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
+	/// Set inside a grid, which grows its items to fill the width
+	@Environment(\.gridItemSize) private var gridFillSize
+	
+	private var itemSize: CGFloat {
+		gridFillSize ?? CGFloat(gridItemSize)
+	}
+	
+	private var isOffline: Bool {
+		offline.isPlaylistOffline(playlist: playlist)
+	}
+	
+	private var isInHierarchy: Bool {
+		viewState.stack.contains { $0.viewType == .playlist && $0.playlist == playlist }
+	}
+	
+	var body: some View {
+		VStack {
+			ZStack(alignment: .bottomTrailing) {
+				if let imageUrl = playlist.imageUrl(session: session, resolution: 320) {
+					AsyncImage(url: imageUrl, maxPixelSize: 320)
+					.aspectRatio(contentMode: .fill)
+					.frame(width: itemSize, height: itemSize)
+					.contentShape(Rectangle())
+					.clipped()
+					.cornerRadius(CORNERRADIUS)
+					.shadow(radius: SHADOWRADIUS, y: SHADOWY)
+					.accessibilityHidden(true)
+				} else {
+					ZStack {
+						Rectangle()
+							.fill(.black)
+							.frame(width: itemSize, height: itemSize)
+							.cornerRadius(CORNERRADIUS)
+							.shadow(radius: SHADOWRADIUS, y: SHADOWY)
+						Text(playlist.title)
+							.foregroundStyle(.white)
+							.multilineTextAlignment(.center)
+							.lineLimit(2)
+							.frame(width: itemSize)
+					}
+				}
+				if isOffline {
+					Image(systemName: "arrow.down.circle.fill")
+						.resizable()
+						.scaledToFit()
+						.frame(width: 30)
+						.foregroundStyle(.white)
+						.shadow(radius: SHADOWRADIUS)
+						.padding(5)
+				}
+			}
+			Text(playlist.title)
+				.lineLimit(1)
+				.frame(width: itemSize)
+		}
+		.padding(6)
+		.background(
+			RoundedRectangle(cornerRadius: 6, style: .continuous)
+				.fill(isInHierarchy ? Color.accentColor.opacity(0.12) : Color.clear)
+		)
+		.overlay(
+			RoundedRectangle(cornerRadius: 6, style: .continuous)
+				.strokeBorder(isInHierarchy ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1.5)
+		)
+		.help(playlist.title)
+		.onTapGesture(count: 2, perform: play)
+		.onTapGesture(count: 1, perform: open)
+		.accessibilityElement(children: .combine)
+		.accessibilityAddTraits(.isButton)
+		.accessibilityAction(.default, open)
+		.accessibilityAction(named: "Play", play)
+		.contextMenu {
+			PlaylistContextMenu(playlist: playlist, session: session, player: player)
+		}
+	}
+	
+	private func open() {
+		logger.debug("First Click. \(playlist.title)")
+		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], from: columnIndex)
+	}
+	
+	private func play() {
+		logger.debug("Second Click. \(playlist.title)")
+		player.add(playlist: playlist, .now)
+		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+	}
+}

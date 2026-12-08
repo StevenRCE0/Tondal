@@ -1,0 +1,90 @@
+//
+//  RefreshArtist.swift
+//  TidalSwift
+//
+//  Created by Melvin Gundlach on 01.08.20.
+//  Copyright © 2020 Melvin Gundlach. All rights reserved.
+//
+
+import Foundation
+import TidalSwiftLib
+import OSLog
+
+private let logger = Logger(category: "RefreshArtist")
+
+extension ViewState {
+	func artist() {
+		guard var view = stack.last else {
+			return
+		}
+		guard let artist = stack.last?.artist else {
+			view.loadingState = .error
+			replaceCurrentView(with: view)
+			return
+		}
+		
+		view.tracks = cache.artistTopTracks[artist.id]
+		view.albums = cache.artistAlbums[artist.id]
+		view.albumsEpsAndSingles = cache.artistAlbumsEpsAndSingles[artist.id]
+		view.albumsAppearances = cache.artistAlbumsAppearances[artist.id]
+		view.videos = cache.artistVideos[artist.id]
+		view.loadingState = .loading
+		replaceCurrentView(with: view)
+		
+		refreshTask?.cancel()
+		refreshTask = Task { [self] in
+			await refreshArtist()
+		}
+	}
+	
+	private func refreshArtist() async {
+		guard var view = stack.last else {
+			return
+		}
+		
+		guard let artist = stack.last?.artist else {
+			guard !Task.isCancelled else { return }
+			view.loadingState = .error
+			replaceCurrentView(with: view)
+			return
+		}
+		
+		if artist.url == nil {
+			logger.debug("Album incomplete. Loading complete Artist: \(artist.name)")
+			if let tArtist = await session.artist(artistId: artist.id) {
+				guard !Task.isCancelled else { return }
+				view.artist = tArtist
+			} else {
+				guard !Task.isCancelled else { return }
+				view.loadingState = .error
+				replaceCurrentView(with: view)
+				return
+			}
+		}
+		
+		async let topTracks = session.artistTopTracks(artistId: artist.id, limit: 30, offset: 0)
+		async let albums = session.artistAlbums(artistId: artist.id)
+		async let epsAndSingles = session.artistAlbums(artistId: artist.id, filter: .epsAndSingles)
+		async let appearances = session.artistAlbums(artistId: artist.id, filter: .appearances)
+		async let videos = session.artistVideos(artistId: artist.id)
+		
+		view.tracks = await topTracks
+		view.albums = await albums
+		view.albumsEpsAndSingles = await epsAndSingles
+		view.albumsAppearances = await appearances
+		view.videos = await videos
+		
+		guard !Task.isCancelled else { return }
+		if view.tracks != nil && view.albums != nil && view.videos != nil {
+			view.loadingState = .successful
+			cache.artistTopTracks[artist.id] = view.tracks
+			cache.artistAlbums[artist.id] = view.albums
+			cache.artistAlbumsEpsAndSingles[artist.id] = view.albumsEpsAndSingles
+			cache.artistAlbumsAppearances[artist.id] = view.albumsAppearances
+			cache.artistVideos[artist.id] = view.videos
+		} else {
+			view.loadingState = .error
+		}
+		replaceCurrentView(with: view)
+	}
+}

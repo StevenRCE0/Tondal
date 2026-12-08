@@ -12,7 +12,7 @@ The sidebar search field doesn't handle Esc or keyboard dismissal properly on iO
 
 On iPad, pressing Esc on a hardware keyboard (e.g. Magic Keyboard) does nothing. It's also unverified whether the virtual keyboard dismisses as expected after submitting.
 
-Deployment targets: macOS 14, iOS 17, visionOS 1.
+Deployment targets: macOS 15, iOS 17, visionOS 1.
 
 ## Option 1: `onKeyPress(.escape)` on iOS
 
@@ -51,7 +51,7 @@ Things to handle:
 ## Why not `.searchable` on macOS too
 
 - On macOS it's backed by `NSSearchField`, where Esc clears the text but keeps focus. "Esc, then Space plays" would break, and `onExitCommand` can't be attached to the searchable field.
-- ⌘F would need `.searchFocused(_:)`, which requires macOS 15, above the macOS 14 target.
+- ⌘F would need `.searchFocused(_:)`, which requires macOS 15. That was above the target when this was written; macOS 15 is the target now.
 - The field would move into the toolbar or sidebar search slot and look different. The `onAppear` trick that drops initial focus may not carry over.
 
 ## Virtual keyboard

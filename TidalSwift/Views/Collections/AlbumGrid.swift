@@ -1,0 +1,44 @@
+//
+//  AlbumGrid.swift
+//  TidalSwift
+//
+//  Created by Melvin Gundlach on 19.08.19.
+//  Copyright © 2019 Melvin Gundlach. All rights reserved.
+//
+
+import SwiftUI
+import TidalSwiftLib
+
+struct AlbumGrid: View {
+	let albums: [Album]
+	let showArtists: Bool
+	let showReleaseDate: Bool
+	let session: Session
+	let player: Player
+	
+	private var rowHeight: CGFloat = 190
+	
+	init(albums: [Album], showArtists: Bool, showReleaseDate: Bool = false, session: Session, player: Player) {
+		self.albums = albums
+		self.showArtists = showArtists
+		self.showReleaseDate = showReleaseDate
+		
+		if showArtists {
+			rowHeight += 18
+		}
+		if showReleaseDate {
+			rowHeight += 18
+		}
+		
+		self.session = session
+		self.player = player
+	}
+	
+	var body: some View {
+		CollectionGrid(rowSpacing: 28) {
+			ForEach(albums) { album in
+				AlbumGridItem(album: album, showArtists: showArtists, showReleaseDate: showReleaseDate, session: session, player: player)
+			}
+		}
+	}
+}

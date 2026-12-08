@@ -16,7 +16,8 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "B07C89A52F49F7B800078B50"
-               BuildableName = "TidalSwift.app"
+               BuildableName = "Tondal.app"
+               BlueprintName = "Tondal"
                ReferencedContainer = "container:TidalSwift.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -45,7 +46,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "B07C89A52F49F7B800078B50"
-            BuildableName = "TidalSwift.app"
+            BuildableName = "Tondal.app"
+            BlueprintName = "Tondal"
             ReferencedContainer = "container:TidalSwift.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -61,7 +63,8 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "B07C89A52F49F7B800078B50"
-            BuildableName = "TidalSwift.app"
+            BuildableName = "Tondal.app"
+            BlueprintName = "Tondal"
             ReferencedContainer = "container:TidalSwift.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
