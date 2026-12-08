@@ -9,7 +9,6 @@
 import OSLog
 import SwiftUI
 import TidalSwiftLib
-import UpdateNotification
 
 private let logger = Logger(category: "TidalSwiftApp")
 
@@ -213,17 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 
 @Observable
 final class TidalSwiftAppModel {
-    /// UserDefaults key for whether the app checks for updates on launch, on unless turned off in the app menu
-    static let checksForUpdatesAutomaticallyKey =
-        "checksForUpdatesAutomatically"
-
-    @ObservationIgnored private let updateNotification = UpdateNotification(
-        feedUrl: URL(
-            string:
-                "https://www.melvin-gundlach.de/apps/app-feeds/TidalSwift.json"
-        )!
-    )
-
     let session: Session
     let offline: Offline
     let favoritesState: FavoritesState
@@ -324,12 +312,6 @@ final class TidalSwiftAppModel {
         #if canImport(AppKit)
             registerTerminationBehavior()
             registerCloseLastWindowBehavior()
-
-            if UserDefaults.standard.object(
-                forKey: Self.checksForUpdatesAutomaticallyKey
-            ) as? Bool ?? true {
-                updateCheck(showNoUpdatesAlert: false)
-            }
         #endif
 
         Task { @MainActor in
@@ -680,44 +662,6 @@ final class TidalSwiftAppModel {
 
     // MARK: Menu Actions
 
-    #if canImport(AppKit)
-        func checkForUpdates() {
-            updateCheck(showNoUpdatesAlert: true)
-        }
-    #endif
-
-    func showChangelog() {
-        #if canImport(AppKit)
-            updateNotification.showChangelogWindow()
-        #else
-            logger.debug("Not implemented")
-        #endif
-    }
-
-    #if canImport(AppKit)
-        private func updateCheck(showNoUpdatesAlert: Bool) {
-            Task {
-                do {
-                    if try await updateNotification.checkForUpdates() {
-                        updateNotification.showNewVersionView()
-                    } else if showNoUpdatesAlert {
-                        let alert = NSAlert()
-                        alert.messageText = "No updates available"
-                        alert.informativeText =
-                            "You are already on the latest version"
-                        alert.alertStyle = .informational
-                        alert.addButton(withTitle: "OK")
-                        alert.runModal()
-                    }
-                } catch {
-                    logger.error(
-                        "Checking for updates failed: \(String(describing: error))"
-                    )
-                }
-            }
-        }
-    #endif
-
     func downloadTrack() {
         guard hasCurrentTrack else { return }
         let track = player.queueInfo.queue[player.queueInfo.currentIndex]
@@ -933,8 +877,6 @@ final class TidalSwiftAppModel {
 private struct TidalSwiftCommands: Commands {
     let appModel: TidalSwiftAppModel
     @FocusedValue(\.searchFieldFocus) private var searchFieldFocus
-    @AppStorage(TidalSwiftAppModel.checksForUpdatesAutomaticallyKey) private
-        var checksForUpdatesAutomatically = true
 
     /// Only the Hi-Res login gets Max and the Low qualities, so without it they stay visible, but disabled
     @ViewBuilder
@@ -951,19 +893,6 @@ private struct TidalSwiftCommands: Commands {
 
     var body: some Commands {
         #if canImport(AppKit)
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates") {
-                    appModel.checkForUpdates()
-                }
-                Toggle(
-                    "Check for Updates Automatically",
-                    isOn: $checksForUpdatesAutomatically
-                )
-                Button("Changelog") {
-                    appModel.showChangelog()
-                }
-            }
-
             CommandGroup(replacing: .appTermination) {
                 Button("Quit TidalSwift") {
                     appModel.quit()

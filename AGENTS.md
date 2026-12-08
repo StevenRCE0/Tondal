@@ -37,7 +37,6 @@ All state objects are `@Observable` classes, injected with `.environment(_:)` an
 ### Swift Package Manager Dependencies
 
 - `TidalSwiftLib` — the Tidal API, models and downloads
-- `UpdateNotification` — in-app update checking
 
 ## Build, Test, and Development Commands
 

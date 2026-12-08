@@ -18,15 +18,6 @@
         "branch" : "main",
         "revision" : "fed1a879c6fbc9ea974eb09de18fec7a189975f5"
       }
-    },
-    {
-      "identity" : "updatenotification",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/melgu/UpdateNotification.git",
-      "state" : {
-        "branch" : "main",
-        "revision" : "6d62a0ff10c27891bc20a4d898ce7ec8da6bf2ab"
-      }
     }
   ],
   "version" : 3

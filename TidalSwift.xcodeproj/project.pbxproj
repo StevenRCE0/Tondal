@@ -10,7 +10,6 @@
 		B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */; };
 		B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B0A1B2C32F4AB00200000002 /* GRDB */; };
 		B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */; };
-		B0E115192F4AA7C3007AF324 /* UpdateNotification in Frameworks */ = {isa = PBXBuildFile; productRef = B0E115182F4AA7C3007AF324 /* UpdateNotification */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -51,7 +50,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B0E115192F4AA7C3007AF324 /* UpdateNotification in Frameworks */,
 				B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */,
 				B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */,
 				B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */,
@@ -101,7 +99,6 @@
 			);
 			name = Tondal;
 			packageProductDependencies = (
-				B0E115182F4AA7C3007AF324 /* UpdateNotification */,
 				B0A1B2C32F4AB00200000002 /* GRDB */,
 				B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */,
 				B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */,
@@ -135,7 +132,6 @@
 			mainGroup = B07C899D2F49F7B800078B50;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B0E115172F4AA7C3007AF324 /* XCRemoteSwiftPackageReference "UpdateNotification" */,
 				B0A1B2C32F4AB00100000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				B07DE8A430C8212D00AA19E6 /* XCRemoteSwiftPackageReference "TidalSwiftLib" */,
 			);
@@ -323,6 +319,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TidalSwift/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Tondal;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -379,6 +376,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = TidalSwift/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Tondal;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -448,14 +446,6 @@
 				minimumVersion = 7.0.0;
 			};
 		};
-		B0E115172F4AA7C3007AF324 /* XCRemoteSwiftPackageReference "UpdateNotification" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/melgu/UpdateNotification.git";
-			requirement = {
-				branch = main;
-				kind = branch;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -472,11 +462,6 @@
 		B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TidalSwiftLib;
-		};
-		B0E115182F4AA7C3007AF324 /* UpdateNotification */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = B0E115172F4AA7C3007AF324 /* XCRemoteSwiftPackageReference "UpdateNotification" */;
-			productName = UpdateNotification;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
