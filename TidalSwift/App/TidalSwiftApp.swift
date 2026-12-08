@@ -54,11 +54,11 @@ struct TidalSwiftApp: App {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    "This removes your logins, all offline content and TidalSwift's settings from this Mac."
+                    "This removes your logins, all downloads and TidalSwift's settings from this Mac."
                 )
             }
             .alert(
-                "Remove All Offline Content?",
+                "Remove All Downloads?",
                 isPresented: $appModel.confirmsOfflineRemoval
             ) {
                 Button("Remove", role: .destructive) {
@@ -67,8 +67,19 @@ struct TidalSwiftApp: App {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text(
-                    "This deletes all offline tracks, albums, playlists and videos from this Mac and stops keeping your favorites offline."
+                    "This deletes all downloaded tracks, albums, playlists and videos from this Mac and stops downloading your favorites."
                 )
+            }
+            .alert(
+                isPresented: Binding(
+                    get: { appModel.downloadFolderProblem != nil },
+                    set: { if !$0 { appModel.downloadFolderProblem = nil } }
+                ),
+                error: appModel.downloadFolderProblem
+            ) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { problem in
+                Text(problem.recoverySuggestion ?? "")
             }
             #if os(macOS)
                 .background(
@@ -240,6 +251,8 @@ final class TidalSwiftAppModel {
     /// The menu items ask first, as neither can be undone
     var confirmsLogout = false
     var confirmsOfflineRemoval = false
+    /// Why the downloads couldn't move to the folder the user picked
+    var downloadFolderProblem: DownloadFolder.Problem?
 
     // The offline settings are stored with AppStorage, which isn't observable, so the menus read these copies
     private(set) var offlineAudioQuality: AudioQuality
@@ -257,7 +270,7 @@ final class TidalSwiftAppModel {
             session: session,
             downloadStatus: session.helpers.downloadStatus
         )
-        favoritesState = FavoritesState(session: session)
+        favoritesState = FavoritesState(session: session, offline: offline)
 
         let preferDolbyAtmos = UserDefaults.standard.bool(
             forKey: "preferDolbyAtmos"
@@ -282,6 +295,8 @@ final class TidalSwiftAppModel {
 
         offlineAudioQuality = offline.audioQuality
         offlinePreferDolbyAtmos = offline.preferDolbyAtmos
+        favoritesState.viewState = viewState
+        viewState.favoritesState = favoritesState
     }
 
     func startupIfNeeded() {
@@ -662,17 +677,6 @@ final class TidalSwiftAppModel {
 
     // MARK: Menu Actions
 
-    func downloadTrack() {
-        guard hasCurrentTrack else { return }
-        let track = player.queueInfo.queue[player.queueInfo.currentIndex]
-        Task { [self] in
-            try? await session.helpers.download.download(
-                track: track,
-                options: offline.downloadOptions
-            )
-        }
-    }
-
     func goToAlbum() {
         guard hasCurrentTrack else { return }
         let track = player.queueInfo.queue[player.queueInfo.currentIndex]
@@ -690,24 +694,16 @@ final class TidalSwiftAppModel {
 
     func addCurrentTrackToFavorites() {
         guard hasCurrentTrack else { return }
-        let trackId = player.queueInfo.queue[player.queueInfo.currentIndex].id
-        Task {
-            if await favoritesState.addTrack(trackId: trackId) {
-                offline.asyncSyncFavoriteTracks()
-                viewState.refreshCurrentView()
-            }
-        }
+        favoritesState.add(
+            track: player.queueInfo.queue[player.queueInfo.currentIndex]
+        )
     }
 
     func removeCurrentTrackFromFavorites() {
         guard hasCurrentTrack else { return }
-        let trackId = player.queueInfo.queue[player.queueInfo.currentIndex].id
-        Task {
-            if await favoritesState.removeTrack(trackId: trackId) {
-                offline.asyncSyncFavoriteTracks()
-                viewState.refreshCurrentView()
-            }
-        }
+        favoritesState.remove(
+            track: player.queueInfo.queue[player.queueInfo.currentIndex]
+        )
     }
 
     func addCurrentTrackToPlaylist() {
@@ -719,24 +715,17 @@ final class TidalSwiftAppModel {
 
     func addCurrentAlbumToFavorites() {
         guard hasCurrentTrack else { return }
-        let albumId = player.queueInfo.queue[player.queueInfo.currentIndex]
-            .album.id
-        Task {
-            if await favoritesState.addAlbum(albumId: albumId) {
-                viewState.refreshCurrentView()
-            }
-        }
+        favoritesState.add(
+            album: player.queueInfo.queue[player.queueInfo.currentIndex].album,
+            isPartial: true
+        )
     }
 
     func removeCurrentAlbumFromFavorites() {
         guard hasCurrentTrack else { return }
-        let albumId = player.queueInfo.queue[player.queueInfo.currentIndex]
-            .album.id
-        Task {
-            if await favoritesState.removeAlbum(albumId: albumId) {
-                viewState.refreshCurrentView()
-            }
-        }
+        favoritesState.remove(
+            album: player.queueInfo.queue[player.queueInfo.currentIndex].album
+        )
     }
 
     func addQueueToPlaylist() {
@@ -863,6 +852,35 @@ final class TidalSwiftAppModel {
     func addLogin(_ kind: LoginKind) {
         loginInfo.addingKind = kind
         loginInfo.showModal = true
+    }
+
+    #if canImport(AppKit)
+        func chooseDownloadFolder() {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.prompt = "Move Downloads Here"
+            panel.message = "Choose an empty folder or one that already holds Tondal downloads."
+            panel.directoryURL = offline.folderURL.deletingLastPathComponent()
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            moveDownloads(to: url)
+        }
+
+        func showDownloadFolder() {
+            NSWorkspace.shared.activateFileViewerSelecting([offline.folderURL])
+        }
+    #endif
+
+    func moveDownloads(to url: URL) {
+        Task {
+            do throws(DownloadFolder.Problem) {
+                try await offline.moveFolder(to: url)
+            } catch {
+                downloadFolderProblem = error
+            }
+        }
     }
 
     func removeAllOfflineContent() {
@@ -1048,9 +1066,9 @@ private struct TidalSwiftCommands: Commands {
                 )
             }
 
-            Menu("Offline Audio Quality") {
+            Menu("Downloads") {
                 Picker(
-                    "Offline Audio Quality",
+                    "Download Audio Quality",
                     selection: Binding(
                         get: { appModel.offlineAudioQuality },
                         set: { appModel.setOfflineAudioQuality($0) }
@@ -1070,6 +1088,22 @@ private struct TidalSwiftCommands: Commands {
                         set: { _ in appModel.toggleOfflinePreferDolbyAtmos() }
                     )
                 )
+
+                #if canImport(AppKit)
+                    Divider()
+
+                    Button("Show Folder in Finder") {
+                        appModel.showDownloadFolder()
+                    }
+                    Button("Change Folder…") {
+                        appModel.chooseDownloadFolder()
+                    }
+                    .disabled(appModel.offline.isMovingFolder)
+                    Button("Move Back to ~/Music/Tidal") {
+                        appModel.moveDownloads(to: DownloadFolder.defaultFolder.url)
+                    }
+                    .disabled(appModel.offline.isDefaultFolder || appModel.offline.isMovingFolder)
+                #endif
             }
         }
 
@@ -1091,7 +1125,7 @@ private struct TidalSwiftCommands: Commands {
             Button("Logout…") {
                 appModel.confirmsLogout = true
             }
-            Button("Remove All Offline Content…") {
+            Button("Remove All Downloads…") {
                 appModel.confirmsOfflineRemoval = true
             }
         }
@@ -1102,13 +1136,6 @@ private struct TidalSwiftCommands: Commands {
             }
             .keyboardShortcut("f", modifiers: .command)
             .disabled(searchFieldFocus == nil)
-        }
-
-        CommandGroup(after: .newItem) {
-            Button("Download Track") {
-                appModel.downloadTrack()
-            }
-            .disabled(!appModel.hasCurrentTrack)
         }
     }
 }

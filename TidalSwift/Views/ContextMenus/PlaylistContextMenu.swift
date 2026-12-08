@@ -66,19 +66,15 @@ struct PlaylistContextMenu: View {
 				} else {
 					if favoritesState.contains(playlist: playlist) {
 						Button {
-							Task {
-								logger.debug("Remove from Favorites")
-								await favoritesState.removePlaylist(playlistId: playlist.uuid)
-							}
+							logger.debug("Remove from Favorites")
+							favoritesState.remove(playlist: playlist)
 						} label: {
 							Text("Remove from Favorites")
 						}
 					} else {
 						Button {
-							Task {
-								logger.debug("Add to Favorites")
-								await favoritesState.addPlaylist(playlistId: playlist.uuid)
-							}
+							logger.debug("Add to Favorites")
+							favoritesState.add(playlist: playlist)
 						} label: {
 							Text("Add to Favorites")
 						}
@@ -107,7 +103,7 @@ struct PlaylistContextMenu: View {
 							viewState.refreshCurrentView()
 						}
 					} label: {
-						Text("Remove from Offline")
+						Text("Remove Download")
 					}
 				} else {
 					Button {
@@ -117,17 +113,8 @@ struct PlaylistContextMenu: View {
 							viewState.refreshCurrentView()
 						}
 					} label: {
-						Text("Add to Offline")
+						Text("Download")
 					}
-				}
-				
-				Button {
-					Task {
-						logger.debug("Download")
-						await session.helpers.download.download(playlist: playlist, options: offline.downloadOptions)
-					}
-				} label: {
-					Text("Download")
 				}
 			}
 			Divider()

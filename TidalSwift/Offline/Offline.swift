@@ -39,20 +39,24 @@ public final class Offline {
 	@ObservationIgnored @AppStorage("offlinePreferDolbyAtmos") public private(set) var preferDolbyAtmos = false
 	@ObservationIgnored @AppStorage("offlineAudioQuality") public private(set) var audioQuality = AudioQuality.high
 	
-	/// Downloads use the offline settings and go to the Downloads folder, the only one the sandbox allows writing to
-	public var downloadOptions: DownloadOptions {
-		DownloadOptions(audioQuality: audioQuality, preferDolbyAtmos: preferDolbyAtmos, destination: .downloadsDirectory)
-	}
+	/// Where downloads go, ~/Music/Tidal unless the user picked another folder
+	public private(set) var folderURL: URL
+	public private(set) var isMovingFolder = false
+	/// A folder the user picked is only reachable through its security scope, which stays open while it's in use
+	@ObservationIgnored private var accessedFolderURL: URL?
+	@ObservationIgnored @AppStorage("DownloadFolderBookmark") private var folderBookmark: Data?
 	
 	/// Whether the offline library is being synced: its media, favorite tracks or playlists
 	public private(set) var isSyncing = false
 	@ObservationIgnored private var lastSyncingReport = 0
 	
 	private var snapshot: OfflineSnapshot = .empty
-	private var cachedGoalVideos: [Video] = []
 	
 	public init(session: Session, downloadStatus: DownloadStatus) {
 		self.session = session
+		let (folder, accessedFolderURL) = Self.resolveFolder()
+		self.folderURL = folder.url
+		self.accessedFolderURL = accessedFolderURL
 		
 		// Older versions stored the audio quality in the library's config
 		if UserDefaults.standard.string(forKey: "offlineAudioQuality") == nil,
@@ -73,6 +77,7 @@ public final class Offline {
 				let syncEngine = OfflineSyncEngine(
 					session: session,
 					database: database,
+					folder: folder,
 					downloadStatus: downloadStatus,
 					saveFavoritesOffline: initialSaveFavorites,
 					audioQuality: initialAudioQuality,
@@ -94,17 +99,19 @@ public final class Offline {
 		}
 	}
 	
+	/// The database once it's open, for the library of favorites that `FavoritesState` keeps in it
+	func libraryDatabase() async -> OfflineDatabase? {
+		await setupTask?.value
+		return database
+	}
+	
 	private func startObserving(database: OfflineDatabase) {
 		let observation = database.snapshotObservation()
 		observationTask = Task { [weak self] in
 			do {
 				for try await newSnapshot in observation.values(in: database.dbPool) {
 					guard let self else { return }
-					let videosChanged = newSnapshot.allVideoIds != self.snapshot.allVideoIds
 					self.snapshot = newSnapshot
-					if videosChanged {
-						self.cachedGoalVideos = (try? await database.fetchAllGoalVideos()) ?? []
-					}
 				}
 			} catch {
 				logger.error("Offline: Snapshot observation failed: \(error.localizedDescription)")
@@ -140,31 +147,65 @@ public final class Offline {
 		}
 	}
 	
+	// MARK: - Folder
+	
+	/// The folder the user picked last time, or the default one if there is none or it's gone
+	private static func resolveFolder() -> (folder: DownloadFolder, accessedURL: URL?) {
+		#if os(macOS)
+		if let bookmark = UserDefaults.standard.data(forKey: "DownloadFolderBookmark") {
+			var isStale = false
+			do {
+				let url = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
+				let isAccessed = url.startAccessingSecurityScopedResource()
+				if isStale, let bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
+					UserDefaults.standard.set(bookmark, forKey: "DownloadFolderBookmark")
+				}
+				return (DownloadFolder(url: url), isAccessed ? url : nil)
+			} catch {
+				logger.error("Offline: The picked download folder is gone, using the default one: \(error.localizedDescription, privacy: .public)")
+			}
+		}
+		#endif
+		return (.defaultFolder, nil)
+	}
+	
+	public var isDefaultFolder: Bool {
+		folderURL == DownloadFolder.defaultFolder.url
+	}
+	
+	/// Moves all downloads to `url`, which must be empty or hold downloads already, and keeps them there.
+	/// `url` comes from an open panel, which grants access to it for now. The bookmark keeps that access.
+	func moveFolder(to url: URL) async throws(DownloadFolder.Problem) {
+		let newFolder = DownloadFolder(url: url)
+		guard newFolder.url != folderURL, !isMovingFolder else { return }
+		try newFolder.checkUsable()
+		
+		let isDefault = newFolder == .defaultFolder
+		var bookmark: Data?
+		#if os(macOS)
+		if !isDefault {
+			do {
+				bookmark = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+			} catch {
+				throw .notWritable(error)
+			}
+		}
+		#endif
+		
+		isMovingFolder = true
+		defer {
+			isMovingFolder = false
+		}
+		await setupTask?.value
+		try await syncEngine?.moveFolder(to: newFolder)
+		
+		folderBookmark = bookmark
+		accessedFolderURL?.stopAccessingSecurityScopedResource()
+		accessedFolderURL = nil
+		folderURL = newFolder.url
+	}
+	
 	// MARK: - Planned Goal State Queries
-	
-	public func numberOfOfflineTracks() async -> Int {
-		snapshot.goalTrackIds.count
-	}
-	
-	public func allOfflineTracks() async -> [Track] {
-		(try? await database?.fetchAllGoalTracks()) ?? []
-	}
-	
-	public func numberOfOfflineAlbums() async -> Int {
-		snapshot.albumIds.count
-	}
-	
-	public func allOfflineAlbums() async -> [Album] {
-		(try? await database?.fetchAllAlbums()) ?? []
-	}
-	
-	public func numberOfOfflinePlaylists() async -> Int {
-		snapshot.playlistIds.count
-	}
-	
-	public func allOfflinePlaylists() async -> [Playlist] {
-		(try? await database?.fetchAllPlaylists()) ?? []
-	}
 	
 	public func isTrackMarkedForOffline(track: Track) async -> Bool {
 		snapshot.goalTrackIds.contains(track.id)
@@ -196,6 +237,15 @@ public final class Offline {
 		Task {
 			await syncEngine?.updateSaveFavoritesOffline(enabled)
 			await syncEngine?.enqueueFavoriteTracksSync()
+		}
+	}
+	
+	/// The favorite tracks in the library are as Tidal has them, so their files follow them.
+	/// Not called for an edit Tidal hasn't confirmed yet, so a refused one doesn't cost the file.
+	public func favoriteTracksConfirmed() {
+		guard saveFavoritesOffline else { return }
+		Task {
+			await syncEngine?.enqueueMediaSync()
 		}
 	}
 	
@@ -246,11 +296,6 @@ public final class Offline {
 	}
 	
 	// MARK: - Video
-	
-	/// In the order they were added, then the ones of offline playlists
-	public func allOfflineVideos() -> [Video] {
-		cachedGoalVideos
-	}
 	
 	/// Also true for the videos of offline playlists
 	public func isVideoOffline(video: Video) -> Bool {

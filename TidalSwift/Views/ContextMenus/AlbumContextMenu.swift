@@ -68,21 +68,15 @@ struct AlbumContextMenu: View {
 			Group {
 				if favoritesState.contains(album: album) {
 					Button {
-						Task {
-							logger.debug("Remove from Favorites")
-							if await favoritesState.removeAlbum(albumId: album.id) {
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(album: album)
 					} label: {
 						Text("Remove from Favorites")
 					}
 				} else {
 					Button {
-						Task {
-							logger.debug("Add to Favorites")
-							await favoritesState.addAlbum(albumId: album.id)
-						}
+						logger.debug("Add to Favorites")
+						favoritesState.add(album: album)
 					} label: {
 						Text("Add to Favorites")
 					}
@@ -109,7 +103,7 @@ struct AlbumContextMenu: View {
 									viewState.refreshCurrentView()
 								}
 							} label: {
-								Text("Remove from Offline")
+								Text("Remove Download")
 							}
 						} else {
 							Button {
@@ -118,17 +112,8 @@ struct AlbumContextMenu: View {
 									await offline.add(album: album)
 								}
 							} label: {
-								Text("Add to Offline")
+								Text("Download")
 							}
-						}
-						
-						Button {
-							Task {
-								logger.debug("Download")
-								await session.helpers.download.download(album: album, options: offline.downloadOptions)
-							}
-						} label: {
-							Text("Download")
 						}
 					}
 					Divider()

@@ -64,21 +64,15 @@ struct VideoContextMenu: View {
 			Group {
 				if favoritesState.contains(video: video) {
 					Button {
-						Task {
-							logger.debug("Remove from Favorites")
-							if await favoritesState.removeVideo(videoId: video.id) {
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(video: video)
 					} label: {
 						Text("Remove from Favorites")
 					}
 				} else {
 					Button {
-						Task {
-							logger.debug("Add to Favorites")
-							await favoritesState.addVideo(videoId: video.id)
-						}
+						logger.debug("Add to Favorites")
+						favoritesState.add(video: video)
 					} label: {
 						Text("Add to Favorites")
 					}
@@ -112,23 +106,15 @@ struct VideoContextMenu: View {
 							offline.remove(video: video)
 							viewState.refreshCurrentView()
 						} label: {
-							Text("Remove from Offline")
+							Text("Remove Download")
 						}
 					} else if !isOffline {
 						Button {
 							logger.debug("Add to Offline")
 							offline.add(video: video)
 						} label: {
-							Text("Add to Offline")
+							Text("Download")
 						}
-					}
-					Button {
-						Task {
-							logger.debug("Download")
-							_ = try? await session.helpers.download.download(video: video, options: offline.downloadOptions)
-						}
-					} label: {
-						Text("Download")
 					}
 				}
 				#if canImport(AppKit)

@@ -323,7 +323,8 @@ class Player {
 		if enabled {
 			queueInfo.nonShuffledQueue = queueInfo.queue
 			queueInfo.queue = queueInfo.queue[0...queueInfo.currentIndex] +
-				queueInfo.queue[queueInfo.currentIndex + 1..<queueInfo.queue.count].shuffled()
+				Array(queueInfo.queue[queueInfo.currentIndex + 1..<queueInfo.queue.count])
+					.shuffledByWork(continuing: queueInfo.queue[queueInfo.currentIndex])
 		} else {
 			if let i = queueInfo.nonShuffledQueue.firstIndex(where: { $0 == queueInfo.queue[queueInfo.currentIndex] }) {
 				queueInfo.queue = queueInfo.nonShuffledQueue
@@ -692,7 +693,7 @@ class Player {
 		if playbackInfo.shuffle {
 			addLast(tracks: Array(tracks[0...index]))
 			if index + 1 < tracks.count {
-				addLast(tracks: tracks[index + 1..<tracks.count].shuffled())
+				addLast(tracks: Array(tracks[index + 1..<tracks.count]).shuffledByWork(continuing: tracks[index]))
 			}
 			queueInfo.nonShuffledQueue = tracks
 		} else {

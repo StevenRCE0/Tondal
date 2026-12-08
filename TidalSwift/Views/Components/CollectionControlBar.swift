@@ -160,10 +160,9 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 				}
 			}
 			
-			ScrollView(.horizontal, showsIndicators: false) {
-				HStack(alignment: .top, spacing: 24) {
-					filterColumns()
-				}
+			// The columns share the width evenly instead of scrolling
+			HStack(alignment: .top, spacing: 24) {
+				filterColumns()
 			}
 		}
 		.padding(.horizontal, ColumnLayout.contentInset)

@@ -179,16 +179,20 @@ final class AudioDeviceManager {
 			return
 		}
 		
+		// Only ever ask for a rate the hardware can play, so a 192 kHz stream on a 96 kHz device gets 96 kHz
+		let matchedRate = streamSampleRate.flatMap { rate in
+			rate > 0 ? bestMatchingSampleRate(for: rate, supported: playableSampleRates(on: device, bitDepth: streamBitDepth)) : nil
+		}
 		var formatSetsRate = false
 		var changed = setStreamFormatIfNeeded(
-			targetRate: streamSampleRate,
+			targetRate: matchedRate,
 			targetBitDepth: streamBitDepth,
 			on: device,
 			setsRate: &formatSetsRate
 		)
 		// A physical format that carries the rate already switched it. Setting the nominal rate on top of it, before the HAL
 		// applied the format, makes it pick the rate's default format again, which undoes the bit depth.
-		if !formatSetsRate, let streamSampleRate, streamSampleRate > 0, setSampleRateIfNeeded(streamSampleRate, on: device) {
+		if !formatSetsRate, let matchedRate, setSampleRateIfNeeded(matchedRate, on: device) {
 			changed = true
 		}
 		if changed {
@@ -312,11 +316,9 @@ final class AudioDeviceManager {
 		}
 	}
 	
+	/// - Parameter matchedRate: A rate the device supports, from `bestMatchingSampleRate`
 	@discardableResult
-	private func setSampleRateIfNeeded(_ targetRate: Double, on device: AudioOutputDevice) -> Bool {
-		guard let matchedRate = bestMatchingSampleRate(for: targetRate, supported: device.supportedSampleRates) else {
-			return false
-		}
+	private func setSampleRateIfNeeded(_ matchedRate: Double, on device: AudioOutputDevice) -> Bool {
 		// The device list is a snapshot, which a physical format switch just before can have outdated
 		if abs(Self.nominalSampleRate(on: device.id) - matchedRate) < 1.0 {
 			return false
@@ -339,16 +341,10 @@ final class AudioDeviceManager {
 	}
 	
 	/// `setsRate` tells whether a format was set that has the target rate
-	private func setStreamFormatIfNeeded(targetRate: Double?, targetBitDepth: Int?, on device: AudioOutputDevice, setsRate: inout Bool) -> Bool {
+	/// - Parameter matchedRate: A rate the device supports, from `bestMatchingSampleRate`
+	private func setStreamFormatIfNeeded(targetRate matchedRate: Double?, targetBitDepth: Int?, on device: AudioOutputDevice, setsRate: inout Bool) -> Bool {
 		let streamIDs = Self.outputStreamIDs(on: device.id)
 		guard !streamIDs.isEmpty else { return false }
-		
-		let matchedRate: Double?
-		if let targetRate, targetRate > 0 {
-			matchedRate = bestMatchingSampleRate(for: targetRate, supported: device.supportedSampleRates) ?? targetRate
-		} else {
-			matchedRate = nil
-		}
 		
 		var didChange = false
 		for streamID in streamIDs {
@@ -470,19 +466,55 @@ final class AudioDeviceManager {
 		}
 	}
 	
+	/// The rate to ask the hardware for, in order of preference:
+	/// 1. the stream's own rate
+	/// 2. the highest rate it divides down to evenly: 96 kHz for 192 kHz, 88.2 kHz for 176.4 kHz,
+	///    so a device that tops out lower gets a clean 2:1 conversion instead of the nearest rate
+	/// 3. the lowest rate it multiplies up to evenly: 88.2 kHz for 44.1 kHz
+	/// 4. the highest rate below it, then the lowest above it
 	private func bestMatchingSampleRate(for targetRate: Double, supported: [Double]) -> Double? {
-		guard !supported.isEmpty else { return nil }
-		if let exact = supported.first(where: { abs($0 - targetRate) < 1.0 }) {
-			return exact
+		func isWhole(_ ratio: Double) -> Bool {
+			abs(ratio.rounded() - ratio) < 0.001
 		}
-		// Prefer clean integer multiples (e.g. 88.2 kHz for 44.1 kHz)
-		let integerMultiples = supported.filter {
-			$0 > targetRate && abs(($0 / targetRate).rounded() - ($0 / targetRate)) < 0.001
+		let below = supported.filter { $0 < targetRate - 1.0 }
+		let above = supported.filter { $0 > targetRate + 1.0 }
+		return supported.first { abs($0 - targetRate) < 1.0 }
+			?? below.filter { isWhole(targetRate / $0) }.max()
+			?? above.filter { isWhole($0 / targetRate) }.min()
+			?? below.max()
+			?? above.min()
+	}
+	
+	/// The device's nominal rates that a physical format of its output can play, at the stream's bit depth if possible.
+	/// A device can list a nominal rate, like 192 kHz, that none of its formats, or none at 24 bit, reach.
+	private func playableSampleRates(on device: AudioOutputDevice, bitDepth: Int?) -> [Double] {
+		let formats = Self.outputStreamIDs(on: device.id).flatMap { Self.physicalFormats(on: $0) }
+		let pcmFormats = formats.filter { $0.mFormat.mFormatID == kAudioFormatLinearPCM }
+		let pool = pcmFormats.isEmpty ? formats : pcmFormats
+		let deepEnough = pool.filter { Int($0.mFormat.mBitsPerChannel) >= (bitDepth ?? 0) }
+		let candidates = deepEnough.isEmpty ? pool : deepEnough
+		
+		let nominalRates = device.supportedSampleRates.isEmpty
+			? Self.standardSampleRates
+			: device.supportedSampleRates
+		guard !candidates.isEmpty else {
+			return device.supportedSampleRates
 		}
-		if let minMultiple = integerMultiples.min() {
-			return minMultiple
+		let playable = nominalRates.filter { rate in
+			candidates.contains { Self.description($0, covers: rate) }
 		}
-		return supported.min(by: { abs($0 - targetRate) < abs($1 - targetRate) })
+		return playable.isEmpty ? device.supportedSampleRates : playable
+	}
+	
+	nonisolated private static let standardSampleRates: [Double] = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
+	
+	nonisolated private static func description(_ desc: AudioStreamRangedDescription, covers rate: Double) -> Bool {
+		let minRate = desc.mSampleRateRange.mMinimum
+		let maxRate = desc.mSampleRateRange.mMaximum
+		if minRate == 0 && maxRate == 0 {
+			return abs(desc.mFormat.mSampleRate - rate) < 1.0
+		}
+		return rate >= minRate - 1.0 && rate <= maxRate + 1.0
 	}
 	
 	private func installListeners() {
@@ -776,13 +808,12 @@ final class AudioDeviceManager {
 		guard status == noErr else {
 			return []
 		}
-		let standardRates: [Double] = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
 		var result = Set<Double>()
 		for range in ranges {
 			if abs(range.mMinimum - range.mMaximum) < 1.0 {
 				result.insert(range.mMinimum)
 			} else {
-				for rate in standardRates where rate >= range.mMinimum && rate <= range.mMaximum {
+				for rate in standardSampleRates where rate >= range.mMinimum && rate <= range.mMaximum {
 					result.insert(rate)
 				}
 			}

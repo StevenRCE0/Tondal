@@ -42,21 +42,15 @@ struct ArtistContextMenu: View {
 			Group {
 				if favoritesState.contains(artist: artist) {
 					Button {
-						Task {
-							logger.debug("Remove from Favorites")
-							if await favoritesState.removeArtist(artistId: artist.id) {
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(artist: artist)
 					} label: {
 						Text("Remove from Favorites")
 					}
 				} else {
 					Button {
-						Task {
-							logger.debug("Add to Favorites")
-							await favoritesState.addArtist(artistId: artist.id)
-						}
+						logger.debug("Add to Favorites")
+						favoritesState.add(artist: artist)
 					} label: {
 						Text("Add to Favorites")
 					}
@@ -64,14 +58,12 @@ struct ArtistContextMenu: View {
 			}
 			Divider()
 			Button {
-				logger.debug("Offline")
-			} label: {
-				Text("Offline")
-			}
-			Button {
 				Task {
 					logger.debug("Download all Albums of \(artist.name)")
-					await session.helpers.download.downloadAllAlbums(from: artist, options: offline.downloadOptions)
+					guard let albums = await session.artistAlbums(artistId: artist.id) else { return }
+					for album in albums where !offline.isAlbumOffline(album: album) {
+						await offline.add(album: album)
+					}
 				}
 			} label: {
 				Text("Download all Albums")

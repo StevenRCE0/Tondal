@@ -59,11 +59,8 @@ struct VideoGridItem: View {
 						.foregroundStyle(.secondary)
 						.layoutPriority(1)
 				}
-				// The thumbnail is wider than high, so a corner badge like the albums' would float below it
 				if isOffline {
-					Image(systemName: "arrow.down.circle.fill")
-						.foregroundStyle(.secondary)
-						.accessibilityLabel("Available Offline")
+					DownloadedBadge()
 						.layoutPriority(1)
 				}
 			}

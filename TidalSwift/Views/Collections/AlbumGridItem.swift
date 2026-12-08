@@ -76,14 +76,6 @@ struct AlbumGridItem: View {
 						}
 					}
 				}
-				if isOffline {
-					Image(systemName: "arrow.down.circle.fill")
-						.font(.system(size: 16))
-						.foregroundStyle(.white)
-						.padding(6)
-						.background(Circle().fill(Color.black.opacity(0.45)))
-						.padding(6)
-				}
 			}
 			VStack(alignment: .leading, spacing: 2) {
 				HStack(alignment: .top, spacing: 4) {
@@ -92,6 +84,11 @@ struct AlbumGridItem: View {
 						.lineLimit(2)
 					if album.hasAttributes {
 						album.attributeHStack
+							.font(.system(size: 11))
+							.layoutPriority(1)
+					}
+					if isOffline {
+						DownloadedBadge()
 							.font(.system(size: 11))
 							.layoutPriority(1)
 					}
@@ -188,5 +185,14 @@ extension Album {
 			hasHiRes ||
 			audioModes?.contains(.sony360RealityAudio) ?? false ||
 			audioModes?.contains(.dolbyAtmos) ?? false
+	}
+}
+
+/// Follows the title like the other badges, for albums, playlists and videos that are downloaded
+struct DownloadedBadge: View {
+	var body: some View {
+		Image(systemName: "arrow.down.circle.fill")
+			.secondaryIconColor()
+			.accessibilityLabel("Downloaded")
 	}
 }

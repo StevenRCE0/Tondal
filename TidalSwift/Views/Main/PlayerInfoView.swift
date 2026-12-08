@@ -15,6 +15,7 @@ private let logger = Logger(category: "PlayerInfoView")
 private enum PlayerExpansionPanel {
     case devices
     case queue
+    case downloads
 }
 
 struct PlayerInfoView: View {
@@ -25,11 +26,17 @@ struct PlayerInfoView: View {
     @Environment(ViewState.self) private var viewState
     @Environment(TidalSwiftAppModel.self) private var appModel
     @Environment(AudioDeviceManager.self) private var audioDeviceManager
+    @Environment(DownloadStatus.self) private var downloadStatus
+    @Environment(Offline.self) private var offline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var expandedPanel: PlayerExpansionPanel? = nil
 
-    /// Both panels have the same height, so switching between them doesn't jump
+    private var isDownloading: Bool {
+        offline.isSyncing || !downloadStatus.tasks.isEmpty
+    }
+
+    /// All panels have the same height, so switching between them doesn't jump
     private static let expansionPanelHeight: CGFloat = 300
     private static let barHeight: CGFloat = 56
 
@@ -77,6 +84,14 @@ struct PlayerInfoView: View {
                             )
                         }
                     }
+                DownloadIndicator(isExpanded: expandedPanel == .downloads) {
+                    withAnimation(
+                        reduceMotion ? nil : .easeInOut(duration: 0.2)
+                    ) {
+                        expandedPanel =
+                            expandedPanel == .downloads ? nil : .downloads
+                    }
+                }
 
                 Spacer(minLength: 12)
 
@@ -142,7 +157,6 @@ struct PlayerInfoView: View {
                         .buttonStyle(.plain)
                         .help("Audio Device & Direct Audio Options")
                     #endif
-                    DownloadIndicator()
                     VolumeControl(player: player)
                 }
             }
@@ -171,6 +185,8 @@ struct PlayerInfoView: View {
                                     session: session,
                                     player: player
                                 )
+                            case .downloads:
+                                DownloadsPanelView()
                             }
                         }
                         .frame(height: Self.expansionPanelHeight)
@@ -182,6 +198,14 @@ struct PlayerInfoView: View {
             // Lifted by the bar's height, so the panel's bottom sits on the bar's top. Alignment guides
             // didn't hold here. The empty padding doesn't take the bar's clicks.
             .padding(.bottom, Self.barHeight)
+        }
+        // Its button goes away with the last download, so the panel goes too
+        .onChange(of: isDownloading) { _, isDownloading in
+            if !isDownloading, expandedPanel == .downloads {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                    expandedPanel = nil
+                }
+            }
         }
     }
 

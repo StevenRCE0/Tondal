@@ -161,6 +161,8 @@ nonisolated final class OfflineDatabase: Sendable {
 				t.column("downloaded_at", .double).notNull()
 			}
 		}
+		migrator.registerMigration("v2_library", migrate: createLibraryTables)
+		migrator.registerMigration("v3_favorite_tracks_from_library", migrate: moveFavoriteTracksIntoLibrary)
 		return migrator
 	}
 	
@@ -178,7 +180,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		let videoIds = try Set(Int.fetchAll(db, sql: "SELECT video_id FROM offline_video"))
 		let playlistVideoIds = try Set(Int.fetchAll(db, sql: "SELECT DISTINCT media_id FROM offline_playlist_item WHERE kind = 'video'"))
 		
-		let favTrackIds = try Int.fetchAll(db, sql: "SELECT track_id FROM offline_favorite_track")
+		let favTrackIds = try Int.fetchAll(db, sql: "SELECT CAST(id AS INTEGER) FROM library_track WHERE \(savesFavoriteTracks)")
 		let albumTrackIds = try Int.fetchAll(db, sql: "SELECT DISTINCT track_id FROM offline_album_track")
 		let playlistTrackIds = try Int.fetchAll(db, sql: "SELECT DISTINCT media_id FROM offline_playlist_item WHERE kind = 'track'")
 		let goalTrackIds = Set(favTrackIds).union(albumTrackIds).union(playlistTrackIds)
@@ -202,7 +204,7 @@ nonisolated final class OfflineDatabase: Sendable {
 	@MainActor
 	func fetchAllGoalTracks() async throws -> [Track] {
 		let (directPayloads, playlistPayloads) = try await dbPool.read { db -> ([Data], [Data]) in
-			let favPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM offline_favorite_track ORDER BY position ASC")
+			let favPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM library_track WHERE payload IS NOT NULL AND \(Self.savesFavoriteTracks) ORDER BY added_at DESC")
 			let albumPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM offline_album_track ORDER BY album_id ASC, position ASC")
 			let playlistPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM offline_playlist_item WHERE kind = 'track' ORDER BY playlist_uuid ASC, position ASC")
 			return (favPayloads + albumPayloads, playlistPayloads)
@@ -308,24 +310,6 @@ nonisolated final class OfflineDatabase: Sendable {
 	// MARK: - Goal State Writes
 	
 	@MainActor
-	func replaceFavoriteTracks(_ tracks: [Track]) async throws {
-		let encoder = JSONEncoder()
-		let rows: [(Int, Int, Data)] = tracks.enumerated().compactMap { index, track in
-			guard let data = try? encoder.encode(track) else { return nil }
-			return (track.id, index, data)
-		}
-		try await dbPool.write { db in
-			try db.execute(sql: "DELETE FROM offline_favorite_track")
-			for (trackId, position, data) in rows {
-				try db.execute(
-					sql: "INSERT OR REPLACE INTO offline_favorite_track (track_id, position, payload) VALUES (?, ?, ?)",
-					arguments: [trackId, position, data]
-				)
-			}
-		}
-	}
-	
-	@MainActor
 	func saveAlbum(_ album: Album, tracks: [Track]) async throws {
 		let encoder = JSONEncoder()
 		let albumData = try encoder.encode(album)
@@ -417,7 +401,8 @@ nonisolated final class OfflineDatabase: Sendable {
 	
 	func clearAllGoalState() async throws {
 		try await dbPool.write { db in
-			try db.execute(sql: "DELETE FROM offline_favorite_track")
+			// The favorite tracks stay in the library, they're just not downloaded anymore
+			try db.execute(sql: "UPDATE offline_setting SET save_favorite_tracks = 0")
 			try db.execute(sql: "DELETE FROM offline_album")
 			try db.execute(sql: "DELETE FROM offline_playlist")
 			try db.execute(sql: "DELETE FROM offline_video")

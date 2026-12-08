@@ -37,22 +37,21 @@ extension ViewState {
 		replaceCurrentView(with: cachedFavoritePlaylistsView(folder: folder, loadingState: loaded ? .successful : .error))
 	}
 	
-	/// Loads the favorite playlists into the cache, with their folders if possible
+	/// Loads the favorite playlists into the library, with their folders into the cache if possible.
+	/// The library's observation then shows them.
 	/// - Returns: Whether the playlists could be loaded
 	@discardableResult
 	func loadPlaylistFolders() async -> Bool {
+		let confirmedBefore = favoritesState?.currentConfirmation ?? 0
 		if let items = await session.playlistFolders.all() {
-			cache.playlistFolderItems = items
-			cache.favoritePlaylists = items.playlists
+			cache.loadedPlaylistFolderItems = items
+			showPlaylistFolders()
+			await favoritesState?.store(playlistsIn: items, confirmedBefore: confirmedBefore)
 			return true
 		}
-		guard let favorites = session.favorites,
-			  let playlists = await favorites.playlists(order: .dateAdded, orderDirection: .descending) else {
-			return false
-		}
+		cache.loadedPlaylistFolderItems = nil
 		cache.playlistFolderItems = nil
-		cache.favoritePlaylists = playlists.unwrapped()
-		return true
+		return await favoritesState?.load(.playlist) ?? false
 	}
 	
 	/// Reloads the favorite playlists after a change, and shows them if they're open

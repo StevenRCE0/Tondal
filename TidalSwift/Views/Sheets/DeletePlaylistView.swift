@@ -14,7 +14,7 @@ private let logger = Logger(category: "DeletePlaylistView")
 
 struct DeletePlaylistView: View {
 	let session: Session
-	@Environment(Offline.self) private var offline
+	@Environment(FavoritesState.self) private var favoritesState
 	
 	let playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
@@ -32,15 +32,10 @@ struct DeletePlaylistView: View {
 						Text("Cancel")
 					}
 					Button {
-						Task {
-							logger.debug("Delete \(playlist.title)")
-							let success = await playlist.delete(session: session)
-							if success {
-								await offline.remove(playlist: playlist)
-								playlistEditingValues.showDeleteModal = false
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Delete \(playlist.title)")
+						// Leaves the favorites right away, and comes back if Tidal refuses
+						favoritesState.delete(playlist: playlist)
+						playlistEditingValues.showDeleteModal = false
 					} label: {
 						Text("Delete")
 					}

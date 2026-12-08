@@ -21,7 +21,6 @@ struct TrackContextMenu: View {
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
 	@Environment(\.columnIndex) private var columnIndex
 	
@@ -79,25 +78,15 @@ struct TrackContextMenu: View {
 			Group {
 				if favoritesState.contains(track: track) {
 					Button {
-						Task {
-							logger.debug("Remove from Favorites")
-							if await favoritesState.removeTrack(trackId: track.id) {
-								offline.asyncSyncFavoriteTracks()
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(track: track)
 					} label: {
 						Text("Remove from Favorites")
 					}
 				} else {
 					Button {
-						Task {
-							logger.debug("Add to Favorites")
-							if await favoritesState.addTrack(trackId: track.id) {
-								offline.asyncSyncFavoriteTracks()
-								viewState.refreshCurrentView()
-							}
-						}
+						logger.debug("Add to Favorites")
+						favoritesState.add(track: track)
 					} label: {
 						Text("Add to Favorites")
 					}
@@ -124,15 +113,6 @@ struct TrackContextMenu: View {
 				}
 				Divider()
 				if track.isPlayable {
-					Button {
-						Task {
-							logger.debug("Download")
-							_ = try? await session.helpers.download.download(track: track, options: offline.downloadOptions)
-						}
-					} label: {
-						Text("Download")
-					}
-					Divider()
 					Button {
 						Task {
 							logger.debug("Radio")

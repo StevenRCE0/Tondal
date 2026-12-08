@@ -325,7 +325,7 @@ struct AlbumFilter: Equatable {
 		}
 		if let type = releaseType.summaryPhrase { parts.append(type) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
-		if offlineOnly { parts.append("offline only") }
+		if offlineOnly { parts.append("downloaded only") }
 		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
@@ -391,7 +391,7 @@ struct TrackFilter: Equatable {
 		}
 		if let dur = duration.summaryPhrase { parts.append(dur) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
-		if offlineOnly { parts.append("offline only") }
+		if offlineOnly { parts.append("downloaded only") }
 		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
@@ -436,7 +436,7 @@ struct PlaylistFilter: Equatable {
 		var parts: [String] = []
 		if let typePhrase = type.summaryPhrase { parts.append(typePhrase) }
 		if let visPhrase = visibility.summaryPhrase { parts.append(visPhrase) }
-		if offlineOnly { parts.append("offline only") }
+		if offlineOnly { parts.append("downloaded only") }
 		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
@@ -483,7 +483,7 @@ struct VideoFilter: Equatable {
 		var parts: [String] = []
 		if let era = releaseEra.summaryPhrase { parts.append(era) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
-		if offlineOnly { parts.append("offline only") }
+		if offlineOnly { parts.append("downloaded only") }
 		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}

@@ -74,19 +74,11 @@ struct PlaylistView: View {
 											.lineLimit(2)
 										Button {
 											if favoritesState.contains(playlist: playlist) {
-												Task {
-													logger.debug("Remove from Favorites")
-													if await favoritesState.removePlaylist(playlistId: playlist.uuid) {
-														viewState.refreshCurrentView()
-													}
-												}
+												logger.debug("Remove from Favorites")
+												favoritesState.remove(playlist: playlist)
 											} else {
-												Task {
-													logger.debug("Add to Favorites")
-													if await favoritesState.addPlaylist(playlistId: playlist.uuid) {
-														viewState.refreshCurrentView()
-													}
-												}
+												logger.debug("Add to Favorites")
+												favoritesState.add(playlist: playlist)
 											}
 										} label: {
 											Image(systemName: favoritesState.contains(playlist: playlist) ? "heart.fill" : "heart")
@@ -143,10 +135,11 @@ struct PlaylistView: View {
 									.resizable()
 									.scaledToFit()
 									.frame(width: 30)
-									.accessibilityLabel("Available Offline")
+									.accessibilityLabel("Download")
 									.accessibilityAddTraits(isOffline ? .isSelected : [])
 							}
 							.buttonStyle(.plain)
+							.help(isOffline ? "Remove Download" : "Download")
 						}
 						.frame(height: 100)
 						.padding(.bottom, 10)

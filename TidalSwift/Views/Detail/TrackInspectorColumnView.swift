@@ -241,13 +241,9 @@ struct TrackInspectorColumnView: View {
 	private func favoriteButton(for track: Track) -> some View {
 		HeaderFavoriteButton(isFavorite: favoritesState.contains(track: track)) {
 			if favoritesState.contains(track: track) {
-				Task {
-					_ = await favoritesState.removeTrack(trackId: track.id)
-				}
+				favoritesState.remove(track: track)
 			} else {
-				Task {
-					_ = await favoritesState.addTrack(trackId: track.id)
-				}
+				favoritesState.add(track: track)
 			}
 		}
 	}

@@ -15,6 +15,7 @@ private let logger = Logger(category: "AddToPlaylistView")
 struct AddToPlaylistView: View {
 	let session: Session
 	@Environment(Offline.self) private var offline
+	@Environment(FavoritesState.self) private var favoritesState
 	
 	@State private var playlists: [Playlist]? = nil
 	@State private var loadingState: LoadingState = .loading
@@ -97,6 +98,7 @@ struct AddToPlaylistView: View {
 									logger.error("Error creating Playlist")
 									return
 								}
+								favoritesState.playlistCreated(playlist)
 								playlistId = playlist.uuid
 								selectedPlaylist = playlistId
 							}

@@ -18,8 +18,10 @@ nonisolated struct ViewCache: Codable {
 	var favoriteArtists: [Artist]?
 	var favoriteAlbums: [Album]?
 	var favoritePlaylists: [Playlist]?
-	/// The favorite playlists with their folders
+	/// The favorite playlists with their folders, as the library has the playlists
 	var playlistFolderItems: [PlaylistFolderItem]?
+	/// The folders as Tidal had them when they were loaded, which `playlistFolderItems` is made from
+	var loadedPlaylistFolderItems: [PlaylistFolderItem]?
 	var favoriteTracks: [Track]?
 	var favoriteVideos: [Video]?
 	

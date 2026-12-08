@@ -62,19 +62,16 @@ struct PlaylistGridItem: View {
 							.frame(width: itemSize)
 					}
 				}
+			}
+			HStack(spacing: 4) {
+				Text(playlist.title)
+					.lineLimit(1)
 				if isOffline {
-					Image(systemName: "arrow.down.circle.fill")
-						.resizable()
-						.scaledToFit()
-						.frame(width: 30)
-						.foregroundStyle(.white)
-						.shadow(radius: SHADOWRADIUS)
-						.padding(5)
+					DownloadedBadge()
+						.layoutPriority(1)
 				}
 			}
-			Text(playlist.title)
-				.lineLimit(1)
-				.frame(width: itemSize)
+			.frame(width: itemSize)
 		}
 		.padding(6)
 		.background(

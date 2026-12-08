@@ -63,12 +63,20 @@ extension ViewState {
 	}
 	
 	/// Creates a playlist in a folder
-	/// - Parameter folderId: Nil for the root
-	func createPlaylist(title: String, description: String, in folderId: String?) async -> Playlist? {
+	/// - Parameters:
+	///   - folderId: Nil for the root
+	///   - created: Told as soon as Tidal created it, before it's moved into the folder and the folders are reloaded
+	func createPlaylist(
+		title: String,
+		description: String,
+		in folderId: String?,
+		created: (Playlist) -> Void = { _ in }
+	) async -> Playlist? {
 		guard let playlist = await session.playlistEditing.create(title: title, description: description) else {
 			logger.error("Couldn't create a playlist")
 			return nil
 		}
+		created(playlist)
 		if let folderId, !(await session.playlistFolders.move(playlists: [playlist.uuid], to: folderId)) {
 			// The playlist exists anyway, so it's shown at the root
 			logger.error("Couldn't move the new playlist into folder \(folderId, privacy: .public)")

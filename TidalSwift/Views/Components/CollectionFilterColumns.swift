@@ -64,8 +64,7 @@ struct FilterColumn<Content: View>: View {
 				.textCase(.uppercase)
 			content()
 		}
-		.fixedSize(horizontal: true, vertical: false)
-		.frame(minWidth: 110, alignment: .leading)
+		.frame(maxWidth: .infinity, alignment: .leading)
 	}
 }
 
@@ -118,6 +117,7 @@ struct CollectionSortColumn<SortValue: Hashable>: View {
 				.labelsHidden()
 				.pickerStyle(.menu)
 				.controlSize(.small)
+				.fixedSize()
 				
 				Picker("Order", selection: $sortReversed) {
 					Text("Ascending").tag(false)
@@ -233,7 +233,7 @@ struct AlbumFilterColumns<SortValue: Hashable>: View {
 				ExplicitFilterChips(explicit: $filter.explicit)
 				
 				if showOfflineToggle {
-					Toggle("Offline Only", isOn: $filter.offlineOnly)
+					Toggle("Downloaded Only", isOn: $filter.offlineOnly)
 						#if canImport(AppKit)
 						.toggleStyle(.checkbox)
 						#endif
@@ -278,7 +278,7 @@ struct TrackFilterColumns<SortValue: Hashable>: View {
 				ExplicitFilterChips(explicit: $filter.explicit)
 				
 				if showOfflineToggle {
-					Toggle("Offline Only", isOn: $filter.offlineOnly)
+					Toggle("Downloaded Only", isOn: $filter.offlineOnly)
 						#if canImport(AppKit)
 						.toggleStyle(.checkbox)
 						#endif
@@ -330,7 +330,7 @@ struct PlaylistFilterColumns<SortValue: Hashable>: View {
 				.controlSize(.small)
 				
 				if showOfflineToggle {
-					Toggle("Offline Only", isOn: $filter.offlineOnly)
+					Toggle("Downloaded Only", isOn: $filter.offlineOnly)
 						#if canImport(AppKit)
 						.toggleStyle(.checkbox)
 						#endif
@@ -362,7 +362,7 @@ struct VideoFilterColumns<SortValue: Hashable>: View {
 				ExplicitFilterChips(explicit: $filter.explicit)
 				
 				if showOfflineToggle {
-					Toggle("Offline Only", isOn: $filter.offlineOnly)
+					Toggle("Downloaded Only", isOn: $filter.offlineOnly)
 						#if canImport(AppKit)
 						.toggleStyle(.checkbox)
 						#endif

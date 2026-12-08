@@ -410,7 +410,7 @@ struct FavoriteTracks: View {
 					offline.asyncSyncFavoriteTracks()
 					viewState.refreshCurrentView()
 				} label: {
-					Text(saveFavoritesOffline ? "Offline" : "Save Offline")
+					Text(saveFavoritesOffline ? "Downloaded" : "Download")
 						.font(.system(size: 12))
 						.foregroundStyle(.secondary)
 						.lineLimit(1)
@@ -419,7 +419,7 @@ struct FavoriteTracks: View {
 						.accessibilityAddTraits(saveFavoritesOffline ? .isSelected : [])
 				}
 				.buttonStyle(.plain)
-				.help("Keep Favorite Tracks Offline")
+				.help("Download Favorite Tracks")
 			} filterColumns: {
 				TrackFilterColumns(
 					filter: $filter,

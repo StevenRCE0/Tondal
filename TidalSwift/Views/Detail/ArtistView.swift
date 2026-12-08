@@ -158,19 +158,11 @@ struct ArtistView: View {
 	private func favoriteButton(for artist: Artist) -> some View {
 		HeaderFavoriteButton(isFavorite: favoritesState.contains(artist: artist)) {
 			if favoritesState.contains(artist: artist) {
-				Task {
-					logger.debug("Remove from Favorites")
-					if await favoritesState.removeArtist(artistId: artist.id) {
-						viewState.refreshCurrentView()
-					}
-				}
+				logger.debug("Remove from Favorites")
+				favoritesState.remove(artist: artist)
 			} else {
-				Task {
-					logger.debug("Add to Favorites")
-					if await favoritesState.addArtist(artistId: artist.id) {
-						viewState.refreshCurrentView()
-					}
-				}
+				logger.debug("Add to Favorites")
+				favoritesState.add(artist: artist)
 			}
 		}
 	}

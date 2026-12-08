@@ -17,6 +17,7 @@ struct PlaylistFolderSheetView: View {
 	let sheet: PlaylistFolderSheet
 	let playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
+	@Environment(FavoritesState.self) private var favoritesState
 	
 	@State private var name: String = ""
 	@State private var playlistDescription: String = ""
@@ -99,7 +100,9 @@ struct PlaylistFolderSheetView: View {
 				success = false
 			}
 		case let .newPlaylist(folderId):
-			success = await viewState.createPlaylist(title: trimmedName, description: playlistDescription, in: folderId) != nil
+			success = await viewState.createPlaylist(title: trimmedName, description: playlistDescription, in: folderId) { playlist in
+				favoritesState.playlistCreated(playlist, in: folderId)
+			} != nil
 		case let .rename(folder):
 			success = await viewState.renameFolder(folder, to: trimmedName)
 		case let .delete(folder):

@@ -557,16 +557,6 @@ private struct DetailView: View {
 				FavoriteArtists(session: session, player: player)
 			}
 			
-			else if viewType == .offlinePlaylists {
-				OfflinePlaylistsView(session: session, player: player)
-			} else if viewType == .offlineAlbums {
-				OfflineAlbumsView(session: session, player: player)
-			} else if viewType == .offlineTracks {
-				OfflineTracksView(session: session, player: player)
-			} else if viewType == .offlineVideos {
-				OfflineVideosView(session: session, player: player)
-			}
-			
 			// Single Things
 			else if viewType == .artist {
 				ArtistView(session: session, player: player, viewState: viewState, columnIndex: columnIndex)

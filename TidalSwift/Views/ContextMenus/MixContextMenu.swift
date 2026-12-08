@@ -18,7 +18,6 @@ struct MixContextMenu: View {
 	let player: Player
 	
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
 	
 	var body: some View {
 		Group {
@@ -60,17 +59,6 @@ struct MixContextMenu: View {
 				}
 			} label: {
 				Text("Add to Playlist …")
-			}
-			Divider()
-			Button {
-				Task {
-					logger.debug("Download")
-					if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
-						await session.helpers.download.download(tracks: tracks, parentFolder: mix.title, options: offline.downloadOptions)
-					}
-				}
-			} label: {
-				Text("Download")
 			}
 			#if canImport(AppKit)
 			Divider()

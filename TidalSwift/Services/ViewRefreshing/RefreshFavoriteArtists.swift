@@ -22,30 +22,13 @@ extension ViewState {
 		}
 	}
 	
+	/// Loads them into the library, whose observation shows them
 	private func refreshFavoriteArtists() async {
-		var view = TidalSwiftView(viewType: .favoriteArtists)
-		guard let favorites = session.favorites else {
-			guard !Task.isCancelled else { return }
-			view.artists = cache.favoriteArtists
-			view.loadingState = .error
-			replaceCurrentView(with: view)
-			return
-		}
-		guard let favA = await favorites.artists(order: .dateAdded, orderDirection: .descending) else {
-			guard !Task.isCancelled else { return }
-			view.artists = cache.favoriteArtists
-			view.loadingState = .error
-			replaceCurrentView(with: view)
-			return
-		}
-		
+		let loaded = await favoritesState?.load(.artist) ?? false
 		guard !Task.isCancelled else { return }
-		let artists = favA.unwrapped()
-		
-		view.artists = artists
-		view.loadingState = .successful
-		cache.favoriteArtists = artists
-		
+		var view = TidalSwiftView(viewType: .favoriteArtists)
+		view.artists = cache.favoriteArtists
+		view.loadingState = loaded ? .successful : .error
 		replaceCurrentView(with: view)
 	}
 }

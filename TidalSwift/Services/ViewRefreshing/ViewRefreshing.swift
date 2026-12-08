@@ -37,15 +37,6 @@ extension ViewState {
 		case .favoriteVideos:
 			favoriteVideos()
 		
-		case .offlineAlbums:
-			offlineAlbums()
-		case .offlinePlaylists:
-			offlinePlaylists()
-		case .offlineTracks:
-			offlineTracks()
-		case .offlineVideos:
-			offlineVideos()
-		
 		case .artist:
 			artist()
 		case .album:

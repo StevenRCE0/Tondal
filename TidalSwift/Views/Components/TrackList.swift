@@ -24,6 +24,12 @@ struct TrackList: View {
 	let playlist: Playlist? // Has to be nil if not displaying User Playlist
 	let session: Session
 	let player: Player
+	/// Works of two or more movements, by the index of their first movement
+	private let worksByStart: [Int: WorkGroup]
+	/// Shown in place of the full title for tracks that are part of a work
+	private let movementTitles: [Int: String]
+	/// Only worth showing when the works are by more than one composer
+	private let showsComposers: Bool
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(QueueInfo.self) private var queueInfo
@@ -32,14 +38,15 @@ struct TrackList: View {
 	@Environment(\.columnIndex) private var columnIndex
 	@State private var listWidth: CGFloat = 700
 	
-	init(tracks: [Track], showCover: Bool, showAlbumTrackNumber: Bool, showArtist: Bool, showAlbum: Bool, playlist: Playlist?, session: Session, player: Player) {
+	/// - Parameter groupsWorks: Groups the movements of classical works under a header with the work's title
+	init(tracks: [Track], showCover: Bool, showAlbumTrackNumber: Bool, showArtist: Bool, showAlbum: Bool, playlist: Playlist?, session: Session, player: Player, groupsWorks: Bool = false) {
 		self.init(
 			items: tracks.map(PlaylistItem.track), showCover: showCover, showAlbumTrackNumber: showAlbumTrackNumber,
-			showArtist: showArtist, showAlbum: showAlbum, playlist: playlist, session: session, player: player
+			showArtist: showArtist, showAlbum: showAlbum, playlist: playlist, session: session, player: player, groupsWorks: groupsWorks
 		)
 	}
 	
-	init(items: [PlaylistItem], showCover: Bool, showAlbumTrackNumber: Bool, showArtist: Bool, showAlbum: Bool, playlist: Playlist?, session: Session, player: Player) {
+	init(items: [PlaylistItem], showCover: Bool, showAlbumTrackNumber: Bool, showArtist: Bool, showAlbum: Bool, playlist: Playlist?, session: Session, player: Player, groupsWorks: Bool = false) {
 		self.items = items
 		self.tracks = items.compactMap(\.track)
 		self.showCover = showCover
@@ -49,6 +56,21 @@ struct TrackList: View {
 		self.playlist = playlist
 		self.session = session
 		self.player = player
+		
+		// Item and track indices only line up without videos
+		var worksByStart: [Int: WorkGroup] = [:]
+		var movementTitles: [Int: String] = [:]
+		if groupsWorks && tracks.count == items.count {
+			for group in tracks.groupedByWork() where group.work != nil {
+				worksByStart[group.range.lowerBound] = group
+				for (index, movement) in zip(group.range, group.movements) {
+					movementTitles[index] = movement
+				}
+			}
+		}
+		self.worksByStart = worksByStart
+		self.movementTitles = movementTitles
+		self.showsComposers = Set(worksByStart.values.compactMap(\.composer)).count > 1
 	}
 	
 	var body: some View {
@@ -61,6 +83,9 @@ struct TrackList: View {
 					switch item {
 					case .track(let track):
 						let isInspected = inspectedTrackIds.contains(track.id)
+						if let group = worksByStart[index], let work = group.work {
+							workHeader(work: work, group: group)
+						}
 						TrackRow(
 							track: track,
 							showCover: showCover,
@@ -71,9 +96,11 @@ struct TrackList: View {
 							isCurrentTrack: currentTrackId == track.id,
 							isOffline: offline.isTrackOffline(track: track),
 							isFavorite: favoritesState.contains(track: track),
+							movementTitle: movementTitles[index],
 							session: session
 						)
 						.padding()
+						.padding(.leading, movementTitles[index] != nil ? 12 : 0)
 						.background {
 							if isInspected {
 								Rectangle()
@@ -123,6 +150,36 @@ struct TrackList: View {
 		}
 	}
 	
+	private func workHeader(work: String, group: WorkGroup) -> some View {
+		let workTracks = Array(tracks[group.range])
+		return WorkHeaderRow(
+			title: work,
+			composer: showsComposers ? group.composer : nil,
+			movementCount: workTracks.count,
+			duration: workTracks.reduce(0) { $0 + $1.duration }
+		)
+		.contentShape(.rect)
+		.onTapGesture(count: 2) {
+			let first = group.range.lowerBound
+			play(tracks[first], at: first)
+			viewState.navigate(to: [.track(tracks[first], isNowPlaying: true)], from: columnIndex)
+		}
+		.accessibilityAction {
+			play(tracks[group.range.lowerBound], at: group.range.lowerBound)
+		}
+		.contextMenu {
+			Button("Play Work") {
+				player.add(tracks: workTracks, .now)
+			}
+			Button("Play Work Next") {
+				player.add(tracks: workTracks, .next)
+			}
+			Button("Add Work to Queue") {
+				player.add(tracks: workTracks, .last)
+			}
+		}
+	}
+	
 	/// - Parameter index: The position among the items, videos included
 	private func play(_ track: Track, at index: Int) {
 		guard track.isPlayable else { return }
@@ -156,6 +213,40 @@ private struct ColumnWidths {
 		} else { // None
 			(title, artist, album) = (0.66, 0.0, 0.0)
 		}
+	}
+}
+
+/// The title of a classical work, above its movements
+private struct WorkHeaderRow: View {
+	let title: String
+	let composer: String?
+	let movementCount: Int
+	let duration: Int
+	
+	var body: some View {
+		HStack(alignment: .firstTextBaseline) {
+			titleText
+				.font(.system(size: 12, weight: .semibold))
+				.fixedSize(horizontal: false, vertical: true)
+			Spacer(minLength: 5)
+			Text("\(movementCount) movements · \(secondsToHoursMinutesSecondsString(seconds: duration))")
+				.font(.system(size: 11).monospacedDigit())
+				.foregroundStyle(.secondary)
+				.lineLimit(1)
+				.layoutPriority(1)
+		}
+		.padding(.horizontal)
+		.padding(.top, 14)
+		.padding(.bottom, 6)
+		.accessibilityElement(children: .combine)
+		.accessibilityAddTraits(.isHeader)
+	}
+	
+	private var titleText: Text {
+		guard let composer else {
+			return Text(title)
+		}
+		return Text("\(composer): ").foregroundStyle(.secondary) + Text(title)
 	}
 }
 
@@ -230,16 +321,12 @@ private struct VideoRow: View {
 						.secondaryIconColor()
 				}
 				Button {
-					Task {
-						if favoritesState.contains(video: video) {
-							logger.debug("Remove video from Favorites")
-							if await favoritesState.removeVideo(videoId: video.id) {
-								viewState.refreshCurrentView()
-							}
-						} else {
-							logger.debug("Add video to Favorites")
-							await favoritesState.addVideo(videoId: video.id)
-						}
+					if favoritesState.contains(video: video) {
+						logger.debug("Remove video from Favorites")
+						favoritesState.remove(video: video)
+					} else {
+						logger.debug("Add video to Favorites")
+						favoritesState.add(video: video)
 					}
 				} label: {
 					Image(systemName: favoritesState.contains(video: video) ? "heart.fill" : "heart")
@@ -265,6 +352,8 @@ private struct TrackRow: View {
 	let isCurrentTrack: Bool
 	let isOffline: Bool
 	let isFavorite: Bool
+	/// Set for a movement of a work whose title is shown above it
+	let movementTitle: String?
 	let session: Session
 	
 	private let widths: ColumnWidths
@@ -275,7 +364,7 @@ private struct TrackRow: View {
 	
 	init(track: Track, showCover: Bool = false, showArtist: Bool, showAlbum: Bool,
 		 trackNumber: Int? = nil, rowWidth: CGFloat, isCurrentTrack: Bool,
-		 isOffline: Bool, isFavorite: Bool, session: Session) {
+		 isOffline: Bool, isFavorite: Bool, movementTitle: String? = nil, session: Session) {
 		self.track = track
 		self.showCover = showCover
 		self.showArtist = showArtist
@@ -289,6 +378,7 @@ private struct TrackRow: View {
 		self.isCurrentTrack = isCurrentTrack
 		self.isOffline = isOffline
 		self.isFavorite = isFavorite
+		self.movementTitle = movementTitle
 		self.session = session
 		self.widths = ColumnWidths(showArtist: showArtist, showAlbum: showAlbum)
 	}
@@ -350,6 +440,7 @@ private struct TrackRow: View {
 					Spacer(minLength: 5)
 				}
 				.frame(width: rowWidth * widths.title)
+				.help(movementTitle != nil ? track.title : "")
 				if showArtist {
 					HStack {
 						Text(track.artists.formArtistString())
@@ -377,20 +468,10 @@ private struct TrackRow: View {
 				Button {
 					if isFavorite {
 						logger.debug("Remove from Favorites")
-						Task {
-							if await favoritesState.removeTrack(trackId: track.id) {
-								offline.asyncSyncFavoriteTracks()
-								viewState.refreshCurrentView()
-							}
-						}
+						favoritesState.remove(track: track)
 					} else {
 						logger.debug("Add to Favorites")
-						Task {
-							if await favoritesState.addTrack(trackId: track.id) {
-								offline.asyncSyncFavoriteTracks()
-								viewState.refreshCurrentView()
-							}
-						}
+						favoritesState.add(track: track)
 					}
 				} label: {
 					Image(systemName: isFavorite ? "heart.fill" : "heart")
@@ -406,9 +487,10 @@ private struct TrackRow: View {
 	}
 	
 	private var titleText: Text {
+		let title = movementTitle ?? track.title
 		guard let version = track.version, !version.isEmpty else {
-			return Text(track.title)
+			return Text(title)
 		}
-		return Text(track.title) + Text(" \(version)").foregroundStyle(.secondary)
+		return Text(title) + Text(" \(version)").foregroundStyle(.secondary)
 	}
 }

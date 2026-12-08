@@ -64,9 +64,7 @@ actor OfflineSyncEngine {
 	private let downloadStatus: DownloadStatus
 	private let artworkCache: ArtworkCache
 	
-	private let mainPath = "TidalSwift Offline Library"
-	private var videosPath: String { "\(mainPath)/Videos" }
-	private let dolbyAtmosFileMarker = "atmos"
+	private var folder: DownloadFolder
 	private let maxConcurrentTrackDownloads = 3
 	
 	private var saveFavoritesOffline: Bool
@@ -95,10 +93,13 @@ actor OfflineSyncEngine {
 	private var playlistSyncTask: Task<Void, Never>?
 	
 	private var hasReconciledDisk = false
+	/// No sync starts while the downloads move to another folder, which starts one when done
+	private var isMovingFolder = false
 	
 	init(
 		session: Session,
 		database: OfflineDatabase,
+		folder: DownloadFolder,
 		downloadStatus: DownloadStatus,
 		artworkCache: ArtworkCache = .shared,
 		saveFavoritesOffline: Bool,
@@ -108,6 +109,7 @@ actor OfflineSyncEngine {
 	) {
 		self.session = session
 		self.database = database
+		self.folder = folder
 		self.downloadStatus = downloadStatus
 		self.artworkCache = artworkCache
 		self.saveFavoritesOffline = saveFavoritesOffline
@@ -149,7 +151,32 @@ actor OfflineSyncEngine {
 	// MARK: - Public Operations
 	
 	func startup() {
-		Self.ensureMainDirectoryExists(mainPath: mainPath)
+		do {
+			try folder.prepare()
+		} catch {
+			logger.error("Offline: Couldn't prepare \(self.folder.url.path(percentEncoded: false), privacy: .public): \(error.localizedDescription, privacy: .public)")
+		}
+		folder.takeOverLegacyFolder()
+		enqueueMediaSync()
+	}
+	
+	/// Moves the downloads to `newFolder`, which `DownloadFolder.checkUsable()` accepted, and keeps them there
+	func moveFolder(to newFolder: DownloadFolder) async throws(DownloadFolder.Problem) {
+		guard newFolder != folder else { return }
+		try newFolder.prepare()
+		
+		// Nothing may write into the old folder while its files move
+		isMovingFolder = true
+		mediaSyncTask?.cancel()
+		await mediaSyncTask?.value
+		
+		let oldFolder = folder
+		newFolder.takeOver(from: oldFolder)
+		folder = newFolder
+		logger.info("Offline: Moved downloads to \(newFolder.url.path(percentEncoded: false), privacy: .public)")
+		
+		hasReconciledDisk = false
+		isMovingFolder = false
 		enqueueMediaSync()
 	}
 	
@@ -171,6 +198,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func enqueueMediaSync() {
+		guard !isMovingFolder else { return }
 		switch mediaSyncState {
 		case .idle:
 			mediaSyncState = .running
@@ -304,9 +332,11 @@ actor OfflineSyncEngine {
 	}
 	
 	func stream(for trackId: Int) async -> AudioStream? {
-		guard let record = try? await database.fetchDownloadedTrack(id: trackId),
-			  let fileURL = Self.buildPath(parentFolder: mainPath, name: record.fileName, pathExtension: nil),
-			  FileManager.default.fileExists(atPath: fileURL.path) else {
+		guard let record = try? await database.fetchDownloadedTrack(id: trackId) else {
+			return nil
+		}
+		let fileURL = folder.trackURL(fileName: record.fileName)
+		guard FileManager.default.fileExists(atPath: fileURL.path) else {
 			return nil
 		}
 		let variant = FileVariant(storageKey: record.variant)
@@ -320,9 +350,11 @@ actor OfflineSyncEngine {
 	}
 	
 	func videoURL(for videoId: Int) async -> URL? {
-		guard let record = try? await database.fetchDownloadedVideo(id: videoId),
-			  let fileURL = Self.buildPath(parentFolder: videosPath, name: record.fileName, pathExtension: nil),
-			  FileManager.default.fileExists(atPath: fileURL.path) else {
+		guard let record = try? await database.fetchDownloadedVideo(id: videoId) else {
+			return nil
+		}
+		let fileURL = folder.videoURL(fileName: record.fileName)
+		guard FileManager.default.fileExists(atPath: fileURL.path) else {
 			return nil
 		}
 		return fileURL
@@ -330,27 +362,15 @@ actor OfflineSyncEngine {
 	
 	// MARK: - Sync Loops
 	
+	/// The favorite tracks to download are the library's, which `FavoritesState` keeps.
+	/// So only the switch is stored, and the files follow it.
 	private func runFavoriteTracksSyncLoop() async {
 		while !Task.isCancelled {
-			let shouldSave = saveFavoritesOffline
-			var tracks: [Track] = []
-			if shouldSave {
-				if let favTracks = await session.favorites?.tracks() {
-					tracks = await MainActor.run { favTracks.map { $0.item } }
-				} else {
-					logger.error("Offline: Error while synchronizing Favorite Tracks")
-					favSyncState = .idle
-					return
-				}
-			}
-			if !saveFavoritesOffline {
-				tracks = []
-			}
 			do {
-				try await database.replaceFavoriteTracks(tracks)
+				try await database.setSaveFavoriteTracks(saveFavoritesOffline)
 				logger.debug("Favorite Tracks synchronized")
 			} catch {
-				logger.error("Offline: Failed to persist favorite tracks: \(error.localizedDescription)")
+				logger.error("Offline: Failed to store whether favorite tracks are saved: \(error.localizedDescription)")
 			}
 			
 			if favSyncState == .needsResync && !Task.isCancelled {
@@ -391,7 +411,7 @@ actor OfflineSyncEngine {
 	
 	private func runMediaSyncLoop() async {
 		let task = await MainActor.run {
-			downloadStatus.startTask(title: "Offline Sync")
+			downloadStatus.startTask(title: "Library")
 		}
 		defer {
 			Task { @MainActor in
@@ -447,9 +467,8 @@ actor OfflineSyncEngine {
 		let removedIds = downloaded.keys.filter { !goalTrackIds.contains($0) }
 		if !removedIds.isEmpty {
 			for trackId in removedIds {
-				if let record = downloaded[trackId],
-				   let url = Self.buildPath(parentFolder: mainPath, name: record.fileName, pathExtension: nil) {
-					try? FileManager.default.removeItem(at: url)
+				if let record = downloaded[trackId] {
+					try? FileManager.default.removeItem(at: folder.trackURL(fileName: record.fileName))
 				}
 			}
 			try? await database.removeDownloadedTracks(ids: removedIds)
@@ -458,8 +477,7 @@ actor OfflineSyncEngine {
 		var toAdd: [(TrackSyncJob, Track)] = []
 		for info in trackInfos {
 			if let existing = downloaded[info.id],
-			   let existingURL = Self.buildPath(parentFolder: mainPath, name: existing.fileName, pathExtension: nil),
-			   FileManager.default.fileExists(atPath: existingURL.path),
+			   FileManager.default.fileExists(atPath: folder.trackURL(fileName: existing.fileName).path),
 			   FileVariant(storageKey: existing.variant) == info.wanted {
 				continue
 			}
@@ -545,24 +563,26 @@ actor OfflineSyncEngine {
 			let streamVariant: FileVariant = isAtmos ? .dolbyAtmos : .stereo(audioQuality)
 			if let existingRecord = job.existingRecord,
 			   FileVariant(storageKey: existingRecord.variant) == streamVariant,
-			   let existingURL = Self.buildPath(parentFolder: mainPath, name: existingRecord.fileName, pathExtension: nil),
-			   FileManager.default.fileExists(atPath: existingURL.path) {
+			   FileManager.default.fileExists(atPath: folder.trackURL(fileName: existingRecord.fileName).path) {
 				return
 			}
 			
-			let marker = isAtmos ? dolbyAtmosFileMarker : audioQuality.rawValue.lowercased()
-			let baseName = "\(job.trackId).\(marker)"
-			guard let destination = Self.buildPath(parentFolder: mainPath, name: baseName, pathExtension: pathExtension) else {
-				logger.error("Offline: Error building path for \(job.title)")
-				return
-			}
+			let marker: FileVariantMarker = isAtmos ? .dolbyAtmos : .stereo(audioQuality)
+			let destination = folder.trackURL(fileName: DownloadFolder.trackFileName(trackId: job.trackId, variant: marker, pathExtension: pathExtension))
+			// Only complete files get the contract's name, so an interrupted download never counts as one
+			let partial = DownloadFolder.partialURL(for: destination)
 			
 			do {
-				try await stream.download(to: destination)
-				if let existingRecord = job.existingRecord,
-				   let oldURL = Self.buildPath(parentFolder: mainPath, name: existingRecord.fileName, pathExtension: nil),
-				   oldURL.standardizedFileURL != destination.standardizedFileURL {
-					try? FileManager.default.removeItem(at: oldURL)
+				try await stream.download(to: partial)
+				if FileManager.default.fileExists(atPath: destination.path) {
+					try FileManager.default.removeItem(at: destination)
+				}
+				try FileManager.default.moveItem(at: partial, to: destination)
+				if let existingRecord = job.existingRecord {
+					let oldURL = folder.trackURL(fileName: existingRecord.fileName)
+					if oldURL.standardizedFileURL != destination.standardizedFileURL {
+						try? FileManager.default.removeItem(at: oldURL)
+					}
 				}
 				try await database.upsertDownloadedTrack(
 					trackId: job.trackId,
@@ -572,6 +592,7 @@ actor OfflineSyncEngine {
 				logger.debug("Finished Download of \(job.title)")
 				return
 			} catch {
+				try? FileManager.default.removeItem(at: partial)
 				if Task.isCancelled { return }
 				if attempt == maxAttempts - 1 {
 					logger.error("Offline: Network error downloading \(job.title): \(error.localizedDescription)")
@@ -601,20 +622,18 @@ actor OfflineSyncEngine {
 		let removedIds = downloaded.keys.filter { !goalVideoIds.contains($0) }
 		if !removedIds.isEmpty {
 			for videoId in removedIds {
-				if let record = downloaded[videoId],
-				   let url = Self.buildPath(parentFolder: videosPath, name: record.fileName, pathExtension: nil) {
-					try? FileManager.default.removeItem(at: url)
+				if let record = downloaded[videoId] {
+					try? FileManager.default.removeItem(at: folder.videoURL(fileName: record.fileName))
 				}
 			}
 			try? await database.removeDownloadedVideos(ids: removedIds)
 		}
 		
 		let toAdd = videoInfos.filter { info in
-			guard let existing = downloaded[info.job.videoId],
-				  let url = Self.buildPath(parentFolder: videosPath, name: existing.fileName, pathExtension: nil) else {
+			guard let existing = downloaded[info.job.videoId] else {
 				return true
 			}
-			return !FileManager.default.fileExists(atPath: url.path)
+			return !FileManager.default.fileExists(atPath: folder.videoURL(fileName: existing.fileName).path)
 		}
 		
 		for (index, item) in toAdd.enumerated() {
@@ -629,9 +648,7 @@ actor OfflineSyncEngine {
 				logger.error("Offline: Couldn't get Video URL for \(job.title)")
 				continue
 			}
-			guard let destination = Self.buildPath(parentFolder: videosPath, name: String(job.videoId), pathExtension: "mp4") else {
-				continue
-			}
+			let destination = folder.videoURL(fileName: DownloadFolder.videoFileName(videoId: job.videoId))
 			do {
 				try await HLSDownloader.download(url, to: destination, tags: nil) { progress in
 					Task { @MainActor in
@@ -686,83 +703,74 @@ actor OfflineSyncEngine {
 		await artworkCache.prefetch(urls: urls)
 	}
 	
-	// MARK: - Startup Disk Reconciliation
+	// MARK: - Disk Reconciliation & Cleaning
 	
+	/// Once per launch and after a move: removes what the folder's contract doesn't allow in `Tracks` and `Videos`,
+	/// then records the files that are left as downloaded. The sync then deletes the ones no longer wanted.
 	private func reconcileDiskIfNeeded() async {
 		guard !hasReconciledDisk else { return }
 		hasReconciledDisk = true
 		
 		let now = Date().timeIntervalSince1970
-		if let mainFolder = Self.buildPath(parentFolder: nil, name: mainPath, pathExtension: nil),
-		   let contents = try? FileManager.default.contentsOfDirectory(at: mainFolder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-			var byTrackId: [Int: [URL]] = [:]
-			for url in contents {
-				if let idString = url.lastPathComponent.split(separator: ".").first, let id = Int(idString) {
-					byTrackId[id, default: []].append(url)
-				}
-			}
-			var records: [DownloadedTrackRecord] = []
-			for (trackId, urls) in byTrackId {
-				guard let url = urls.first else { continue }
-				let variant = Self.fileVariant(from: url)
-				records.append(DownloadedTrackRecord(
-					trackId: trackId,
-					variant: variant.storageKey,
-					fileName: url.lastPathComponent,
-					downloadedAt: now
-				))
-			}
-			try? await database.replaceAllDownloadedTracks(records)
-		}
 		
-		if let videosFolder = Self.buildPath(parentFolder: mainPath, name: "Videos", pathExtension: nil),
-		   FileManager.default.fileExists(atPath: videosFolder.path),
-		   let contents = try? FileManager.default.contentsOfDirectory(at: videosFolder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-			var records: [DownloadedVideoRecord] = []
-			for url in contents where url.pathExtension == "mp4" {
-				if let id = Int(url.deletingPathExtension().lastPathComponent) {
-					records.append(DownloadedVideoRecord(
-						videoId: id,
-						fileName: url.lastPathComponent,
-						downloadedAt: now
-					))
-				}
+		// The newest file of a track wins, as it was downloaded with the current settings
+		var newestTrackFiles: [Int: (url: URL, variant: FileVariantMarker, date: Date)] = [:]
+		for url in Self.contents(of: folder.tracksURL) {
+			guard let (trackId, variant) = DownloadFolder.parseTrackFileName(url.lastPathComponent) else {
+				Self.clean(url, reason: "not a complete track")
+				continue
 			}
-			try? await database.replaceAllDownloadedVideos(records)
+			let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+			if let existing = newestTrackFiles[trackId] {
+				if existing.date >= date {
+					Self.clean(url, reason: "older copy of track \(trackId)")
+					continue
+				}
+				Self.clean(existing.url, reason: "older copy of track \(trackId)")
+			}
+			newestTrackFiles[trackId] = (url, variant, date)
 		}
+		let trackRecords = newestTrackFiles.map { trackId, file in
+			let variant: FileVariant = switch file.variant {
+			case .dolbyAtmos: .dolbyAtmos
+			case let .stereo(quality): .stereo(quality)
+			}
+			return DownloadedTrackRecord(
+				trackId: trackId,
+				variant: variant.storageKey,
+				fileName: file.url.lastPathComponent,
+				downloadedAt: now
+			)
+		}
+		try? await database.replaceAllDownloadedTracks(trackRecords)
+		
+		var videoRecords: [DownloadedVideoRecord] = []
+		for url in Self.contents(of: folder.videosURL) {
+			guard let videoId = DownloadFolder.parseVideoFileName(url.lastPathComponent) else {
+				Self.clean(url, reason: "not a complete video")
+				continue
+			}
+			videoRecords.append(DownloadedVideoRecord(
+				videoId: videoId,
+				fileName: url.lastPathComponent,
+				downloadedAt: now
+			))
+		}
+		try? await database.replaceAllDownloadedVideos(videoRecords)
 	}
 	
 	// MARK: - Helpers
 	
-	private static func ensureMainDirectoryExists(mainPath: String) {
-		guard let path = buildPath(parentFolder: nil, name: mainPath, pathExtension: nil) else { return }
-		if !FileManager.default.fileExists(atPath: path.path) {
-			try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
-		}
+	private static func contents(of folder: URL) -> [URL] {
+		(try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles])) ?? []
 	}
 	
-	private static func fileVariant(from url: URL) -> FileVariant {
-		let marker = url.deletingPathExtension().pathExtension
-		if marker == "atmos" {
-			return .dolbyAtmos
+	private static func clean(_ url: URL, reason: String) {
+		do {
+			try FileManager.default.removeItem(at: url)
+			logger.info("Offline: Removed \(url.lastPathComponent, privacy: .public), \(reason, privacy: .public)")
+		} catch {
+			logger.error("Offline: Couldn't remove \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
 		}
-		if let quality = AudioQuality(rawValue: marker.uppercased()) {
-			return .stereo(quality)
-		}
-		return .stereo(url.pathExtension == "flac" ? .high : nil)
-	}
-	
-	private static func buildPath(parentFolder: String?, name: String, pathExtension: String?) -> URL? {
-		guard var path = try? FileManager.default.url(for: .musicDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else {
-			return nil
-		}
-		if let parentFolder {
-			path.appendPathComponent(parentFolder)
-		}
-		path.appendPathComponent(name.replacingOccurrences(of: "/", with: ":"))
-		if let pathExtension {
-			path.appendPathExtension(pathExtension)
-		}
-		return path
 	}
 }

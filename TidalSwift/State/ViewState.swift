@@ -24,11 +24,6 @@ enum ViewType: String, Codable {
 	case favoriteTracks = "Favorite Tracks"
 	case favoriteVideos = "Favorite Videos"
 	
-	case offlineAlbums = "Offline Albums"
-	case offlinePlaylists = "Offline Playlists"
-	case offlineTracks = "Offline Tracks"
-	case offlineVideos = "Offline Videos"
-	
 	case artist = "Artist"
 	case album = "Album"
 	case playlist = "Playlist"
@@ -123,9 +118,7 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 		viewType == .newReleases || viewType == .myMixes ||
 			viewType == .favoriteArtists || viewType == .favoriteAlbums ||
 			viewType == .favoritePlaylists || viewType == .favoriteTracks ||
-			viewType == .favoriteVideos || viewType == .offlineAlbums ||
-			viewType == .offlinePlaylists || viewType == .offlineTracks ||
-			viewType == .offlineVideos
+			viewType == .favoriteVideos
 	}
 }
 
@@ -141,6 +134,8 @@ final class ViewState {
 	/// Plays videos opened by a link
 	@ObservationIgnored let player: Player
 	@ObservationIgnored var cache: ViewCache
+	/// Loads the favorites into the local library, whose observation then shows them
+	@ObservationIgnored weak var favoritesState: FavoritesState?
 	
 	@ObservationIgnored var searchTerm: String = ""
 	var newReleasesIncludeEps: Bool = false
