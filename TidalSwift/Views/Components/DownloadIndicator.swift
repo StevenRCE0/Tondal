@@ -20,12 +20,22 @@ struct DownloadIndicator: View {
 	var body: some View {
 		if offline.isSyncing || !downloadStatus.tasks.isEmpty {
 			Button(action: action) {
-				// Fills with the progress once there is one, otherwise sweeps to show activity
-				Image(systemName: "arrow.down.circle", variableValue: fraction)
-					.symbolEffect(.variableColor.iterative, isActive: fraction == nil)
-					.foregroundStyle(isExpanded ? Color.accentColor : .secondary)
-					.accessibilityLabel("Downloads")
-					.accessibilityValue(fraction.map { $0.formatted(.percent.precision(.fractionLength(0))) } ?? "")
+				Group {
+					// The ring fills with the progress while something downloads. Checking for changes has none.
+					if let fraction {
+						Image(systemName: "arrow.down.circle", variableValue: fraction)
+							.drawsVariableValue()
+							.foregroundStyle(.blue)
+							.accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
+					} else {
+						ProgressView()
+							.controlSize(.small)
+							.scaleEffect(0.75)
+					}
+				}
+				.frame(width: 16, height: 16)
+				.contentShape(.rect)
+				.accessibilityLabel("Downloads")
 			}
 			.buttonStyle(.plain)
 			.help("Downloads")
@@ -135,16 +145,28 @@ private struct DownloadTaskRow: View {
 	}
 }
 
+private extension View {
+	/// The default color mode doesn't show the variable value of `arrow.down.circle`. Draw mode strokes its ring.
+	@ViewBuilder
+	func drawsVariableValue() -> some View {
+		if #available(macOS 26, iOS 26, visionOS 26, *) {
+			symbolVariableValueMode(.draw)
+		} else {
+			self
+		}
+	}
+}
+
 private extension DownloadTask {
-	/// Within the current video while one downloads, otherwise through the tracks
+	/// Through the videos or tracks being downloaded, nil while nothing downloads
 	var fraction: Double? {
-		if let progress {
-			return progress
+		if let video, video.count > 0 {
+			return (Double(video.index - 1) + (progress ?? 0)) / Double(video.count)
 		}
 		if let track, track.count > 0 {
 			return Double(track.index - 1) / Double(track.count)
 		}
-		return nil
+		return progress
 	}
 }
 

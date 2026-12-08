@@ -1088,24 +1088,26 @@ private struct TidalSwiftCommands: Commands {
                         set: { _ in appModel.toggleOfflinePreferDolbyAtmos() }
                     )
                 )
-
-                #if canImport(AppKit)
-                    Divider()
-
-                    Button("Show Folder in Finder") {
-                        appModel.showDownloadFolder()
-                    }
-                    Button("Change Folder…") {
-                        appModel.chooseDownloadFolder()
-                    }
-                    .disabled(appModel.offline.isMovingFolder)
-                    Button("Move Back to ~/Music/Tidal") {
-                        appModel.moveDownloads(to: DownloadFolder.defaultFolder.url)
-                    }
-                    .disabled(appModel.offline.isDefaultFolder || appModel.offline.isMovingFolder)
-                #endif
             }
         }
+
+        #if canImport(AppKit)
+            CommandGroup(after: .newItem) {
+                Divider()
+
+                Button("Show Downloads Folder in Finder") {
+                    appModel.showDownloadFolder()
+                }
+                Button("Change Downloads Folder…") {
+                    appModel.chooseDownloadFolder()
+                }
+                .disabled(appModel.offline.isMovingFolder)
+                Button("Move Downloads Back to ~/Music/Tidal") {
+                    appModel.moveDownloads(to: DownloadFolder.defaultFolder.url)
+                }
+                .disabled(appModel.offline.isDefaultFolder || appModel.offline.isMovingFolder)
+            }
+        #endif
 
         CommandMenu("Account") {
             Button("Account Info") {

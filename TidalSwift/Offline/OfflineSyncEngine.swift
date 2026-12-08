@@ -93,6 +93,8 @@ actor OfflineSyncEngine {
 	private var playlistSyncTask: Task<Void, Never>?
 	
 	private var hasReconciledDisk = false
+	/// Of the current track sync, which shows as its progress
+	private var completedTrackDownloads = 0
 	/// No sync starts while the downloads move to another folder, which starts one when done
 	private var isMovingFolder = false
 	
@@ -497,27 +499,34 @@ actor OfflineSyncEngine {
 		
 		let total = toAdd.count
 		var completed = 0
+		completedTrackDownloads = 0
 		
 		await withTaskGroup(of: Void.self) { group in
 			var iterator = toAdd.makeIterator()
 			for _ in 0..<min(maxConcurrentTrackDownloads, total) {
 				if let next = iterator.next() {
-					let index = completed + 1
 					group.addTask { [self] in
-						await self.downloadTrackWithBackoff(job: next.0, track: next.1, task: task, index: index, total: total)
+						await self.downloadTrackWithBackoff(job: next.0, track: next.1, task: task, total: total)
 					}
 				}
 			}
 			while await group.next() != nil {
 				completed += 1
+				completedTrackDownloads = completed
+				// The progress moves on with each finished track, even when no other one starts
+				let done = completed
+				await MainActor.run {
+					if let step = task.track {
+						task.track = DownloadTask.Step(title: step.title, index: min(done + 1, total), count: total)
+					}
+				}
 				if Task.isCancelled {
 					group.cancelAll()
 					break
 				}
 				if let next = iterator.next() {
-					let index = min(completed + 1, total)
 					group.addTask { [self] in
-						await self.downloadTrackWithBackoff(job: next.0, track: next.1, task: task, index: index, total: total)
+						await self.downloadTrackWithBackoff(job: next.0, track: next.1, task: task, total: total)
 					}
 				}
 			}
@@ -532,13 +541,14 @@ actor OfflineSyncEngine {
 		job: TrackSyncJob,
 		track: Track,
 		task: DownloadTask,
-		index: Int,
 		total: Int
 	) async {
 		guard !Task.isCancelled else { return }
 		
+		let index = completedTrackDownloads + 1
 		await MainActor.run {
-			task.track = DownloadTask.Step(title: job.title, index: index, count: total)
+			// Several tracks download at once, so the index counts the finished ones rather than the started ones
+			task.track = DownloadTask.Step(title: job.title, index: min(index, total), count: total)
 		}
 		
 		let maxAttempts = 3

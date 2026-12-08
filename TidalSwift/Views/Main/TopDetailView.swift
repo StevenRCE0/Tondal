@@ -441,7 +441,8 @@ private struct DetailView: View {
 							.id(index)
 							
 							ColumnResizeDivider(
-								showsGrabber: index == viewState.stack.count - 1,
+								// The root column can still be resized by its divider, but shows no grabber
+								showsGrabber: index > 0 && index == viewState.stack.count - 1,
 								hitZoneWidth: index == viewState.stack.count - 1 ? 15 : 7,
 								onDragChanged: { delta in
 									var transaction = Transaction()

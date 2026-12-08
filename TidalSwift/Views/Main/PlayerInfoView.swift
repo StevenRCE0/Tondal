@@ -84,14 +84,20 @@ struct PlayerInfoView: View {
                             )
                         }
                     }
-                DownloadIndicator(isExpanded: expandedPanel == .downloads) {
-                    withAnimation(
-                        reduceMotion ? nil : .easeInOut(duration: 0.2)
-                    ) {
-                        expandedPanel =
-                            expandedPanel == .downloads ? nil : .downloads
+                    .overlay(alignment: .trailing) {
+                        DownloadIndicator(
+                            isExpanded: expandedPanel == .downloads
+                        ) {
+                            withAnimation(
+                                reduceMotion ? nil : .easeInOut(duration: 0.2)
+                            ) {
+                                expandedPanel =
+                                expandedPanel == .downloads
+                                ? nil : .downloads
+                            }
+                        }
+                        .offset(x: 32)
                     }
-                }
 
                 Spacer(minLength: 12)
 
