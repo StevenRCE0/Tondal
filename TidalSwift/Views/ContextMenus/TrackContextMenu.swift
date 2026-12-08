@@ -127,7 +127,7 @@ struct TrackContextMenu: View {
 					Button {
 						Task {
 							logger.debug("Download")
-							try? await session.helpers.download.download(track: track, options: offline.downloadOptions)
+							_ = try? await session.helpers.download.download(track: track, options: offline.downloadOptions)
 						}
 					} label: {
 						Text("Download")

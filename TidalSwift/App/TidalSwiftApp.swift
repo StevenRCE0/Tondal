@@ -104,6 +104,11 @@ struct WindowAccessor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
+/// Holds a block-based observer's token on the main actor, so the block can remove its own observer
+private final class ObserverToken {
+    var observer: NSObjectProtocol?
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate,
                          NSMenuItemValidation
 {
@@ -122,10 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
                 object: nil,
                 queue: .main
             ) { notification in
-                guard let window = notification.object as? NSWindow,
-                      window.toolbar != nil
-                        else { return }
+                guard let window = notification.object as? NSWindow else { return }
                 MainActor.assumeIsolated {
+                    guard window.toolbar != nil else { return }
                     FullScreenWindowDelegate.install(on: window)
                 }
             }
@@ -157,16 +161,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             // Case 1: AppKit already restored the window straight into full screen before SwiftUI mounted
         if window.styleMask.contains(.fullScreen) {
             shouldRestoreFullScreen = false
-            var exitObserver: NSObjectProtocol?
-            exitObserver = NotificationCenter.default.addObserver(
+            let exitObserver = ObserverToken()
+            exitObserver.observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didExitFullScreenNotification,
                 object: window,
                 queue: .main
             ) { _ in
-                if let observer = exitObserver {
-                    NotificationCenter.default.removeObserver(observer)
-                }
                 MainActor.assumeIsolated {
+                    if let observer = exitObserver.observer {
+                        NotificationCenter.default.removeObserver(observer)
+                    }
                     window.toggleFullScreen(nil)
                 }
             }

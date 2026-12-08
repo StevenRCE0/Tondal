@@ -95,7 +95,7 @@ final class NowPlaying {
 	
 	// The request handler is called off the main thread, so the artwork is built outside the main actor
 	nonisolated private static func artwork(from image: ArtworkPlatformImage) -> MPMediaItemArtwork {
-		nonisolated(unsafe) let image = image
+		let image = image
 		return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
 	}
 	

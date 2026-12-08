@@ -125,7 +125,7 @@ struct VideoContextMenu: View {
 					Button {
 						Task {
 							logger.debug("Download")
-							try? await session.helpers.download.download(video: video, options: offline.downloadOptions)
+							_ = try? await session.helpers.download.download(video: video, options: offline.downloadOptions)
 						}
 					} label: {
 						Text("Download")
