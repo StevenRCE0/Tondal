@@ -21,6 +21,17 @@ class Player {
 	private var autoplayAfterAddNow: Bool
 	
 	private let avPlayer = AVPlayer()
+	#if canImport(AppKit)
+	@ObservationIgnored private let exclusiveEngine = ExclusiveAudioEngine()
+	@ObservationIgnored private let exclusiveTrackCache = ExclusiveTrackCache()
+	@ObservationIgnored private var isUsingExclusiveEngine = false
+	@ObservationIgnored private var exclusiveTimePollTask: Task<Void, Never>?
+	@ObservationIgnored private var exclusivePrefetchTask: Task<Void, Never>?
+	@ObservationIgnored private var exclusiveTransitionTask: Task<Void, Never>?
+	@ObservationIgnored private var currentOfflineFileURL: URL?
+	@ObservationIgnored private var currentPlaybackSource: PlaybackSource?
+	@ObservationIgnored private var currentLoadedTrack: Track?
+	#endif
 	public let playbackInfo = PlaybackInfo()
 	public let queueInfo = QueueInfo()
 	public let audioDeviceManager = AudioDeviceManager()
@@ -94,24 +105,29 @@ class Player {
 		
 		#if os(macOS)
 		avPlayer.audioOutputDeviceUniqueID = audioDeviceManager.resolvedOutputDeviceUID
-		audioDeviceManager.onDeviceSelectionChange = { [weak self] uid in
+		exclusiveEngine.onTrackFinished = { [weak self] in
+			self?.next()
+		}
+		exclusiveEngine.onDeviceDisconnected = { [weak self] in
 			guard let self else { return }
-			self.avPlayer.audioOutputDeviceUniqueID = uid
-			self.audioDeviceManager.prepareForPlayback(
-				streamSampleRate: self.audioDeviceManager.activeStreamSampleRate,
-				streamBitDepth: self.audioDeviceManager.activeStreamBitDepth,
-				isPlaying: self.playbackInfo.playing
+			self.stopExclusiveTimePolling()
+			self.playbackInfo.playing = false
+			self.audioDeviceManager.updateExclusiveEngineState(
+				hogActive: false,
+				integerMode: false,
+				formatDescription: nil,
+				error: "Audio device disconnected"
 			)
-			self.syncVolumeRouting()
+			self.nowPlaying.update(playing: false, elapsed: self.currentPlaybackSeconds())
+		}
+		audioDeviceManager.onDeviceSelectionChange = { [weak self] _ in
+			self?.handleAudioRouteOrModeChange()
 		}
 		audioDeviceManager.onDirectModeChange = { [weak self] _ in
-			guard let self else { return }
-			self.audioDeviceManager.prepareForPlayback(
-				streamSampleRate: self.audioDeviceManager.activeStreamSampleRate,
-				streamBitDepth: self.audioDeviceManager.activeStreamBitDepth,
-				isPlaying: self.playbackInfo.playing
-			)
-			self.syncVolumeRouting()
+			self?.handleAudioRouteOrModeChange()
+		}
+		audioDeviceManager.onExclusiveModeChange = { [weak self] _ in
+			self?.handleAudioRouteOrModeChange()
 		}
 		startPollingHardwareVolume()
 		#endif
@@ -137,6 +153,12 @@ class Player {
 			lyricsTimeObserverToken = nil
 		}
 		hardwareVolumePollTask?.cancel()
+		#if canImport(AppKit)
+		exclusiveTimePollTask?.cancel()
+		exclusivePrefetchTask?.cancel()
+		exclusiveTransitionTask?.cancel()
+		exclusiveEngine.stopAndRelease()
+		#endif
 	}
 	
 	/// Highlights the line of the current track's synced lyrics that is sung, while the lyrics are visible.
@@ -193,7 +215,7 @@ class Player {
 		// Until the track's own item is in place, the time is still the previous track's
 		if currentItemTrackID == lyricsTrackID {
 			// The boundary observer can fire marginally before the line's start time
-			let seconds = avPlayer.currentTime().seconds + 0.05
+			let seconds = currentPlaybackSeconds() + 0.05
 			activeLine = lyricsLineTimes.lastIndex { $0 <= seconds }
 		}
 		if activeLine != playbackInfo.activeLyricsLine {
@@ -211,6 +233,41 @@ class Player {
 	
 	func play() {
 		if !queueInfo.queue.isEmpty {
+			if isFetchingStream {
+				playbackInfo.playing = true
+				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
+				return
+			}
+			#if canImport(AppKit)
+			if isUsingExclusiveEngine {
+				playbackInfo.playing = true
+				nowPlaying.update(playing: true, elapsed: currentPlaybackSeconds())
+				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
+				let resumeLoadID = itemLoadID
+				exclusiveTransitionTask?.cancel()
+				exclusiveTransitionTask = Task { [weak self] in
+					guard let self, resumeLoadID == self.itemLoadID else { return }
+					do {
+						if let session = try await self.exclusiveEngine.play() {
+							guard resumeLoadID == self.itemLoadID else { return }
+							self.audioDeviceManager.updateExclusiveEngineState(
+								hogActive: self.exclusiveEngine.isHogActive,
+								integerMode: session.isIntegerMode,
+								formatDescription: session.formatDescription,
+								error: nil
+							)
+							self.startExclusiveTimePolling()
+						}
+					} catch {
+						guard resumeLoadID == self.itemLoadID else { return }
+						logger.warning("Exclusive HAL resume failed, falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
+						let resumePos = self.exclusiveEngine.currentTimeSeconds
+						self.fallbackFromExclusiveToAVPlayer(atSeconds: resumePos, shouldPlay: self.playbackInfo.playing, error: error.localizedDescription)
+					}
+				}
+				return
+			}
+			#endif
 //			print("Play: \(playbackInfo.queue[playbackInfo.currentIndex].track.title)")
 			audioDeviceManager.updatePlaybackState(isPlaying: true)
 			avPlayer.play()
@@ -229,6 +286,22 @@ class Player {
 	}
 	
 	func pause() {
+		#if canImport(AppKit)
+		if isUsingExclusiveEngine {
+			exclusiveTransitionTask?.cancel()
+			exclusiveEngine.pause()
+			stopExclusiveTimePolling()
+			playbackInfo.playing = false
+			audioDeviceManager.updateExclusiveEngineState(
+				hogActive: false,
+				integerMode: false,
+				formatDescription: exclusiveEngine.activeSession?.formatDescription,
+				error: nil
+			)
+			nowPlaying.update(playing: false, elapsed: exclusiveEngine.currentTimeSeconds)
+			return
+		}
+		#endif
 		avPlayer.pause()
 		playbackInfo.playing = false
 		audioDeviceManager.updatePlaybackState(isPlaying: false)
@@ -266,7 +339,7 @@ class Player {
 	#endif
 	
 	func previous() {
-		if avPlayer.currentTime().seconds >= 3 || queueInfo.currentIndex == 0 {
+		if currentPlaybackSeconds() >= 3 || queueInfo.currentIndex == 0 {
 			seek(toSeconds: 0)
 			if queueInfo.currentIndex == 0 && !queueInfo.queue[queueInfo.currentIndex].isPlayable {
 				logger.error("Not possible to stream \(self.queueInfo.queue[self.queueInfo.currentIndex].title)")
@@ -336,10 +409,10 @@ class Player {
 	}
 	
 	func seek(to percentage: Double) {
-		guard let currentItem = avPlayer.currentItem else {
+		guard let totalDuration = currentDurationSeconds(), !totalDuration.isNaN, totalDuration > 0 else {
 			return
 		}
-		seek(toSeconds: percentage * currentItem.duration.seconds)
+		seek(toSeconds: percentage * totalDuration)
 	}
 	
 	func seek(toSeconds seconds: Double) {
@@ -347,6 +420,16 @@ class Player {
 		guard playbackInfo.seekable else {
 			return
 		}
+		#if canImport(AppKit)
+		if isUsingExclusiveEngine {
+			exclusiveEngine.seek(toSeconds: seconds)
+			playbackInfo.fraction = CGFloat(fraction())
+			playbackInfo.playbackTimeInfo = playbackTimeInfo()
+			updateActiveLyricsLine()
+			nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
+			return
+		}
+		#endif
 		// Without zero tolerance, the audio can land off the reported time, which offsets the synced lyrics
 		avPlayer.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
 			Task { @MainActor in
@@ -359,6 +442,15 @@ class Player {
 	private func avSetItem(from track: Track) {
 		itemLoadID += 1
 		let loadID = itemLoadID
+		avPlayer.pause()
+		#if canImport(AppKit)
+		exclusiveTransitionTask?.cancel()
+		exclusivePrefetchTask?.cancel()
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		isUsingExclusiveEngine = false
+		audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+		#endif
 		// The lyrics view follows the new track's lyrics itself once it has them. The same track again keeps its lyrics.
 		if lyricsTrackID != track.id {
 			resetLyricsFollowing()
@@ -377,12 +469,11 @@ class Player {
 		guard loadID == itemLoadID else {
 			return
 		}
-		avPlayer.pause()
 		
 		func skip() {
 			// The previous item stays current if nothing else gets loaded
 			isFetchingStream = false
-			playbackInfo.seekable = avPlayer.currentItem?.status == .readyToPlay
+			playbackInfo.seekable = currentDurationSeconds() != nil
 			updateLoading()
 			failedItems += 1
 			if failedItems == queueInfo.queue.count {
@@ -403,7 +494,10 @@ class Player {
 		let isDolbyAtmos: Bool
 		var streamQuality: AudioQuality?
 		var streamFormat = StreamFormat()
+		var resolvedOfflineURL: URL?
+		var resolvedPlaybackSource: PlaybackSource?
 		if let offlineStream = await offline.stream(for: track) {
+			resolvedOfflineURL = offlineStream.url
 			asset = AVURLAsset(url: offlineStream.url, options: assetOptions)
 			isDolbyAtmos = offlineStream.isDolbyAtmos
 			// A local file's header is read right away
@@ -411,6 +505,7 @@ class Player {
 			logger.debug("Play \(track.title) from offline URL\(offlineStream.isDolbyAtmos ? " (Dolby Atmos)" : ""): \(offlineStream.url)")
 		} else {
 			if let stream = try? await streaming.tidal.playbackSource(for: track, quality: AudioQualityTier(nextAudioQuality), preferSpatialAudio: preferDolbyAtmos) {
+				resolvedPlaybackSource = stream
 				// DASH streams only play through the asset the library makes
 				asset = stream.makeAsset(assetOptions)
 				isDolbyAtmos = stream.isSpatialAudio
@@ -444,6 +539,33 @@ class Player {
 			streamFormat.codec = "Dolby Atmos"
 		}
 		currentStreamFormat = streamFormat
+		
+		#if canImport(AppKit)
+		currentOfflineFileURL = resolvedOfflineURL
+		currentPlaybackSource = resolvedPlaybackSource
+		currentLoadedTrack = track
+		
+		if audioDeviceManager.shouldUseExclusiveHAL && !isDolbyAtmos,
+		   let device = audioDeviceManager.activeDevice {
+			let startedExclusive = await startExclusivePlayback(
+				track: track,
+				offlineURL: resolvedOfflineURL,
+				source: resolvedPlaybackSource,
+				streamFormat: streamFormat,
+				device: device,
+				startAt: 0,
+				startPlaying: playbackInfo.playing,
+				loadID: loadID
+			)
+			guard loadID == itemLoadID else {
+				return
+			}
+			if startedExclusive {
+				return
+			}
+		}
+		#endif
+		
 		// Switch the device before the new item starts rendering, which avoids a glitch at the start of the track
 		if streamFormat.sampleRate != nil {
 			prepareAudioDevice(for: streamFormat)
@@ -509,16 +631,19 @@ class Player {
 		prepareAudioDevice(for: format)
 	}
 	
-	private func prepareAudioDevice(for format: StreamFormat) {
-		var bitDepth = format.bitDepth
-		if bitDepth == nil {
-			// Lossy streams decode to at least 16 bit, and Max is Hi-Res
-			let quality = currentStreamQuality ?? currentAudioQuality
-			bitDepth = quality == .max && !currentIsDolbyAtmos ? 24 : 16
+	private func resolvedBitDepth(for format: StreamFormat) -> Int {
+		if let bitDepth = format.bitDepth {
+			return bitDepth
 		}
+		// Lossy streams decode to at least 16 bit, and Max is Hi-Res
+		let quality = currentStreamQuality ?? currentAudioQuality
+		return quality == .max && !currentIsDolbyAtmos ? 24 : 16
+	}
+	
+	private func prepareAudioDevice(for format: StreamFormat) {
 		audioDeviceManager.prepareForPlayback(
 			streamSampleRate: format.sampleRate,
-			streamBitDepth: bitDepth,
+			streamBitDepth: resolvedBitDepth(for: format),
 			isPlaying: playbackInfo.playing
 		)
 	}
@@ -589,8 +714,18 @@ class Player {
 	}
 	
 	private func updateLoading() {
-		let isBuffering = avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
+		let isBuffering: Bool
+		#if canImport(AppKit)
+		if isUsingExclusiveEngine {
+			isBuffering = false
+		} else {
+			isBuffering = avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
+				&& avPlayer.reasonForWaitingToPlay != .noItemToPlay
+		}
+		#else
+		isBuffering = avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
 			&& avPlayer.reasonForWaitingToPlay != .noItemToPlay
+		#endif
 		let loading = isFetchingStream || isBuffering
 		if loading != playbackInfo.loading {
 			playbackInfo.loading = loading
@@ -598,6 +733,16 @@ class Player {
 	}
 	
 	private func clearItem() {
+		#if canImport(AppKit)
+		exclusiveTransitionTask?.cancel()
+		exclusivePrefetchTask?.cancel()
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		isUsingExclusiveEngine = false
+		currentOfflineFileURL = nil
+		currentPlaybackSource = nil
+		currentLoadedTrack = nil
+		#endif
 		avPlayer.replaceCurrentItem(with: nil)
 		currentItemTrackID = nil
 		currentStreamFormat = StreamFormat()
@@ -805,29 +950,46 @@ class Player {
 		queueInfo.queue.count
 	}
 	
-	private func fraction() -> Double {
-		guard let totalTime = avPlayer.currentItem?.duration.seconds else {
-			return 0
+	private func currentPlaybackSeconds() -> Double {
+		#if canImport(AppKit)
+		if isUsingExclusiveEngine {
+			return exclusiveEngine.currentTimeSeconds
 		}
-		guard !totalTime.isNaN else {
+		#endif
+		let seconds = avPlayer.currentTime().seconds
+		return seconds.isNaN ? 0 : seconds
+	}
+	
+	private func currentDurationSeconds() -> Double? {
+		#if canImport(AppKit)
+		if isUsingExclusiveEngine {
+			let duration = exclusiveEngine.durationSeconds
+			return duration > 0 ? duration : nil
+		}
+		#endif
+		guard let duration = avPlayer.currentItem?.duration.seconds, !duration.isNaN, duration > 0 else {
+			return nil
+		}
+		return duration
+	}
+	
+	private func fraction() -> Double {
+		guard let totalTime = currentDurationSeconds() else {
 			return 0
 		}
 		
-		let r = avPlayer.currentTime().seconds / totalTime
-//		print("fraction(): r: \(r), currentTime: \(avPlayer.currentTime().seconds), totalTime: \(totalTime)")
+		let r = currentPlaybackSeconds() / totalTime
+//		print("fraction(): r: \(r), currentTime: \(currentPlaybackSeconds()), totalTime: \(totalTime)")
 		
 		return r
 	}
 	
 	private func playbackTimeInfo() -> String {
-		guard let totalTime = avPlayer.currentItem?.duration.seconds else {
-			return ""
-		}
-		guard !totalTime.isNaN else {
+		guard let totalTime = currentDurationSeconds() else {
 			return ""
 		}
 		
-		let currentTimeString = secondsToHoursMinutesSecondsString(seconds: Int(avPlayer.currentTime().seconds))
+		let currentTimeString = secondsToHoursMinutesSecondsString(seconds: Int(currentPlaybackSeconds()))
 		let totalTimeString = secondsToHoursMinutesSecondsString(seconds: Int(totalTime))
 		return "\(currentTimeString) / \(totalTimeString)"
 	}
@@ -883,6 +1045,282 @@ class Player {
 			return
 		}
 		playbackInfo.adoptDeviceVolume(hardwareVolume)
+	}
+	
+	// MARK: - Low-Level CoreAudio HAL Exclusive Engine Helpers
+	
+	private func startExclusivePlayback(
+		track: Track,
+		offlineURL: URL?,
+		source: PlaybackSource?,
+		streamFormat: StreamFormat,
+		device: AudioOutputDevice,
+		startAt seconds: Double,
+		startPlaying: Bool,
+		loadID: Int
+	) async -> Bool {
+		let fileURL: URL
+		if let offlineURL {
+			fileURL = offlineURL
+		} else if let source {
+			let qualityKey = (currentStreamQuality ?? currentAudioQuality).rawValue
+			if let cached = exclusiveTrackCache.existingURL(for: track.id, qualityKey: qualityKey, pathExtension: source.pathExtension) {
+				fileURL = cached
+			} else {
+				let destURL = exclusiveTrackCache.fileURL(for: track.id, qualityKey: qualityKey, pathExtension: source.pathExtension)
+				do {
+					try await source.download(destURL)
+					guard loadID == itemLoadID else { return false }
+					exclusiveTrackCache.markStored(destURL)
+					fileURL = destURL
+				} catch {
+					logger.warning("Exclusive mode download failed for \(track.title), falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
+					audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: error.localizedDescription)
+					return false
+				}
+			}
+		} else {
+			return false
+		}
+		
+		guard loadID == itemLoadID else { return false }
+		
+		do {
+			let session = try await exclusiveEngine.load(
+				fileURL: fileURL,
+				deviceID: device.id,
+				targetSampleRate: streamFormat.sampleRate,
+				targetBitDepth: resolvedBitDepth(for: streamFormat),
+				startAt: seconds,
+				startPlaying: startPlaying
+			)
+			guard loadID == itemLoadID else {
+				exclusiveEngine.stopAndRelease()
+				return false
+			}
+			
+			NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+			avPlayer.replaceCurrentItem(with: nil)
+			itemStatusObservation = nil
+			
+			isUsingExclusiveEngine = true
+			currentItemTrackID = track.id
+			playbackInfo.seekable = session.durationSeconds > 0
+			
+			var updatedFormat = streamFormat
+			if updatedFormat.sampleRate == nil {
+				updatedFormat.sampleRate = session.sampleRate
+			}
+			if updatedFormat.bitDepth == nil {
+				updatedFormat.bitDepth = session.bitDepth
+			}
+			currentStreamFormat = updatedFormat
+			audioDeviceManager.updateExclusiveEngineState(
+				hogActive: exclusiveEngine.isHogActive,
+				integerMode: session.isIntegerMode,
+				formatDescription: session.formatDescription,
+				error: nil
+			)
+			
+			isFetchingStream = false
+			updateLoading()
+			playbackInfo.fraction = CGFloat(fraction())
+			playbackInfo.playbackTimeInfo = playbackTimeInfo()
+			updateActiveLyricsLine()
+			
+			if startPlaying {
+				startExclusiveTimePolling()
+			} else {
+				stopExclusiveTimePolling()
+			}
+			
+			nowPlaying.update(track: track)
+			nowPlaying.update(playing: startPlaying, elapsed: seconds)
+			prefetchNextTrackForExclusive()
+			return true
+		} catch {
+			logger.warning("CoreAudio HAL exclusive playback failed on \(device.name, privacy: .public), falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
+			exclusiveEngine.stopAndRelease()
+			isUsingExclusiveEngine = false
+			audioDeviceManager.updateExclusiveEngineState(
+				hogActive: false,
+				integerMode: false,
+				formatDescription: nil,
+				error: error.localizedDescription
+			)
+			return false
+		}
+	}
+	
+	private func handleAudioRouteOrModeChange() {
+		avPlayer.audioOutputDeviceUniqueID = audioDeviceManager.resolvedOutputDeviceUID
+		syncVolumeRouting()
+		
+		guard let track = currentLoadedTrack else {
+			audioDeviceManager.prepareForPlayback(
+				streamSampleRate: audioDeviceManager.activeStreamSampleRate,
+				streamBitDepth: audioDeviceManager.activeStreamBitDepth,
+				isPlaying: playbackInfo.playing
+			)
+			return
+		}
+		
+		let wantsExclusive = audioDeviceManager.shouldUseExclusiveHAL && !currentIsDolbyAtmos && audioDeviceManager.activeDevice != nil
+		let deviceChanged = isUsingExclusiveEngine
+			&& exclusiveEngine.activeSession?.deviceID != audioDeviceManager.activeDevice?.id
+		
+		if wantsExclusive && (!isUsingExclusiveEngine || deviceChanged) {
+			guard let device = audioDeviceManager.activeDevice else { return }
+			let resumeSeconds = currentPlaybackSeconds()
+			let wasPlaying = playbackInfo.playing
+			let transitionLoadID = itemLoadID
+			
+			avPlayer.pause()
+			stopExclusiveTimePolling()
+			exclusiveEngine.stopAndRelease()
+			isUsingExclusiveEngine = false
+			isFetchingStream = true
+			updateLoading()
+			
+			exclusiveTransitionTask?.cancel()
+			exclusiveTransitionTask = Task { [weak self] in
+				guard let self, transitionLoadID == self.itemLoadID else { return }
+				let started = await self.startExclusivePlayback(
+					track: track,
+					offlineURL: self.currentOfflineFileURL,
+					source: self.currentPlaybackSource,
+					streamFormat: self.currentStreamFormat,
+					device: device,
+					startAt: resumeSeconds,
+					startPlaying: wasPlaying,
+					loadID: transitionLoadID
+				)
+				guard transitionLoadID == self.itemLoadID else { return }
+				if !started {
+					self.fallbackFromExclusiveToAVPlayer(
+						atSeconds: resumeSeconds,
+						shouldPlay: wasPlaying,
+						error: self.audioDeviceManager.exclusiveModeError
+					)
+				}
+			}
+		} else if !wantsExclusive && isUsingExclusiveEngine {
+			let resumeSeconds = exclusiveEngine.currentTimeSeconds
+			let wasPlaying = playbackInfo.playing
+			fallbackFromExclusiveToAVPlayer(atSeconds: resumeSeconds, shouldPlay: wasPlaying, error: nil)
+		} else if !isUsingExclusiveEngine {
+			audioDeviceManager.prepareForPlayback(
+				streamSampleRate: audioDeviceManager.activeStreamSampleRate,
+				streamBitDepth: audioDeviceManager.activeStreamBitDepth,
+				isPlaying: playbackInfo.playing
+			)
+		}
+	}
+	
+	private func fallbackFromExclusiveToAVPlayer(atSeconds seconds: Double, shouldPlay: Bool, error: String?) {
+		exclusiveTransitionTask?.cancel()
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		isUsingExclusiveEngine = false
+		audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: error)
+		
+		guard let track = currentLoadedTrack else {
+			isFetchingStream = false
+			updateLoading()
+			return
+		}
+		
+		let assetOptions = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
+		let asset: AVURLAsset
+		if let offlineURL = currentOfflineFileURL {
+			asset = AVURLAsset(url: offlineURL, options: assetOptions)
+		} else if let source = currentPlaybackSource {
+			asset = source.makeAsset(assetOptions)
+		} else {
+			isFetchingStream = false
+			updateLoading()
+			return
+		}
+		
+		if currentStreamFormat.sampleRate != nil {
+			prepareAudioDevice(for: currentStreamFormat)
+		}
+		
+		NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+		let item = AVPlayerItem(asset: asset)
+		NotificationCenter.default.addObserver(self, selector: #selector(self.playerDidFinishPlaying(sender:)), name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: item)
+		avPlayer.replaceCurrentItem(with: item)
+		currentItemTrackID = track.id
+		isFetchingStream = false
+		updateLoading()
+		observeReadiness(of: item)
+		
+		if seconds > 0.1 {
+			avPlayer.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+		}
+		if shouldPlay {
+			avPlayer.play()
+			playbackInfo.playing = true
+		} else {
+			playbackInfo.playing = false
+		}
+		nowPlaying.update(playing: shouldPlay, elapsed: seconds)
+	}
+	
+	private func startExclusiveTimePolling() {
+		stopExclusiveTimePolling()
+		exclusiveTimePollTask = Task { [weak self] in
+			while !Task.isCancelled {
+				try? await Task.sleep(for: .milliseconds(100))
+				guard let self, self.isUsingExclusiveEngine else { break }
+				self.playbackInfo.fraction = CGFloat(self.fraction())
+				self.playbackInfo.playbackTimeInfo = self.playbackTimeInfo()
+				self.updateActiveLyricsLine()
+			}
+		}
+	}
+	
+	private func stopExclusiveTimePolling() {
+		exclusiveTimePollTask?.cancel()
+		exclusiveTimePollTask = nil
+	}
+	
+	/// Downloads the next track in the queue into `exclusiveTrackCache` so track transitions start without waiting on the network.
+	private func prefetchNextTrackForExclusive() {
+		exclusivePrefetchTask?.cancel()
+		guard audioDeviceManager.shouldUseExclusiveHAL else { return }
+		let nextIndex = queueInfo.currentIndex + 1
+		guard nextIndex < queueInfo.queue.count else { return }
+		let nextTrack = queueInfo.queue[nextIndex]
+		guard nextTrack.isPlayable else { return }
+		
+		let targetQuality = nextAudioQuality
+		let preferAtmos = preferDolbyAtmos
+		exclusivePrefetchTask = Task { [weak self] in
+			guard let self else { return }
+			// Give the current track's playback a moment before using network bandwidth
+			try? await Task.sleep(for: .seconds(1))
+			guard !Task.isCancelled else { return }
+			if await self.offline.stream(for: nextTrack) != nil {
+				return
+			}
+			guard let stream = try? await self.streaming.tidal.playbackSource(
+				for: nextTrack,
+				quality: AudioQualityTier(targetQuality),
+				preferSpatialAudio: preferAtmos
+			), !stream.isSpatialAudio, !Task.isCancelled else {
+				return
+			}
+			let qualityKey = (stream.deliveredQuality.map(AudioQuality.init) ?? targetQuality).rawValue
+			if self.exclusiveTrackCache.existingURL(for: nextTrack.id, qualityKey: qualityKey, pathExtension: stream.pathExtension) != nil {
+				return
+			}
+			let destURL = self.exclusiveTrackCache.fileURL(for: nextTrack.id, qualityKey: qualityKey, pathExtension: stream.pathExtension)
+			if (try? await stream.download(destURL)) != nil, !Task.isCancelled {
+				self.exclusiveTrackCache.markStored(destURL)
+				logger.debug("Prefetched next track for exclusive playback: \(nextTrack.title)")
+			}
+		}
 	}
 	#endif
 	

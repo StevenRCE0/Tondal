@@ -206,13 +206,28 @@ struct AudioDevicePanelView: View {
 
             Divider()
 
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(statusColor(for: audioDeviceManager))
-                    .frame(width: 6, height: 6)
-                Text(statusText(for: audioDeviceManager))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(statusColor(for: audioDeviceManager))
+                        .frame(width: 6, height: 6)
+                    Text(statusText(for: audioDeviceManager))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+
+                if audioDeviceManager.isHogModeActive,
+                   let halFormat = audioDeviceManager.activeHALFormatDescription {
+                    Text(halFormat)
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 12)
+                } else if let error = audioDeviceManager.exclusiveModeError {
+                    Text(error)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 12)
+                }
             }
 
             Spacer(minLength: 0)
@@ -416,7 +431,13 @@ struct AudioDevicePanelView: View {
 
     private func statusText(for manager: AudioDeviceManager) -> String {
         if manager.isDirectModeEnabled && manager.isHogModeActive {
-            return "Exclusive hardware access active"
+            return manager.isIntegerModeActive
+                ? "Exclusive HAL · Integer Mode"
+                : "Exclusive HAL active"
+        } else if manager.isDirectModeEnabled && manager.isExclusiveModeEnabled {
+            return manager.exclusiveModeError != nil
+                ? "Sample rate matching (exclusive unavailable)"
+                : "Exclusive HAL armed"
         } else if manager.isDirectModeEnabled {
             return "Sample rate matching active"
         } else {

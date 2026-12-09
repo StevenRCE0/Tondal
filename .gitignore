@@ -4,5 +4,5 @@ xcuserdata/
 
 TidalSwift/Demo Login Information.txt
 .claude/*.local.*
-
+.build
 .release.env

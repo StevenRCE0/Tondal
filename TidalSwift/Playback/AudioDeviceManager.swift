@@ -62,6 +62,17 @@ final class AudioDeviceManager {
 	private(set) var activeStreamSampleRate: Double?
 	private(set) var activeStreamBitDepth: Int?
 	private(set) var isHogModeActive: Bool = false
+	private(set) var isIntegerModeActive: Bool = false
+	private(set) var activeHALFormatDescription: String?
+	private(set) var exclusiveModeError: String?
+	
+	var shouldUseExclusiveHAL: Bool {
+		#if canImport(AppKit)
+		isDirectModeEnabled && isExclusiveModeEnabled
+		#else
+		false
+		#endif
+	}
 	
 	var selectedDeviceUID: String? {
 		didSet {
@@ -86,6 +97,7 @@ final class AudioDeviceManager {
 			if !isExclusiveModeEnabled {
 				releaseHogMode()
 			}
+			onExclusiveModeChange?(isExclusiveModeEnabled)
 		}
 	}
 	
@@ -113,6 +125,7 @@ final class AudioDeviceManager {
 	
 	@ObservationIgnored var onDeviceSelectionChange: ((String?) -> Void)?
 	@ObservationIgnored var onDirectModeChange: ((Bool) -> Void)?
+	@ObservationIgnored var onExclusiveModeChange: ((Bool) -> Void)?
 	@ObservationIgnored private var hoggedDeviceID: UInt32?
 	#if canImport(AppKit)
 	@ObservationIgnored private var devicesListenerBlock: AudioObjectPropertyListenerBlock?
@@ -169,11 +182,15 @@ final class AudioDeviceManager {
 		#endif
 	}
 	
-	/// Matches the output hardware sample rate and physical bit depth to the stream's format when Direct Mode is enabled.
+	/// Matches the output hardware sample rate and physical bit depth to the stream's format when Direct Mode is enabled
+	/// and AVPlayer is rendering. When Exclusive HAL Mode is active, `ExclusiveAudioEngine` owns the hardware format and hog lock.
 	func prepareForPlayback(streamSampleRate: Double?, streamBitDepth: Int? = nil, isPlaying: Bool) {
 		activeStreamSampleRate = streamSampleRate
 		activeStreamBitDepth = streamBitDepth
 		#if canImport(AppKit)
+		if isHogModeActive {
+			return
+		}
 		guard isDirectModeEnabled, let device = activeDevice else {
 			releaseHogMode()
 			return
@@ -198,17 +215,30 @@ final class AudioDeviceManager {
 		if changed {
 			refreshDevices()
 		}
-		
-		// AVPlayer uses AudioQueue (FAQRP) via coreaudiod, which cannot render when HAL hog mode is active
-		// and fails with err=-12746 / AudioObjectRemovePropertyListener(ID 0). Keep hog mode disabled.
-		releaseHogMode()
 		#endif
 	}
 	
 	func updatePlaybackState(isPlaying: Bool) {
 		#if canImport(AppKit)
-		releaseHogMode()
+		if !isPlaying && !isHogModeActive {
+			releaseHogMode()
+		}
 		#endif
+	}
+	
+	func updateExclusiveEngineState(
+		hogActive: Bool,
+		integerMode: Bool,
+		formatDescription: String?,
+		error: String?
+	) {
+		isHogModeActive = hogActive
+		isIntegerModeActive = integerMode
+		activeHALFormatDescription = formatDescription
+		exclusiveModeError = error
+		if hogActive {
+			refreshDevices()
+		}
 	}
 	
 	/// True when Direct Mode is on, so the app must leave samples untouched (no software gain).
@@ -270,23 +300,24 @@ final class AudioDeviceManager {
 	
 	func releaseHogMode() {
 		#if canImport(AppKit)
-		guard let deviceID = hoggedDeviceID else {
-			isHogModeActive = false
-			return
+		if let deviceID = hoggedDeviceID {
+			var pid: pid_t = -1
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioDevicePropertyHogMode,
+				mScope: kAudioObjectPropertyScopeGlobal,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			let size = UInt32(MemoryLayout<pid_t>.size)
+			let status = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &pid)
+			if status != noErr {
+				logger.debug("Release hog mode status: \(status)")
+			}
+			hoggedDeviceID = nil
 		}
-		var pid: pid_t = -1
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyHogMode,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		let size = UInt32(MemoryLayout<pid_t>.size)
-		let status = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &pid)
-		if status != noErr {
-			logger.debug("Release hog mode status: \(status)")
-		}
-		hoggedDeviceID = nil
 		isHogModeActive = false
+		isIntegerModeActive = false
+		activeHALFormatDescription = nil
+		exclusiveModeError = nil
 		#endif
 	}
 	
