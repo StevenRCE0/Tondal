@@ -1,0 +1,54 @@
+import Foundation
+
+nonisolated enum DeviceLoginState: Sendable {
+	case waiting
+	/// Show `loginURL` to the user, who approves the login there before `expiration`
+	case pending(loginURL: URL, expiration: Date)
+	case success
+	case failure(any Error)
+}
+
+/// A started browser login. Open `loginURL`, then hand the URL the browser is redirected to to ``StreamingAuthentication/finishWebLogin(_:callbackURL:)``.
+nonisolated struct WebLoginRequest: Hashable, Sendable {
+	let loginURL: URL
+	let redirectURL: URL
+	
+	func isCallback(_ url: URL) -> Bool {
+		url.absoluteString.hasPrefix(redirectURL.absoluteString)
+	}
+}
+
+/// Logging in and out, and keeping the credentials. Services store credentials themselves, preferably in the keychain.
+protocol StreamingAuthentication: AnyObject {
+	var isLoggedIn: Bool { get }
+	/// Loads stored credentials. Returns whether there were any.
+	func restoreSession() -> Bool
+	/// Writes changed credentials, e.g. after a token refresh. Called regularly and when the app quits.
+	func persistSession()
+	func refreshCredentialsIfNeeded() async throws
+	/// Removes all stored credentials
+	func logout()
+	func account() async throws -> MediaAccount
+	
+	/// Runs the device code flow. Cancelling the consumer of the stream stops the polling.
+	func startDeviceLogin() -> AsyncStream<DeviceLoginState>
+	func startWebLogin() throws -> WebLoginRequest
+	func finishWebLogin(_ request: WebLoginRequest, callbackURL: URL) async throws
+}
+
+extension StreamingAuthentication {
+	func startDeviceLogin() -> AsyncStream<DeviceLoginState> {
+		AsyncStream { continuation in
+			continuation.yield(.failure(StreamingServiceError.loginMethodUnavailable(.deviceCode)))
+			continuation.finish()
+		}
+	}
+	
+	func startWebLogin() throws -> WebLoginRequest {
+		throw StreamingServiceError.loginMethodUnavailable(.webRedirect)
+	}
+	
+	func finishWebLogin(_ request: WebLoginRequest, callbackURL: URL) async throws {
+		throw StreamingServiceError.loginMethodUnavailable(.webRedirect)
+	}
+}

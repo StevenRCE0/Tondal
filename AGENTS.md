@@ -12,11 +12,13 @@ The API/client library (session endpoints, codable models, downloads, metadata, 
 `README.assets` stores images used in project documentation, not runtime app assets.
 `docs` holds developer notes: API research, investigations, and plans for larger changes. Check it for background before working on a related area, and add findings there that are worth keeping but don't belong in code comments.
 
-Keep app-facing code in `TidalSwift/...` and platform-agnostic API/domain logic in TidalSwiftLib. A change that spans both needs a commit in each repo. To work on both at once, drag the `../TidalSwiftLib` folder into the project in Xcode: a local package with the same name replaces the GitHub one until it's removed again, which must happen before committing. Then release a new library version and raise the app's requirement to it (File › Packages › Update to Latest Package Versions, or the package's settings for a new minor version).
+Keep app-facing code in `TidalSwift/...` and platform-agnostic API/domain logic in TidalSwiftLib. Only `TidalSwift/Streaming/Providers/Tidal/` should need new TidalSwiftLib imports. A change that spans both needs a commit in each repo. To work on both at once, drag the `../TidalSwiftLib` folder into the project in Xcode: a local package with the same name replaces the GitHub one until it's removed again, which must happen before committing. Then release a new library version and raise the app's requirement to it (File › Packages › Update to Latest Package Versions, or the package's settings for a new minor version).
 
 ## Architecture
 
 ### Key Subsystems
+
+**Streaming services (`TidalSwift/Streaming/`):** The app reaches providers through the `StreamingService` protocol and its provider-neutral `Media…` models in `Streaming/Core`, which never imports a provider SDK. Each provider lives in `Streaming/Providers/<Name>/` and is registered in `StreamingServiceRegistry.makeDefault(keychainService:)`. `TidalSwiftAppModel` owns the registry and injects it with `.environment(_:)`. Tidal (`TidalStreamingService`) is the reference implementation. New code that talks to a provider goes through the protocol; much of the app still uses TidalSwiftLib directly while it's migrated. See `docs/streaming-services.md` for the contract, how to add a provider, and the migration plan.
 
 **Networking (TidalSwiftLib):** All Tidal API calls go through the library's `Session`, which holds auth state and stores the login in the login keychain under the `keychainService` passed to it. The app uses its bundle identifier.
 
