@@ -16,6 +16,7 @@ private let logger = Logger(category: "Player")
 @Observable
 class Player {
 	private let session: Session
+	private let streaming: StreamingServiceRegistry
 	private let offline: Offline
 	private var autoplayAfterAddNow: Bool
 	
@@ -55,8 +56,9 @@ class Player {
 	private(set) var nextAudioQuality: AudioQuality
 	private(set) var preferDolbyAtmos: Bool
 	
-	init(session: Session, offline: Offline, audioQuality: AudioQuality, preferDolbyAtmos: Bool = false, autoplayAfterAddNow: Bool = true) {
+	init(session: Session, streaming: StreamingServiceRegistry, offline: Offline, audioQuality: AudioQuality, preferDolbyAtmos: Bool = false, autoplayAfterAddNow: Bool = true) {
 		self.session = session
+		self.streaming = streaming
 		self.offline = offline
 		self.currentAudioQuality = audioQuality
 		self.nextAudioQuality = audioQuality
@@ -408,17 +410,17 @@ class Player {
 			streamFormat = await Self.audioFormat(of: asset)
 			logger.debug("Play \(track.title) from offline URL\(offlineStream.isDolbyAtmos ? " (Dolby Atmos)" : ""): \(offlineStream.url)")
 		} else {
-			if let stream = await track.audioStream(session: session, audioQuality: nextAudioQuality, preferDolbyAtmos: preferDolbyAtmos) {
+			if let stream = try? await streaming.tidal.playbackSource(for: track, quality: AudioQualityTier(nextAudioQuality), preferSpatialAudio: preferDolbyAtmos) {
 				// DASH streams only play through the asset the library makes
-				asset = stream.makeAsset(options: assetOptions)
-				isDolbyAtmos = stream.isDolbyAtmos
-				streamQuality = stream.audioQuality
+				asset = stream.makeAsset(assetOptions)
+				isDolbyAtmos = stream.isSpatialAudio
+				streamQuality = stream.deliveredQuality.map { AudioQuality($0) }
 				streamFormat = StreamFormat(
 					sampleRate: stream.sampleRate,
 					bitDepth: stream.bitDepth,
-					codec: stream.isDolbyAtmos ? "Dolby Atmos" : (stream.pathExtension == "flac" ? "FLAC" : "AAC")
+					codec: stream.isSpatialAudio ? "Dolby Atmos" : (stream.pathExtension == "flac" ? "FLAC" : "AAC")
 				)
-				logger.debug("Play \(track.title) from online URL\(stream.isDolbyAtmos ? " (Dolby Atmos)" : ""): \(stream.url)")
+				logger.debug("Play \(track.title) from online URL\(stream.isSpatialAudio ? " (Dolby Atmos)" : ""): \(stream.url)")
 			} else {
 				guard loadID == itemLoadID else {
 					return

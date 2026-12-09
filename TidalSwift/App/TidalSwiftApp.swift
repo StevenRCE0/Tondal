@@ -31,6 +31,7 @@ struct TidalSwiftApp: App {
                 player: appModel.player
             )
             .environment(appModel)
+            .environment(appModel.streaming)
             .environment(appModel.offline)
             .environment(appModel.favoritesState)
             .onAppear {
@@ -223,6 +224,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 
 @Observable
 final class TidalSwiftAppModel {
+    let streaming: StreamingServiceRegistry
+    /// For code that doesn't go through `streaming` yet
     let session: Session
     let offline: Offline
     let favoritesState: FavoritesState
@@ -265,12 +268,14 @@ final class TidalSwiftAppModel {
     init() {
         let keychainService =
             Bundle.main.bundleIdentifier ?? "org.rcex.TidalSwift"
-        session = Session(config: nil, keychainService: keychainService)
+        let streaming = StreamingServiceRegistry.makeDefault(keychainService: keychainService)
+        self.streaming = streaming
+        session = streaming.tidal.session
         offline = Offline(
             session: session,
             downloadStatus: session.helpers.downloadStatus
         )
-        favoritesState = FavoritesState(session: session, offline: offline)
+        favoritesState = FavoritesState(session: session, streaming: streaming, offline: offline)
 
         let preferDolbyAtmos = UserDefaults.standard.bool(
             forKey: "preferDolbyAtmos"
@@ -280,6 +285,7 @@ final class TidalSwiftAppModel {
             .flatMap(AudioQuality.init(rawValue:)) ?? .high
         player = Player(
             session: session,
+            streaming: streaming,
             offline: offline,
             audioQuality: initialAudioQuality,
             preferDolbyAtmos: preferDolbyAtmos
@@ -628,7 +634,9 @@ final class TidalSwiftAppModel {
     }
 
     func saveState() {
-        session.saveConfig()
+        for service in streaming.services {
+            service.persistSession()
+        }
         savePlaybackState(async: false)
         saveViewState(async: false)
         saveViewCache(async: false)
@@ -835,7 +843,9 @@ final class TidalSwiftAppModel {
         offline.removeAll()
         closeModals()
         player.clearQueue()
-        session.logout()
+        for service in streaming.services {
+            service.logout()
+        }
         // The library only removes its own data, so this clears the app's settings, caches and offline database
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)

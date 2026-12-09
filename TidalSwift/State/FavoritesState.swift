@@ -21,6 +21,7 @@ private let logger = Logger(category: "FavoritesState")
 @Observable
 final class FavoritesState {
 	@ObservationIgnored private let session: Session
+	@ObservationIgnored private let streaming: StreamingServiceRegistry
 	@ObservationIgnored private let offline: Offline
 	/// Gets the lists the observations decode
 	@ObservationIgnored weak var viewState: ViewState?
@@ -67,8 +68,9 @@ final class FavoritesState {
 	/// The last request to Tidal. Each waits for the one before, so Tidal gets them in order.
 	@ObservationIgnored private var lastRequest: Task<Void, Never>?
 	
-	init(session: Session, offline: Offline) {
+	init(session: Session, streaming: StreamingServiceRegistry, offline: Offline) {
 		self.session = session
+		self.streaming = streaming
 		self.offline = offline
 		// The local library is in the offline database
 		setupTask = Task { [weak self, offline] in
@@ -245,74 +247,65 @@ final class FavoritesState {
 	
 	/// - Parameter isPartial: For an album as a track has it, which lacks the artists, so it isn't listed until the next load
 	func add(album: Album, isPartial: Bool = false) {
-		let albumId = album.id
 		edit(
 			.album,
-			id: String(albumId),
-			to: Self.row(id: String(albumId), addedAt: .now, item: isPartial ? nil : album),
-			request: { await $0.addAlbum(albumId: albumId) }
+			of: album.streamingID,
+			to: Self.row(id: String(album.id), addedAt: .now, item: isPartial ? nil : album),
+			request: { try await $0.addFavorite($1) }
 		)
 	}
 	
 	func remove(album: Album) {
-		let albumId = album.id
-		edit(.album, id: String(albumId), to: nil, request: { await $0.removeAlbum(albumId: albumId) })
+		edit(.album, of: album.streamingID, to: nil, request: { try await $0.removeFavorite($1) })
 	}
 	
 	func add(artist: Artist) {
-		let artistId = artist.id
 		edit(
 			.artist,
-			id: String(artistId),
-			to: Self.row(id: String(artistId), addedAt: .now, item: artist),
-			request: { await $0.addArtist(artistId: artistId) }
+			of: artist.streamingID,
+			to: Self.row(id: String(artist.id), addedAt: .now, item: artist),
+			request: { try await $0.addFavorite($1) }
 		)
 	}
 	
 	func remove(artist: Artist) {
-		let artistId = artist.id
-		edit(.artist, id: String(artistId), to: nil, request: { await $0.removeArtist(artistId: artistId) })
+		edit(.artist, of: artist.streamingID, to: nil, request: { try await $0.removeFavorite($1) })
 	}
 	
 	func add(video: Video) {
-		let videoId = video.id
 		edit(
 			.video,
-			id: String(videoId),
-			to: Self.row(id: String(videoId), addedAt: .now, item: video),
-			request: { await $0.addVideo(videoId: videoId) }
+			of: video.streamingID,
+			to: Self.row(id: String(video.id), addedAt: .now, item: video),
+			request: { try await $0.addFavorite($1) }
 		)
 	}
 	
 	func remove(video: Video) {
-		let videoId = video.id
-		edit(.video, id: String(videoId), to: nil, request: { await $0.removeVideo(videoId: videoId) })
+		edit(.video, of: video.streamingID, to: nil, request: { try await $0.removeFavorite($1) })
 	}
 	
 	func add(playlist: Playlist) {
-		let playlistId = playlist.uuid
 		edit(
 			.playlist,
-			id: playlistId,
-			to: Self.row(id: playlistId, addedAt: .now, item: playlist),
-			request: { await $0.addPlaylist(playlistId: playlistId) }
+			of: playlist.streamingID,
+			to: Self.row(id: playlist.uuid, addedAt: .now, item: playlist),
+			request: { try await $0.addFavorite($1) }
 		)
 	}
 	
 	func remove(playlist: Playlist) {
-		let playlistId = playlist.uuid
-		edit(.playlist, id: playlistId, to: nil, request: { await $0.removePlaylist(playlistId: playlistId) })
+		edit(.playlist, of: playlist.streamingID, to: nil, request: { try await $0.removeFavorite($1) })
 	}
 	
 	/// Deletes an own playlist. It leaves the favorites right away, and its offline copy once Tidal deleted it.
 	func delete(playlist: Playlist) {
-		let session = session
 		let offline = offline
 		edit(
 			.playlist,
-			id: playlist.uuid,
+			of: playlist.streamingID,
 			to: nil,
-			request: { _ in await playlist.delete(session: session) },
+			request: { try await $0.deletePlaylist($1) },
 			completion: { accepted, _ in
 				if accepted {
 					await offline.remove(playlist: playlist)
@@ -333,13 +326,12 @@ final class FavoritesState {
 	
 	/// The library's favorite tracks are also the ones downloaded while they're saved offline
 	private func setFavorite(_ isFavorite: Bool, track: Track) {
-		let trackId = track.id
 		let offline = offline
 		edit(
 			.track,
-			id: String(trackId),
-			to: isFavorite ? Self.row(id: String(trackId), addedAt: .now, item: track) : nil,
-			request: { isFavorite ? await $0.addTrack(trackId: trackId) : await $0.removeTrack(trackId: trackId) },
+			of: track.streamingID,
+			to: isFavorite ? Self.row(id: String(track.id), addedAt: .now, item: track) : nil,
+			request: { isFavorite ? try await $0.addFavorite($1) : try await $0.removeFavorite($1) },
 			completion: { accepted, _ in
 				if accepted {
 					offline.favoriteTracksConfirmed()
@@ -348,17 +340,19 @@ final class FavoritesState {
 		)
 	}
 	
-	/// Writes an edit's row right away, then asks Tidal. Puts back the row there was if Tidal refuses and no later edit of the item came since.
+	/// Writes an edit's row right away, then asks the service that owns the item. Puts back the row there was if it refuses and no later edit of the item came since.
 	/// - Parameters:
 	///   - row: Nil for a removal
-	///   - completion: Gets whether Tidal accepted, and whether this is still the latest edit of the item
+	///   - request: Throws if the service refuses
+	///   - completion: Gets whether the service accepted, and whether this is still the latest edit of the item
 	private func edit(
 		_ kind: FavoriteKind,
-		id: String,
+		of mediaID: MediaID,
 		to row: FavoriteRow?,
-		request: @escaping (Favorites) async -> Bool,
+		request: @escaping (any StreamingService, MediaID) async throws -> Void,
 		completion: @escaping (_ accepted: Bool, _ isLatest: Bool) async -> Void = { _, _ in }
 	) {
+		let id = mediaID.value
 		let key = EditKey(kind: kind, id: id)
 		editCount += 1
 		let number = editCount
@@ -372,7 +366,7 @@ final class FavoritesState {
 			// Nil if the row couldn't be written, then there's nothing to put back
 			let previousRow = await written.value
 			await previousRequest?.value
-			let accepted = if let favorites = session.favorites { await request(favorites) } else { false }
+			let accepted = if let service = streaming.service(owning: mediaID) { (try? await request(service, mediaID)) != nil } else { false }
 			let isLatest = edits[key]?.number == number
 			if isLatest {
 				if accepted {
