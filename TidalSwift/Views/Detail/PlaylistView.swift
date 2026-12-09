@@ -19,24 +19,24 @@ struct PlaylistView: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@State private var isOffline: Bool = false
 	
 	private var isUserPlaylist: Bool {
-		viewState.view(at: columnIndex)?.playlist?.creator.id == session.userId
+		viewState.view(id: columnID)?.playlist?.creator.id == session.userId
 	}
 	
 	var body: some View {
 		VStack(spacing: 0) {
 			ColumnHeaderBar(
-				title: viewState.view(at: columnIndex)?.playlist?.title ?? "Playlist",
-				subtitle: viewState.view(at: columnIndex)?.playlist.map { "\($0.numberOfTracks) Tracks" }
+				title: viewState.view(id: columnID)?.playlist?.title ?? "Playlist",
+				subtitle: viewState.view(id: columnID)?.playlist.map { "\($0.numberOfTracks) Tracks" }
 			)
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if let items = viewState.view(at: columnIndex)?.playlistItems,
-					   let playlist = viewState.view(at: columnIndex)?.playlist,
+					if let items = viewState.view(id: columnID)?.playlistItems,
+					   let playlist = viewState.view(id: columnID)?.playlist,
 			   let imageUrlSmall = playlist.imageUrl(session: session, resolution: 320),
 			   let imageUrlBig = playlist.imageUrl(session: session, resolution: 750) {
 						ZStack(alignment: .bottomTrailing) {
@@ -156,8 +156,8 @@ struct PlaylistView: View {
 				.columnContentPadding()
 			}
 		}
-		.task(id: viewState.view(at: columnIndex)?.playlist?.uuid) {
-			guard let playlist = viewState.view(at: columnIndex)?.playlist else { return }
+		.task(id: viewState.view(id: columnID)?.playlist?.uuid) {
+			guard let playlist = viewState.view(id: columnID)?.playlist else { return }
 			isOffline = offline.isPlaylistOffline(playlist: playlist)
 		}
 	}

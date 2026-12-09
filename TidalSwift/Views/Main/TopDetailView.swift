@@ -543,7 +543,7 @@ private struct SearchField: View {
             }
         }
         // Back to the results, past columns opened from them, once they've loaded
-        viewState.scrollRequest = ColumnScrollRequest(index: 0)
+        viewState.scrollRequest = ColumnScrollRequest(columnID: nil)
     }
 
     /// The clear button: a filtered collection shows everything again,
@@ -575,8 +575,13 @@ private struct DetailView: View {
     @Environment(ViewState.self) private var viewState
     @Environment(QueueInfo.self) private var queueInfo
 
-    @State private var columnWidths: [Int: CGFloat] = [:]
-    @State private var activeDragIndex: Int? = nil
+    /// Custom widths, by the view's ID of their column, so they stay with it while other columns come and go
+    @State private var columnWidths: [String: CGFloat] = [:]
+    /// The columns as last shown, to tell a column inserted in the middle from one that replaced another
+    @State private var shownColumnIDs: [String] = []
+    /// Columns inserted in the middle, kept without width until they've loaded and the columns scrolled to them
+    @State private var collapsedColumnIDs: Set<String> = []
+    @State private var activeDragID: String? = nil
     @State private var activeDragDelta: CGFloat = 0
     @State private var dragStartWidth: CGFloat = 0
     @State private var availableWidth: CGFloat = 800
@@ -608,13 +613,14 @@ private struct DetailView: View {
                             id: \.element.id
                         ) { index, item in
                             let baseWidth = columnWidth(
-                                at: index,
+                                for: item,
                                 availableWidth: availableWidth
                             )
                             let liveWidth =
-                                activeDragIndex == index
+                                activeDragID == item.id
                                 ? max(280, dragStartWidth + activeDragDelta)
                                 : baseWidth
+                            let isLastColumn = item.id == viewState.stack.last?.id
 
                             Group {
                                 if item.viewType.tier >= 1
@@ -640,26 +646,31 @@ private struct DetailView: View {
                                         Spacer()
                                     }
                                 } else {
-                                    columnContent(for: item.viewType, at: index)
+                                    columnContent(for: item)
                                 }
                             }
-                            .environment(\.columnIndex, index)
+                            // Columns find their view by its ID, so they keep it while others are inserted before them
+                            .environment(\.columnID, item.id)
+                            .environment(\.isFirstColumn, index == 0)
                             .frame(width: liveWidth)
                             .frame(maxHeight: .infinity)
-                            .id(index)
+                            // Blank while its space grows, showing once it's almost there
+                            .opacity(isCollapsed(item) ? 0 : 1)
+                            .animation(.easeIn(duration: 0.35), value: isCollapsed(item))
+                            .frame(width: isCollapsed(item) ? 0 : liveWidth, alignment: .leading)
+                            .clipped()
+                            .id(item.id)
 
                             ColumnResizeDivider(
                                 // The root column can still be resized by its divider, but shows no grabber
-                                showsGrabber: index > 0
-                                    && index == viewState.stack.count - 1,
-                                hitZoneWidth: index == viewState.stack.count - 1
-                                    ? 15 : 7,
+                                showsGrabber: index > 0 && isLastColumn,
+                                hitZoneWidth: isLastColumn ? 15 : 7,
                                 onDragChanged: { delta in
                                     var transaction = Transaction()
                                     transaction.disablesAnimations = true
                                     withTransaction(transaction) {
-                                        if activeDragIndex != index {
-                                            activeDragIndex = index
+                                        if activeDragID != item.id {
+                                            activeDragID = item.id
                                             dragStartWidth = baseWidth
                                         }
                                         activeDragDelta = delta
@@ -673,16 +684,16 @@ private struct DetailView: View {
                                     var transaction = Transaction()
                                     transaction.disablesAnimations = true
                                     withTransaction(transaction) {
-                                        columnWidths[index] = finalWidth
-                                        activeDragIndex = nil
+                                        columnWidths[item.id] = finalWidth
+                                        activeDragID = nil
                                         activeDragDelta = 0
                                     }
                                 },
                                 onReset: {
                                     withAnimation(.easeOut(duration: 0.2)) {
-                                        columnWidths.removeValue(forKey: index)
-                                        if activeDragIndex == index {
-                                            activeDragIndex = nil
+                                        columnWidths.removeValue(forKey: item.id)
+                                        if activeDragID == item.id {
+                                            activeDragID = nil
                                             activeDragDelta = 0
                                         }
                                     }
@@ -696,11 +707,14 @@ private struct DetailView: View {
                         maxHeight: .infinity,
                         alignment: .leading
                     )
+                    .onChange(of: viewState.stack.map(\.id), initial: true) { _, ids in
+                        collapseInsertedColumns(ids)
+                    }
                 }
                 .modifier(
                     HorizontalColumnScrollModifier(
-                        stackCount: viewState.stack.count,
-                        lastItemId: viewState.stack.last?.id,
+                        columnIDs: viewState.stack.map(\.id),
+                        onScrolled: growCollapsedColumns,
                         loadingStates: viewState.stack.map(\.loadingState),
                         scrollRequest: viewState.scrollRequest
                     )
@@ -723,14 +737,12 @@ private struct DetailView: View {
         #endif
     }
 
-    private func columnWidth(at index: Int, availableWidth: CGFloat) -> CGFloat
+    private func columnWidth(for item: TidalSwiftView, availableWidth: CGFloat) -> CGFloat
     {
-        if let customWidth = columnWidths[index] {
+        if let customWidth = columnWidths[item.id] {
             return customWidth
         }
-        if viewState.stack.indices.contains(index),
-            viewState.stack[index].viewType == .track
-        {
+        if item.viewType == .track {
             // When the album info column hits its 240 pt gate (availableWidth * 0.2 < 240),
             // let the song info column shrink further down to 50% of availableWidth,
             // reserving 32 pt (2 * contentInset) so the album info column + margins fit cleanly on the left.
@@ -743,6 +755,51 @@ private struct DetailView: View {
         return max(availableWidth * 0.80, 380)
     }
 
+    // MARK: Inserting in the Middle
+
+    /// Without width, as it was inserted in the middle and hasn't grown yet
+    private func isCollapsed(_ item: TidalSwiftView) -> Bool {
+        collapsedColumnIDs.contains(item.id) || isInsertedInMiddle(item)
+    }
+
+    /// New, and before a column that was shown already, as the stack grew.
+    /// Columns opened together at the end aren't, as nothing after them moves.
+    /// Checked while the stack is shown for the first time, before `collapseInsertedColumns(_:)` notes it.
+    private func isInsertedInMiddle(_ item: TidalSwiftView) -> Bool {
+        guard !shownColumnIDs.isEmpty,
+            viewState.stack.count > shownColumnIDs.count,
+            !shownColumnIDs.contains(item.id),
+            let index = viewState.index(ofColumn: item.id)
+        else { return false }
+        return viewState.stack[(index + 1)...].contains { shownColumnIDs.contains($0.id) }
+    }
+
+    /// A column inserted in the middle loads first, then the columns scroll to it, then its space grows: see `growCollapsedColumns()`
+    private func collapseInsertedColumns(_ ids: [String]) {
+        for item in viewState.stack where isInsertedInMiddle(item) {
+            collapsedColumnIDs.insert(item.id)
+            // In case no scroll reports back, as when the request was replaced by another
+            let columnID = item.id
+            Task {
+                try? await Task.sleep(for: .seconds(5))
+                if collapsedColumnIDs.contains(columnID) {
+                    growCollapsedColumns()
+                }
+            }
+        }
+        collapsedColumnIDs.formIntersection(ids)
+        shownColumnIDs = ids
+    }
+
+    /// Once the columns scrolled, the collapsed ones grow together, as a navigation loads its columns together,
+    /// moving the ones after them along
+    private func growCollapsedColumns() {
+        guard !collapsedColumnIDs.isEmpty else { return }
+        withAnimation(.smooth(duration: 0.35)) {
+            collapsedColumnIDs.removeAll()
+        }
+    }
+
     private func hasContent(_ item: TidalSwiftView) -> Bool {
         item.albums != nil || item.playlists != nil || item.tracks != nil
             || item.videos != nil || item.artists != nil || item.mixes != nil
@@ -751,9 +808,8 @@ private struct DetailView: View {
     }
 
     @ViewBuilder
-    private func columnContent(for viewType: ViewType, at columnIndex: Int)
-        -> some View
-    {
+    private func columnContent(for item: TidalSwiftView) -> some View {
+        let viewType = item.viewType
         Group {
             // Search
             if viewType == .search {
@@ -787,8 +843,7 @@ private struct DetailView: View {
                 ArtistView(
                     session: session,
                     player: player,
-                    viewState: viewState,
-                    columnIndex: columnIndex
+                    viewState: viewState
                 )
             } else if viewType == .album {
                 AlbumView(session: session, player: player)
@@ -856,20 +911,22 @@ private struct ColumnResizeDivider: View {
 
 private struct HorizontalColumnScrollModifier: ViewModifier {
     private struct ScrollTrigger: Equatable {
-        let count: Int
-        let lastId: String?
+        let columnIDs: [String]
         let loadingStates: [LoadingState]
         let request: ColumnScrollRequest?
     }
 
-    let stackCount: Int
-    let lastItemId: String?
+    /// The views' IDs of the columns, which scrolling targets
+    let columnIDs: [String]
+    /// After scrolling to a column on request
+    let onScrolled: () -> Void
     let loadingStates: [LoadingState]
     let scrollRequest: ColumnScrollRequest?
 
-    @State private var scrollPosition = ScrollPosition(idType: Int.self)
+    @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var lastHandledRequest: ColumnScrollRequest?
-    @State private var lastScrolledStack: (Int, String?) = (0, nil)
+    /// The columns when it last scrolled, as a new last one is scrolled to
+    @State private var lastScrolledColumnIDs: [String] = []
     @State private var lastTargetIndex: Int = 0
 
     func body(content: Content) -> some View {
@@ -877,28 +934,27 @@ private struct HorizontalColumnScrollModifier: ViewModifier {
             .scrollPosition($scrollPosition)
             .task(
                 id: ScrollTrigger(
-                    count: stackCount,
-                    lastId: lastItemId,
+                    columnIDs: columnIDs,
                     loadingStates: loadingStates,
                     request: scrollRequest
                 )
             ) {
-                guard stackCount > 0 else { return }
+                guard !columnIDs.isEmpty else { return }
 
                 let targetIndex: Int
                 let anchor: UnitPoint
                 let isExplicitRequest: Bool
                 if let request = scrollRequest, request != lastHandledRequest,
-                    request.index >= 0, request.index < stackCount
+                    let requestedIndex = request.columnID.map({ columnIDs.lastIndex(of: $0) }) ?? 0
                 {
-                    targetIndex = request.index
+                    targetIndex = requestedIndex
                     anchor =
-                        request.index == stackCount - 1 ? .trailing : .leading
+                        requestedIndex == columnIDs.count - 1 ? .trailing : .leading
                     isExplicitRequest = true
-                } else if lastScrolledStack.0 != stackCount
-                    || lastScrolledStack.1 != lastItemId
+                } else if lastScrolledColumnIDs.count != columnIDs.count
+                    || lastScrolledColumnIDs.last != columnIDs.last
                 {
-                    targetIndex = stackCount - 1
+                    targetIndex = columnIDs.count - 1
                     anchor = .trailing
                     isExplicitRequest = false
                 } else {
@@ -918,13 +974,18 @@ private struct HorizontalColumnScrollModifier: ViewModifier {
                 if isExplicitRequest, let request = scrollRequest {
                     lastHandledRequest = request
                 }
-                lastScrolledStack = (stackCount, lastItemId)
+                lastScrolledColumnIDs = columnIDs
                 let pageDistance = max(1, abs(targetIndex - lastTargetIndex))
                 let duration = min(0.8, Double(pageDistance) * 0.55)
                 lastTargetIndex = targetIndex
 
+                let targetID = columnIDs[targetIndex]
                 withAnimation(.easeOut(duration: duration)) {
-                    scrollPosition.scrollTo(id: targetIndex, anchor: anchor)
+                    scrollPosition.scrollTo(id: targetID, anchor: anchor)
+                } completion: {
+                    if isExplicitRequest {
+                        onScrolled()
+                    }
                 }
             }
     }

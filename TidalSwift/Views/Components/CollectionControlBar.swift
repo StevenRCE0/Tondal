@@ -29,11 +29,11 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 	@State private var isExpanded = false
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.isFirstColumn) private var isFirstColumn
 	@Environment(\.leadingTitlebarControlsEnd) private var titlebarControlsEnd
 	
 	private var headerLeadingPadding: CGFloat {
-		HeaderTitleStack<EmptyView, EmptyView>.leadingPadding(columnIndex: columnIndex, titlebarControlsEnd: titlebarControlsEnd)
+		HeaderTitleStack<EmptyView, EmptyView>.leadingPadding(isFirstColumn: isFirstColumn, titlebarControlsEnd: titlebarControlsEnd)
 	}
 	
 	private var solidBackground: Color {
@@ -185,11 +185,11 @@ struct ColumnHeaderBar<TitleContent: View, SubtitleContent: View, TrailingConten
 	@ViewBuilder let subtitleContent: () -> SubtitleContent
 	@ViewBuilder let trailingContent: () -> TrailingContent
 	
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.isFirstColumn) private var isFirstColumn
 	@Environment(\.leadingTitlebarControlsEnd) private var titlebarControlsEnd
 	
 	private var headerLeadingPadding: CGFloat {
-		HeaderTitleStack<EmptyView, EmptyView>.leadingPadding(columnIndex: columnIndex, titlebarControlsEnd: titlebarControlsEnd)
+		HeaderTitleStack<EmptyView, EmptyView>.leadingPadding(isFirstColumn: isFirstColumn, titlebarControlsEnd: titlebarControlsEnd)
 	}
 	
 	private var solidBackground: Color {
@@ -375,8 +375,8 @@ extension EnvironmentValues {
 private struct HeaderTitleStack<Title: View, Subtitle: View>: View {
 	/// The first column's header lies under the window's title bar once the sidebar is hidden,
 	/// so its content starts the usual inset after the window buttons and toolbar items there
-	static func leadingPadding(columnIndex: Int?, titlebarControlsEnd: CGFloat) -> CGFloat {
-		if columnIndex == 0 && titlebarControlsEnd > 0 {
+	static func leadingPadding(isFirstColumn: Bool, titlebarControlsEnd: CGFloat) -> CGFloat {
+		if isFirstColumn && titlebarControlsEnd > 0 {
 			return titlebarControlsEnd + ColumnLayout.contentInset
 		}
 		return ColumnLayout.contentInset

@@ -18,7 +18,7 @@ struct MixGridItem: View {
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Set inside a grid, which grows its items to fill the width
 	@Environment(\.gridItemSize) private var gridFillSize
@@ -69,12 +69,12 @@ struct MixGridItem: View {
 	
 	private func open() {
 		logger.debug("First Click. \(mix.title)")
-		viewState.navigate(to: [.mix(mix)], from: columnIndex)
+		viewState.navigate(to: [.mix(mix)], from: columnID)
 	}
 	
 	private func play() {
 		logger.debug("Second Click. \(mix.title)")
-		viewState.navigate(to: [.mix(mix)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+		viewState.navigate(to: [.mix(mix)], openFirstTrackAsNowPlaying: true, from: columnID)
 		Task {
 			if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
 				player.add(tracks: tracks, .now)

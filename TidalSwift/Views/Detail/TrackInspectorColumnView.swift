@@ -35,7 +35,7 @@ struct TrackInspectorColumnView: View {
 	@Environment(QueueInfo.self) private var queueInfo
 	@Environment(PlaybackInfo.self) private var playbackInfo
 	@Environment(FavoritesState.self) private var favoritesState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	
 	/// The tab the user picked, kept even while it falls back to Credits for a track without lyrics
@@ -49,7 +49,7 @@ struct TrackInspectorColumnView: View {
 	@State private var lyricsOwner = UUID()
 	
 	private var track: Track? {
-		viewState.view(at: columnIndex)?.track
+		viewState.view(id: columnID)?.track
 	}
 	
 	private var isCurrentlyPlayingTrack: Bool {
@@ -76,7 +76,7 @@ struct TrackInspectorColumnView: View {
 	}
 	
 	private var isNowPlayingPane: Bool {
-		viewState.view(at: columnIndex)?.isNowPlaying ?? false
+		viewState.view(id: columnID)?.isNowPlaying ?? false
 	}
 	
 	/// What the player needs to highlight the sung line: set while the current track's synced lyrics are visible
@@ -103,7 +103,7 @@ struct TrackInspectorColumnView: View {
 						Button {
 							viewState.navigate(
 								to: [.album(id: track.album.id, album: track.album)],
-								from: columnIndex
+								from: columnID
 							)
 						} label: {
 							Text(track.album.title)

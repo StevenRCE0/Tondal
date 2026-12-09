@@ -14,18 +14,18 @@ struct MixPlaylistView: View {
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
 		VStack(spacing: 0) {
 			ColumnHeaderBar(
-				title: viewState.view(at: columnIndex)?.mix?.title ?? "Mix",
-				subtitle: viewState.view(at: columnIndex)?.mix?.subTitle
+				title: viewState.view(id: columnID)?.mix?.title ?? "Mix",
+				subtitle: viewState.view(id: columnID)?.mix?.subTitle
 			)
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if let mix = viewState.view(at: columnIndex)?.mix, let tracks = viewState.view(at: columnIndex)?.tracks {
+					if let mix = viewState.view(id: columnID)?.mix, let tracks = viewState.view(id: columnID)?.tracks {
 						HStack {
 							let image = MixImage(mix: mix, highResolutionImages: false)
 								.frame(width: 100, height: 100)

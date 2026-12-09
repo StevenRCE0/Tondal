@@ -150,14 +150,14 @@ private struct ContributorLink: View {
 	let contributor: Contributor
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
 		if let id = contributor.id {
 			Button(contributor.name) {
 				viewState.navigate(
 					to: [.artist(id: id)],
-					from: columnIndex
+					from: columnID
 				)
 				#if canImport(AppKit)
 				viewState.window?.makeKeyAndOrderFront(nil)

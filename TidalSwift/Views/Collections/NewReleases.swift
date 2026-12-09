@@ -15,12 +15,12 @@ struct NewReleases: View {
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = AlbumFilter()
 	
 	private var allAlbums: [Album] {
-		viewState.view(at: columnIndex)?.albums ?? []
+		viewState.view(id: columnID)?.albums ?? []
 	}
 	
 	private var filteredAlbums: [Album] {
@@ -43,7 +43,7 @@ struct NewReleases: View {
 			CollectionControlBar(
 				title: "New Releases",
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.albums != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: albums.count, totalCount: allAlbums.count, singular: "Release", plural: "Releases") : nil,
+				subtitle: viewState.view(id: columnID)?.albums != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: albums.count, totalCount: allAlbums.count, singular: "Release", plural: "Releases") : nil,
 				hasActiveFilters: filter.hasActiveFilters,
 				onResetFilters: { filter.reset() }
 			) {
@@ -58,7 +58,7 @@ struct NewReleases: View {
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if viewState.view(at: columnIndex)?.albums != nil {
+					if viewState.view(id: columnID)?.albums != nil {
 						AlbumGrid(albums: albums, showArtists: true, showReleaseDate: true, session: session, player: player)
 					}
 					Spacer(minLength: 0)

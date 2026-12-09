@@ -37,7 +37,7 @@ struct TrackList: View {
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(Offline.self) private var offline
     @Environment(FavoritesState.self) private var favoritesState
-    @Environment(\.columnIndex) private var columnIndex
+    @Environment(\.columnID) private var columnID
     @State private var listWidth: CGFloat = 700
 
     /// - Parameter groupsWorks: Groups the movements of classical works under a header with the work's title
@@ -158,13 +158,13 @@ struct TrackList: View {
                             play(track, at: index)
                             viewState.navigate(
                                 to: [.track(track, isNowPlaying: true)],
-                                from: columnIndex
+                                from: columnID
                             )
                         }
                         .onTapGesture(count: 1) {
                             viewState.navigate(
                                 to: [.track(track, isNowPlaying: false)],
-                                from: columnIndex
+                                from: columnID
                             )
                         }
                         .accessibilityAction {
@@ -234,7 +234,7 @@ struct TrackList: View {
             play(tracks[first], at: first)
             viewState.navigate(
                 to: [.track(tracks[first], isNowPlaying: true)],
-                from: columnIndex
+                from: columnID
             )
         }
         .accessibilityAction {

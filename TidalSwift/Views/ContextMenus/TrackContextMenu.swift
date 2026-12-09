@@ -22,7 +22,7 @@ struct TrackContextMenu: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(FavoritesState.self) private var favoritesState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	init(track: Track, indexInPlaylist: Int? = nil, playlist: Playlist? = nil, session: Session, player: Player) {
 		self.track = track
@@ -61,7 +61,7 @@ struct TrackContextMenu: View {
 				if track.artists[0].name != "Various Artists" {
 					ForEach(track.artists) { artist in
 						Button {
-							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnIndex)
+							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
 							Text("Go to \(artist.name)")
 						}
@@ -69,7 +69,7 @@ struct TrackContextMenu: View {
 					Divider()
 				}
 				Button {
-					viewState.navigate(to: [.album(id: track.album.id, album: track.album)], from: columnIndex)
+					viewState.navigate(to: [.album(id: track.album.id, album: track.album)], from: columnID)
 				} label: {
 					Text("Go to Album")
 				}

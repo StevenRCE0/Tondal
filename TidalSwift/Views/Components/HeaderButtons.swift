@@ -55,7 +55,7 @@ struct HeaderArtistsLink: View {
 	let artists: [Artist]
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
 		if artists.count > 1 {
@@ -95,7 +95,7 @@ struct HeaderArtistsLink: View {
 	private func open(_ artist: Artist) {
 		viewState.navigate(
 			to: [.artist(id: artist.id, artist: artist)],
-			from: columnIndex
+			from: columnID
 		)
 	}
 }

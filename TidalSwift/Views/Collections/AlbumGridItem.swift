@@ -21,7 +21,7 @@ struct AlbumGridItem: View {
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Set inside a grid, which grows its items to fill the width
 	@Environment(\.gridItemSize) private var gridFillSize
@@ -132,14 +132,14 @@ struct AlbumGridItem: View {
 	private func open() {
 		logger.debug("First Click. \(album.title)")
 		if album.streamReady ?? false {
-			viewState.navigate(to: [.album(id: album.id, album: album)], from: columnIndex)
+			viewState.navigate(to: [.album(id: album.id, album: album)], from: columnID)
 		}
 	}
 	
 	private func play() {
 		logger.debug("Second Click. \(album.title)")
 		player.add(album: album, .now)
-		viewState.navigate(to: [.album(id: album.id, album: album)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+		viewState.navigate(to: [.album(id: album.id, album: album)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 	
 	private var toolTipString: String {

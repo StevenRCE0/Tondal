@@ -17,7 +17,7 @@ struct SearchView: View {
     let player: Player
 
     @Environment(ViewState.self) private var viewState
-    @Environment(\.columnIndex) private var columnIndex
+    @Environment(\.columnID) private var columnID
 
     init(session: Session, player: Player) {
         logger.debug("init SearchView")
@@ -31,7 +31,7 @@ struct SearchView: View {
 
             ScrollView(.vertical) {
                 VStack(alignment: .leading) {
-                    if let searchResponse = viewState.view(at: columnIndex)?
+                    if let searchResponse = viewState.view(id: columnID)?
                         .searchResponse
                     {
                         if !searchResponse.artists.isEmpty {

@@ -61,19 +61,19 @@ struct FavoritePlaylists: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@Environment(Offline.self) private var offline
 	
 	@State private var filter = PlaylistFilter()
 	
 	/// Nil at the root
 	private var folder: PlaylistFolder? {
-		viewState.view(at: columnIndex)?.viewType == .playlistFolder ? viewState.view(at: columnIndex)?.folder : nil
+		viewState.view(id: columnID)?.viewType == .playlistFolder ? viewState.view(id: columnID)?.folder : nil
 	}
 	
 	/// Nil if the folders couldn't be loaded
 	private var folderItems: [PlaylistFolderItem]? {
-		viewState.view(at: columnIndex)?.folderItems
+		viewState.view(id: columnID)?.folderItems
 	}
 	
 	/// In a folder always, at the root if chosen
@@ -88,7 +88,7 @@ struct FavoritePlaylists: View {
 			let folders = filteredFolders(folderItems.folders(in: folder?.id))
 			let playlists = filteredPlaylists(folderItems.playlists(in: folder?.id))
 			return countText(folders: folders.count, playlists: playlists.count)
-		} else if let playlists = viewState.view(at: columnIndex)?.playlists {
+		} else if let playlists = viewState.view(id: columnID)?.playlists {
 			return countText(folders: 0, playlists: filteredPlaylists(playlists).count)
 		}
 		return nil
@@ -167,7 +167,7 @@ struct FavoritePlaylists: View {
 						let folders = filteredFolders(folderItems.folders(in: folder?.id))
 						let playlists = filteredPlaylists(folderItems.playlists(in: folder?.id))
 						PlaylistGrid(folders: folders, playlists: sorted(playlists), session: session, player: player)
-					} else if let playlists = viewState.view(at: columnIndex)?.playlists {
+					} else if let playlists = viewState.view(id: columnID)?.playlists {
 						PlaylistGrid(playlists: sorted(filteredPlaylists(playlists)), session: session, player: player)
 					}
 					Spacer(minLength: 0)
@@ -287,13 +287,13 @@ struct FavoriteAlbums: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = AlbumFilter()
 	@State private var displayedAlbums: [Album] = []
 	
 	private var allAlbums: [Album] {
-		viewState.view(at: columnIndex)?.albums ?? []
+		viewState.view(id: columnID)?.albums ?? []
 	}
 	
 	private func updateDisplayedAlbums() {
@@ -325,7 +325,7 @@ struct FavoriteAlbums: View {
 			CollectionControlBar(
 				title: CollectionSummaryBuilder.title("Albums", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.albums != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedAlbums.count, totalCount: allAlbums.count, singular: "Album", plural: "Albums") : nil,
+				subtitle: viewState.view(id: columnID)?.albums != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedAlbums.count, totalCount: allAlbums.count, singular: "Album", plural: "Albums") : nil,
 				// The search is the sidebar's, so Reset leaves it
 				hasActiveFilters: filter.hasActiveOptions,
 				onResetFilters: { filter.resetOptions() }
@@ -343,7 +343,7 @@ struct FavoriteAlbums: View {
 			.onAppear {
 				updateDisplayedAlbums()
 			}
-			.onChange(of: CollectionChangeKey(count: allAlbums.count, firstId: allAlbums.first?.id, lastId: allAlbums.last?.id, loadingState: viewState.view(at: columnIndex)?.loadingState)) { _, _ in
+			.onChange(of: CollectionChangeKey(count: allAlbums.count, firstId: allAlbums.first?.id, lastId: allAlbums.last?.id, loadingState: viewState.view(id: columnID)?.loadingState)) { _, _ in
 				updateDisplayedAlbums()
 			}
 			.onChange(of: filter) { _, _ in
@@ -358,7 +358,7 @@ struct FavoriteAlbums: View {
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if viewState.view(at: columnIndex)?.albums != nil {
+					if viewState.view(id: columnID)?.albums != nil {
 						AlbumGrid(albums: displayedAlbums, showArtists: true, session: session, player: player)
 					}
 					Spacer(minLength: 0)
@@ -376,14 +376,14 @@ struct FavoriteTracks: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	@AppStorage("FavoriteTracksShowCovers") private var showsCovers = true
 	@State private var filter = TrackFilter()
 	@State private var displayedTracks: [Track] = []
 	
 	private var allTracks: [Track] {
-		viewState.view(at: columnIndex)?.tracks ?? []
+		viewState.view(id: columnID)?.tracks ?? []
 	}
 	
 	private func updateDisplayedTracks() {
@@ -415,7 +415,7 @@ struct FavoriteTracks: View {
 			CollectionControlBar(
 				title: CollectionSummaryBuilder.title("Tracks", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.tracks != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedTracks.count, totalCount: allTracks.count, singular: "Track", plural: "Tracks") : nil,
+				subtitle: viewState.view(id: columnID)?.tracks != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedTracks.count, totalCount: allTracks.count, singular: "Track", plural: "Tracks") : nil,
 				// The search is the sidebar's, so Reset leaves it
 				hasActiveFilters: filter.hasActiveOptions,
 				showsGridSizeSlider: false,
@@ -435,7 +435,7 @@ struct FavoriteTracks: View {
 			.onAppear {
 				updateDisplayedTracks()
 			}
-			.onChange(of: CollectionChangeKey(count: allTracks.count, firstId: allTracks.first?.id, lastId: allTracks.last?.id, loadingState: viewState.view(at: columnIndex)?.loadingState)) { _, _ in
+			.onChange(of: CollectionChangeKey(count: allTracks.count, firstId: allTracks.first?.id, lastId: allTracks.last?.id, loadingState: viewState.view(id: columnID)?.loadingState)) { _, _ in
 				updateDisplayedTracks()
 			}
 			.onChange(of: filter) { _, _ in
@@ -450,7 +450,7 @@ struct FavoriteTracks: View {
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if viewState.view(at: columnIndex)?.tracks != nil {
+					if viewState.view(id: columnID)?.tracks != nil {
 						TrackList(tracks: displayedTracks,
 								  showCover: showsCovers, showAlbumTrackNumber: false,
 								  showArtist: true, showAlbum: true, playlist: nil,
@@ -472,12 +472,12 @@ struct FavoriteVideos: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = VideoFilter()
 	
 	private var allVideos: [Video] {
-		viewState.view(at: columnIndex)?.videos ?? []
+		viewState.view(id: columnID)?.videos ?? []
 	}
 	
 	private var filteredVideos: [Video] {
@@ -505,7 +505,7 @@ struct FavoriteVideos: View {
 			CollectionControlBar(
 				title: CollectionSummaryBuilder.title("Videos", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.videos != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: videos.count, totalCount: allVideos.count, singular: "Video", plural: "Videos") : nil,
+				subtitle: viewState.view(id: columnID)?.videos != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: videos.count, totalCount: allVideos.count, singular: "Video", plural: "Videos") : nil,
 				// The search is the sidebar's, so Reset leaves it
 				hasActiveFilters: filter.hasActiveOptions,
 				onResetFilters: { filter.resetOptions() }
@@ -523,7 +523,7 @@ struct FavoriteVideos: View {
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if viewState.view(at: columnIndex)?.videos != nil {
+					if viewState.view(id: columnID)?.videos != nil {
 						VideoGrid(videos: videos, showArtists: true, session: session, player: player)
 					}
 					Spacer(minLength: 0)
@@ -540,10 +540,10 @@ struct FavoriteArtists: View {
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	private var allArtists: [Artist] {
-		viewState.view(at: columnIndex)?.artists ?? []
+		viewState.view(id: columnID)?.artists ?? []
 	}
 	
 	private var trimmedQuery: String {
@@ -575,7 +575,7 @@ struct FavoriteArtists: View {
 			CollectionControlBar(
 				title: CollectionSummaryBuilder.title("Artists", searchingFor: trimmedQuery),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.artists != nil && trimmedQuery.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: artists.count, totalCount: allArtists.count, singular: "Artist", plural: "Artists") : nil,
+				subtitle: viewState.view(id: columnID)?.artists != nil && trimmedQuery.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: artists.count, totalCount: allArtists.count, singular: "Artist", plural: "Artists") : nil,
 			) {
 				ArtistFilterColumns(
 					sortSelection: $sortingState.favoriteArtistSorting,
@@ -586,7 +586,7 @@ struct FavoriteArtists: View {
 			
 			ScrollView {
 				VStack(alignment: .leading) {
-					if viewState.view(at: columnIndex)?.artists != nil {
+					if viewState.view(id: columnID)?.artists != nil {
 						ArtistGrid(artists: artists, session: session, player: player)
 					}
 					Spacer(minLength: 0)

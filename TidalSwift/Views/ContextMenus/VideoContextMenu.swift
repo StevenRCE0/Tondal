@@ -24,7 +24,7 @@ struct VideoContextMenu: View {
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	private var isOffline: Bool {
 		offline.isVideoOffline(video: video)
@@ -53,7 +53,7 @@ struct VideoContextMenu: View {
 				Group {
 					ForEach(video.artists) { artist in
 						Button {
-							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnIndex)
+							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
 							Text("Go to \(artist.name)")
 						}

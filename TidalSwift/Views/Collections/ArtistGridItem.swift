@@ -18,7 +18,7 @@ struct ArtistGridItem: View {
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Set inside a grid, which grows its items to fill the width
 	@Environment(\.gridItemSize) private var gridFillSize
@@ -81,12 +81,12 @@ struct ArtistGridItem: View {
 	
 	private func open() {
 		logger.debug("First Click. \(artist.name)")
-		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnIndex)
+		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 	}
 	
 	private func play() {
 		logger.debug("\(artist.name)")
 		player.add(artist: artist, .now)
-		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

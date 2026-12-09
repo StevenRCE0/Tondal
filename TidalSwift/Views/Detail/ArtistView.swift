@@ -16,7 +16,6 @@ struct ArtistView: View {
 	let session: Session
 	let player: Player
 	let viewState: ViewState
-	private let explicitColumnIndex: Int?
 	
 	private enum ArtistTab: String, CaseIterable, Identifiable {
 		case albums
@@ -42,10 +41,10 @@ struct ArtistView: View {
 	
 	@State private var selectedTab: ArtistTab = .albums
 	@Environment(FavoritesState.self) private var favoritesState
-	@Environment(\.columnIndex) private var envColumnIndex
+	@Environment(\.columnID) private var columnID
 	
 	private var currentView: TidalSwiftView? {
-		viewState.view(at: explicitColumnIndex ?? envColumnIndex)
+		viewState.view(id: columnID)
 	}
 	
 	private var artist: Artist? { currentView?.artist }
@@ -55,11 +54,10 @@ struct ArtistView: View {
 	private var appearances: [Album] { currentView?.albumsAppearances ?? [] }
 	private var videos: [Video] { currentView?.videos ?? [] }
 	
-	init(session: Session, player: Player, viewState: ViewState, columnIndex: Int? = nil) {
+	init(session: Session, player: Player, viewState: ViewState) {
 		self.session = session
 		self.player = player
 		self.viewState = viewState
-		self.explicitColumnIndex = columnIndex
 	}
 	
 	var body: some View {

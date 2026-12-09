@@ -21,7 +21,7 @@ struct AlbumContextMenu: View {
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	/// Read when the menu is built, which a value loaded in .task would be too late for
 	private var isOffline: Bool {
@@ -57,7 +57,7 @@ struct AlbumContextMenu: View {
 				Group {
 					ForEach(album.artists!) { artist in
 						Button {
-							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnIndex)
+							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
 							Text("Go to \(artist.name)")
 						}

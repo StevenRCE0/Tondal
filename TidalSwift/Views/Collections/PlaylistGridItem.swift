@@ -19,7 +19,7 @@ struct PlaylistGridItem: View {
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Set inside a grid, which grows its items to fill the width
 	@Environment(\.gridItemSize) private var gridFillSize
@@ -93,12 +93,12 @@ struct PlaylistGridItem: View {
 	
 	private func open() {
 		logger.debug("First Click. \(playlist.title)")
-		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], from: columnIndex)
+		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], from: columnID)
 	}
 	
 	private func play() {
 		logger.debug("Second Click. \(playlist.title)")
 		player.add(playlist: playlist, .now)
-		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], openFirstTrackAsNowPlaying: true, from: columnIndex)
+		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

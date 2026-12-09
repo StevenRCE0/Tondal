@@ -19,7 +19,7 @@ struct AlbumView: View {
     @Environment(ViewState.self) private var viewState
     @Environment(Offline.self) private var offline
     @Environment(FavoritesState.self) private var favoritesState
-    @Environment(\.columnIndex) private var columnIndex
+    @Environment(\.columnID) private var columnID
 
     @State private var cloudPressed: Bool = false
     @State private var isOffline: Bool = false
@@ -29,7 +29,7 @@ struct AlbumView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            let currentView = viewState.view(at: columnIndex)
+            let currentView = viewState.view(id: columnID)
             if let album = currentView?.album {
                 let tracks = currentView?.tracks
                 ColumnHeaderBar(title: album.title) {
@@ -121,8 +121,8 @@ struct AlbumView: View {
                         .foregroundStyle(.secondary)
                     if viewState.stack.count > 1 {
                         Button("Dismiss") {
-                            if let columnIndex {
-                                viewState.removeColumn(at: columnIndex)
+                            if columnID != nil {
+                                viewState.removeColumn(columnID)
                             } else {
                                 viewState.pop()
                             }
@@ -135,8 +135,8 @@ struct AlbumView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .task(id: viewState.view(at: columnIndex)?.album?.id) {
-            guard let album = viewState.view(at: columnIndex)?.album else {
+        .task(id: viewState.view(id: columnID)?.album?.id) {
+            guard let album = viewState.view(id: columnID)?.album else {
                 return
             }
             isOffline = offline.isAlbumOffline(album: album)

@@ -14,11 +14,11 @@ struct MyMixes: View {
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
-		let mixes = viewState.view(at: columnIndex)?.mixes ?? []
-		let loadingState = viewState.view(at: columnIndex)?.loadingState
+		let mixes = viewState.view(id: columnID)?.mixes ?? []
+		let loadingState = viewState.view(id: columnID)?.loadingState
 		
 		VStack(spacing: 0) {
 			ColumnHeaderBar(title: "My Mixes")

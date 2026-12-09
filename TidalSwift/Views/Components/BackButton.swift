@@ -13,18 +13,14 @@ private let logger = Logger(category: "BackButton")
 
 struct BackButton: View {
 	@Environment(ViewState.self) private var viewState
-	@Environment(\.columnIndex) private var columnIndex
+	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
 		VStack {
 			HStack {
 				Button {
 					logger.debug("Back")
-					if let columnIndex, columnIndex > 0 {
-						viewState.pop(toColumn: columnIndex - 1)
-					} else {
-						viewState.pop()
-					}
+					viewState.pop(fromColumn: columnID)
 				} label: {
 					Image(systemName: "chevron.left")
 				}
