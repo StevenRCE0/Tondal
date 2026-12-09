@@ -26,9 +26,6 @@ extension ViewState {
 	private func refreshFavoriteTracks() async {
 		let loaded = await favoritesState?.load(.track) ?? false
 		guard !Task.isCancelled else { return }
-		if loaded {
-			offline.asyncSyncFavoriteTracks()
-		}
 		var view = TidalSwiftView(viewType: .favoriteTracks)
 		view.tracks = cache.favoriteTracks
 		view.loadingState = loaded ? .successful : .error

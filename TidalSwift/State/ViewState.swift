@@ -44,6 +44,18 @@ enum ViewType: String, Codable {
 			return 0
 		}
 	}
+	
+	/// The name shown for the view. The raw value stays as it was, as saved stacks are decoded with it.
+	var title: String {
+		switch self {
+		case .favoriteArtists: "Artists"
+		case .favoriteAlbums: "Albums"
+		case .favoritePlaylists: "Playlists"
+		case .favoriteTracks: "Tracks"
+		case .favoriteVideos: "Videos"
+		default: rawValue
+		}
+	}
 }
 
 extension EnvironmentValues {
@@ -111,7 +123,7 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 	}
 	
 	var displayTitle: String {
-		album?.title ?? artist?.name ?? playlist?.title ?? folder?.name ?? mix?.title ?? track?.title ?? viewType.rawValue
+		album?.title ?? artist?.name ?? playlist?.title ?? folder?.name ?? mix?.title ?? track?.title ?? viewType.title
 	}
 	
 	func isBase() -> Bool {
@@ -137,7 +149,8 @@ final class ViewState {
 	/// Loads the favorites into the local library, whose observation then shows them
 	@ObservationIgnored weak var favoritesState: FavoritesState?
 	
-	@ObservationIgnored var searchTerm: String = ""
+	var searchTerm: String = ""
+	var collectionFilterText: String = ""
 	var newReleasesIncludeEps: Bool = false
 	var stack: [TidalSwiftView] = [] { didSet { hasUnsavedChanges = true } }
 	var savedBrowseStack: [TidalSwiftView]? = nil
@@ -449,7 +462,7 @@ final class ViewState {
 			?? savedBrowseStack?.last?.album?.title
 			?? savedBrowseStack?.last?.playlist?.title
 			?? savedBrowseStack?.last?.artist?.name
-			?? savedBrowseStack?.last?.viewType.rawValue
+			?? savedBrowseStack?.last?.viewType.title
 			?? "Previous"
 	}
 	
@@ -530,6 +543,7 @@ final class ViewState {
 	
 	func clearEverything() {
 		searchTerm = ""
+		collectionFilterText = ""
 		savedBrowseStack = nil
 		clearStack()
 		clearHistory()

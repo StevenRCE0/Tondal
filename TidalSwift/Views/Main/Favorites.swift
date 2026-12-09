@@ -81,7 +81,9 @@ struct FavoritePlaylists: View {
 		folderItems != nil && (folder != nil || sortingState.favoritePlaylistShowsFolders)
 	}
 	
+	/// None while searching, whose title says so already
 	private var currentSubtitle: String? {
+		guard filter.trimmedSearchText.isEmpty else { return nil }
 		if let folderItems, showsFolders {
 			let folders = filteredFolders(folderItems.folders(in: folder?.id))
 			let playlists = filteredPlaylists(folderItems.playlists(in: folder?.id))
@@ -94,10 +96,17 @@ struct FavoritePlaylists: View {
 	
 	private var summaryDescription: String {
 		let sortTitle = playlistSortOptions.first { $0.value == sortingState.favoritePlaylistSorting }?.title
+		let query = filter.trimmedSearchText
+		var filterParts = filter.summaryParts
+		// The folder path keeps the title, so the search is named here
+		if folder != nil && !query.isEmpty {
+			filterParts.append("matching “\(query)”")
+		}
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
 			sortReversed: sortingState.favoritePlaylistReversed,
-			filterParts: filter.summaryParts
+			filterParts: filterParts,
+			searchScope: folder == nil && !query.isEmpty ? "playlists" : nil
 		)
 	}
 	
@@ -107,10 +116,9 @@ struct FavoritePlaylists: View {
 		VStack(spacing: 0) {
 			CollectionControlBar(
 				subtitle: currentSubtitle,
-				filterText: $filter.searchText,
-				searchPlaceholder: "Filter playlists…",
-				hasActiveFilters: filter.hasActiveFilters,
-				onResetFilters: { filter.reset() }
+				// The search is the sidebar's, so Reset leaves it
+				hasActiveFilters: filter.hasActiveOptions,
+				onResetFilters: { filter.resetOptions() }
 			) {
 				title
 			} trailingContent: {
@@ -148,6 +156,9 @@ struct FavoritePlaylists: View {
 					sortOptions: playlistSortOptions,
 					sortReversed: $sortingState.favoritePlaylistReversed
 				)
+			}
+			.onChange(of: viewState.collectionFilterText, initial: true) { _, newValue in
+				filter.searchText = newValue
 			}
 			
 			ScrollView {
@@ -211,7 +222,7 @@ struct FavoritePlaylists: View {
 				Button {
 					viewState.show(folder: nil)
 				} label: {
-					Text("Favorite Playlists")
+					Text("Playlists")
 						.foregroundStyle(.secondary)
 				}
 				.buttonStyle(.plain)
@@ -239,7 +250,10 @@ struct FavoritePlaylists: View {
 			.lineLimit(1)
 			.truncationMode(.tail)
 		} else {
-			CollectionTitleText(title: "Favorite Playlists", summaryDescription: summaryDescription)
+			CollectionTitleText(
+				title: CollectionSummaryBuilder.title("Playlists", searchingFor: filter.trimmedSearchText),
+				summaryDescription: summaryDescription
+			)
 		}
 	}
 	
@@ -299,7 +313,8 @@ struct FavoriteAlbums: View {
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
 			sortReversed: sortingState.favoriteAlbumReversed,
-			filterParts: filter.summaryParts
+			filterParts: filter.summaryParts,
+			searchScope: filter.trimmedSearchText.isEmpty ? nil : "albums"
 		)
 	}
 	
@@ -308,13 +323,12 @@ struct FavoriteAlbums: View {
 		
 		VStack(spacing: 0) {
 			CollectionControlBar(
-				title: "Favorite Albums",
+				title: CollectionSummaryBuilder.title("Albums", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.albums != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedAlbums.count, totalCount: allAlbums.count, singular: "Album", plural: "Albums") : nil,
-				filterText: $filter.searchText,
-				searchPlaceholder: "Filter albums or artists…",
-				hasActiveFilters: filter.hasActiveFilters,
-				onResetFilters: { filter.reset() }
+				subtitle: viewState.view(at: columnIndex)?.albums != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedAlbums.count, totalCount: allAlbums.count, singular: "Album", plural: "Albums") : nil,
+				// The search is the sidebar's, so Reset leaves it
+				hasActiveFilters: filter.hasActiveOptions,
+				onResetFilters: { filter.resetOptions() }
 			) {
 				AlbumFilterColumns(
 					filter: $filter,
@@ -322,6 +336,9 @@ struct FavoriteAlbums: View {
 					sortOptions: albumSortOptions,
 					sortReversed: $sortingState.favoriteAlbumReversed
 				)
+			}
+			.onChange(of: viewState.collectionFilterText, initial: true) { _, newValue in
+				filter.searchText = newValue
 			}
 			.onAppear {
 				updateDisplayedAlbums()
@@ -361,7 +378,7 @@ struct FavoriteTracks: View {
 	@Environment(Offline.self) private var offline
 	@Environment(\.columnIndex) private var columnIndex
 	
-	@AppStorage("SaveFavoritesOffline") private var saveFavoritesOffline = false
+	@AppStorage("FavoriteTracksShowCovers") private var showsCovers = true
 	@State private var filter = TrackFilter()
 	@State private var displayedTracks: [Track] = []
 	
@@ -386,7 +403,8 @@ struct FavoriteTracks: View {
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
 			sortReversed: sortingState.favoriteTrackReversed,
-			filterParts: filter.summaryParts
+			filterParts: filter.summaryParts,
+			searchScope: filter.trimmedSearchText.isEmpty ? nil : "tracks"
 		)
 	}
 	
@@ -395,38 +413,24 @@ struct FavoriteTracks: View {
 		
 		VStack(spacing: 0) {
 			CollectionControlBar(
-				title: "Favorite Tracks",
+				title: CollectionSummaryBuilder.title("Tracks", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.tracks != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedTracks.count, totalCount: allTracks.count, singular: "Track", plural: "Tracks") : nil,
-				filterText: $filter.searchText,
-				searchPlaceholder: "Filter tracks, artists, or albums…",
-				hasActiveFilters: filter.hasActiveFilters,
+				subtitle: viewState.view(at: columnIndex)?.tracks != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: displayedTracks.count, totalCount: allTracks.count, singular: "Track", plural: "Tracks") : nil,
+				// The search is the sidebar's, so Reset leaves it
+				hasActiveFilters: filter.hasActiveOptions,
 				showsGridSizeSlider: false,
-				onResetFilters: { filter.reset() }
+				showsCovers: $showsCovers,
+				onResetFilters: { filter.resetOptions() }
 			) {
-				Button {
-					logger.debug("\(saveFavoritesOffline ? "Remove from Offline" : "Add to Offline")")
-					saveFavoritesOffline.toggle()
-					offline.asyncSyncFavoriteTracks()
-					viewState.refreshCurrentView()
-				} label: {
-					Text(saveFavoritesOffline ? "Downloaded" : "Download")
-						.font(.system(size: 12))
-						.foregroundStyle(.secondary)
-						.lineLimit(1)
-						.fixedSize(horizontal: true, vertical: false)
-						.accessibilityLabel("Available Offline")
-						.accessibilityAddTraits(saveFavoritesOffline ? .isSelected : [])
-				}
-				.buttonStyle(.plain)
-				.help("Download Favorite Tracks")
-			} filterColumns: {
 				TrackFilterColumns(
 					filter: $filter,
 					sortSelection: $sortingState.favoriteTrackSorting,
 					sortOptions: trackSortOptions,
 					sortReversed: $sortingState.favoriteTrackReversed
 				)
+			}
+			.onChange(of: viewState.collectionFilterText, initial: true) { _, newValue in
+				filter.searchText = newValue
 			}
 			.onAppear {
 				updateDisplayedTracks()
@@ -448,9 +452,10 @@ struct FavoriteTracks: View {
 				VStack(alignment: .leading) {
 					if viewState.view(at: columnIndex)?.tracks != nil {
 						TrackList(tracks: displayedTracks,
-								  showCover: true, showAlbumTrackNumber: false,
+								  showCover: showsCovers, showAlbumTrackNumber: false,
 								  showArtist: true, showAlbum: true, playlist: nil,
-								  session: session, player: player)
+								  session: session, player: player,
+								  showsTrackNumbers: false)
 					}
 					Spacer(minLength: 0)
 				}
@@ -487,7 +492,8 @@ struct FavoriteVideos: View {
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
 			sortReversed: sortingState.favoriteVideoReversed,
-			filterParts: filter.summaryParts
+			filterParts: filter.summaryParts,
+			searchScope: filter.trimmedSearchText.isEmpty ? nil : "videos"
 		)
 	}
 	
@@ -497,13 +503,12 @@ struct FavoriteVideos: View {
 		
 		VStack(spacing: 0) {
 			CollectionControlBar(
-				title: "Favorite Videos",
+				title: CollectionSummaryBuilder.title("Videos", searchingFor: filter.trimmedSearchText),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.videos != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: videos.count, totalCount: allVideos.count, singular: "Video", plural: "Videos") : nil,
-				filterText: $filter.searchText,
-				searchPlaceholder: "Filter videos or artists…",
-				hasActiveFilters: filter.hasActiveFilters,
-				onResetFilters: { filter.reset() }
+				subtitle: viewState.view(at: columnIndex)?.videos != nil && filter.trimmedSearchText.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: videos.count, totalCount: allVideos.count, singular: "Video", plural: "Videos") : nil,
+				// The search is the sidebar's, so Reset leaves it
+				hasActiveFilters: filter.hasActiveOptions,
+				onResetFilters: { filter.resetOptions() }
 			) {
 				VideoFilterColumns(
 					filter: $filter,
@@ -511,6 +516,9 @@ struct FavoriteVideos: View {
 					sortOptions: videoSortOptions,
 					sortReversed: $sortingState.favoriteVideoReversed
 				)
+			}
+			.onChange(of: viewState.collectionFilterText, initial: true) { _, newValue in
+				filter.searchText = newValue
 			}
 			
 			ScrollView {
@@ -534,14 +542,12 @@ struct FavoriteArtists: View {
 	@Environment(SortingState.self) private var sortingState
 	@Environment(\.columnIndex) private var columnIndex
 	
-	@State private var filterText = ""
-	
 	private var allArtists: [Artist] {
 		viewState.view(at: columnIndex)?.artists ?? []
 	}
 	
 	private var trimmedQuery: String {
-		filterText.trimmingCharacters(in: .whitespacesAndNewlines)
+		viewState.collectionFilterText.trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 	
 	private var filteredArtists: [Artist] {
@@ -553,11 +559,11 @@ struct FavoriteArtists: View {
 	
 	private var summaryDescription: String {
 		let sortTitle = artistSortOptions.first { $0.value == sortingState.favoriteArtistSorting }?.title
-		let filterParts = trimmedQuery.isEmpty ? [] : ["matching “\(trimmedQuery)”"]
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
 			sortReversed: sortingState.favoriteArtistReversed,
-			filterParts: filterParts
+			filterParts: [],
+			searchScope: trimmedQuery.isEmpty ? nil : "artists"
 		)
 	}
 	
@@ -567,13 +573,9 @@ struct FavoriteArtists: View {
 		
 		VStack(spacing: 0) {
 			CollectionControlBar(
-				title: "Favorite Artists",
+				title: CollectionSummaryBuilder.title("Artists", searchingFor: trimmedQuery),
 				summaryDescription: summaryDescription,
-				subtitle: viewState.view(at: columnIndex)?.artists != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: artists.count, totalCount: allArtists.count, singular: "Artist", plural: "Artists") : nil,
-				filterText: $filterText,
-				searchPlaceholder: "Filter artists…",
-				hasActiveFilters: !trimmedQuery.isEmpty,
-				onResetFilters: { filterText = "" }
+				subtitle: viewState.view(at: columnIndex)?.artists != nil && trimmedQuery.isEmpty ? CollectionSummaryBuilder.countSubtitle(filteredCount: artists.count, totalCount: allArtists.count, singular: "Artist", plural: "Artists") : nil,
 			) {
 				ArtistFilterColumns(
 					sortSelection: $sortingState.favoriteArtistSorting,

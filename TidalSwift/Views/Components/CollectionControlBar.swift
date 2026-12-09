@@ -17,10 +17,10 @@ struct CollectionSortOption<Selection: Hashable>: Identifiable {
 /// expand/collapse disclosure arrow, and categorized multi-column filter & sort controls.
 struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterColumns: View>: View {
 	let subtitle: String?
-	@Binding var filterText: String
-	var searchPlaceholder: String = "Filter"
 	var hasActiveFilters: Bool = false
 	var showsGridSizeSlider: Bool = true
+	/// A "Show album cover" checkbox for a list, in place of a grid's size slider
+	var showsCovers: Binding<Bool>? = nil
 	var onResetFilters: (() -> Void)? = nil
 	@ViewBuilder let titleContent: () -> TitleContent
 	@ViewBuilder let trailingContent: () -> TrailingContent
@@ -134,29 +134,38 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 	
 	private var expandedPanel: some View {
 		VStack(alignment: .leading, spacing: 14) {
-			HStack(spacing: 12) {
-				filterField
-				
-				Spacer(minLength: 12)
-				
-				if showsGridSizeSlider {
-					HStack(spacing: 6) {
-						Image(systemName: "square.grid.2x2")
-							.font(.system(size: 11))
-							.foregroundStyle(.secondary)
-						Slider(value: $gridItemSize, in: 120...260, step: 5)
-							.controlSize(.small)
-							.frame(width: 110)
-							.help("Adjust grid item size")
+			if showsGridSizeSlider || showsCovers != nil || onResetFilters != nil {
+				HStack(spacing: 12) {
+					Spacer(minLength: 0)
+					
+					if showsGridSizeSlider {
+						HStack(spacing: 6) {
+							Image(systemName: "square.grid.2x2")
+								.font(.system(size: 11))
+								.foregroundStyle(.secondary)
+							Slider(value: $gridItemSize, in: 120...260, step: 5)
+								.controlSize(.small)
+								.frame(width: 110)
+								.help("Adjust grid item size")
+						}
 					}
-				}
-				
-				if let onResetFilters {
-					Button("Reset Filters", action: onResetFilters)
-						.buttonStyle(.plain)
-						.font(.system(size: 12))
-						.foregroundStyle(hasActiveFilters ? Color.accentColor : .secondary)
-						.disabled(!hasActiveFilters)
+					
+					if let showsCovers {
+						Toggle("Show album cover", isOn: showsCovers)
+							#if canImport(AppKit)
+							.toggleStyle(.checkbox)
+							#endif
+							.controlSize(.small)
+							.font(.system(size: 12))
+					}
+					
+					if let onResetFilters {
+						Button("Reset Filters", action: onResetFilters)
+							.buttonStyle(.plain)
+							.font(.system(size: 12))
+							.foregroundStyle(hasActiveFilters ? Color.accentColor : .secondary)
+							.disabled(!hasActiveFilters)
+					}
 				}
 			}
 			
@@ -167,35 +176,6 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 		}
 		.padding(.horizontal, ColumnLayout.contentInset)
 		.padding(.vertical, 14)
-	}
-	
-	private var filterField: some View {
-		HStack(spacing: 6) {
-			Image(systemName: "magnifyingglass")
-				.font(.system(size: 11))
-				.foregroundStyle(.secondary)
-			TextField(searchPlaceholder, text: $filterText)
-				.textFieldStyle(.plain)
-				.font(.system(size: 12))
-			if !filterText.isEmpty {
-				Button {
-					filterText = ""
-				} label: {
-					Image(systemName: "xmark.circle.fill")
-						.font(.system(size: 11))
-						.foregroundStyle(.secondary)
-				}
-				.buttonStyle(.plain)
-				.accessibilityLabel("Clear filter")
-			}
-		}
-		.padding(.horizontal, 8)
-		.padding(.vertical, 5)
-		.frame(maxWidth: 320)
-		.background(
-			RoundedRectangle(cornerRadius: 6, style: .continuous)
-				.fill(Color.primary.opacity(0.06))
-		)
 	}
 }
 
@@ -452,18 +432,16 @@ extension CollectionControlBar where TitleContent == CollectionTitleText, Traili
 		title: String,
 		summaryDescription: String = "",
 		subtitle: String?,
-		filterText: Binding<String>,
-		searchPlaceholder: String = "Filter",
 		hasActiveFilters: Bool = false,
 		showsGridSizeSlider: Bool = true,
+		showsCovers: Binding<Bool>? = nil,
 		onResetFilters: (() -> Void)? = nil,
 		@ViewBuilder filterColumns: @escaping () -> FilterColumns
 	) {
 		self.subtitle = subtitle
-		self._filterText = filterText
-		self.searchPlaceholder = searchPlaceholder
 		self.hasActiveFilters = hasActiveFilters
 		self.showsGridSizeSlider = showsGridSizeSlider
+		self.showsCovers = showsCovers
 		self.onResetFilters = onResetFilters
 		self.titleContent = {
 			CollectionTitleText(title: title, summaryDescription: summaryDescription)
@@ -478,19 +456,17 @@ extension CollectionControlBar where TitleContent == CollectionTitleText {
 		title: String,
 		summaryDescription: String = "",
 		subtitle: String?,
-		filterText: Binding<String>,
-		searchPlaceholder: String = "Filter",
 		hasActiveFilters: Bool = false,
 		showsGridSizeSlider: Bool = true,
+		showsCovers: Binding<Bool>? = nil,
 		onResetFilters: (() -> Void)? = nil,
 		@ViewBuilder trailingContent: @escaping () -> TrailingContent,
 		@ViewBuilder filterColumns: @escaping () -> FilterColumns
 	) {
 		self.subtitle = subtitle
-		self._filterText = filterText
-		self.searchPlaceholder = searchPlaceholder
 		self.hasActiveFilters = hasActiveFilters
 		self.showsGridSizeSlider = showsGridSizeSlider
+		self.showsCovers = showsCovers
 		self.onResetFilters = onResetFilters
 		self.titleContent = {
 			CollectionTitleText(title: title, summaryDescription: summaryDescription)

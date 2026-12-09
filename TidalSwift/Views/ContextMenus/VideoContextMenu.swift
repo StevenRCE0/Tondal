@@ -67,14 +67,14 @@ struct VideoContextMenu: View {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(video: video)
 					} label: {
-						Text("Remove from Favorites")
+						Text("Remove from Library")
 					}
 				} else {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(video: video)
 					} label: {
-						Text("Add to Favorites")
+						Text("Add to Library")
 					}
 				}
 				if video.streamReady {

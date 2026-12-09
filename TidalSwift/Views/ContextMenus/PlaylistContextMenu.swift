@@ -69,14 +69,14 @@ struct PlaylistContextMenu: View {
 							logger.debug("Remove from Favorites")
 							favoritesState.remove(playlist: playlist)
 						} label: {
-							Text("Remove from Favorites")
+							Text("Remove from Library")
 						}
 					} else {
 						Button {
 							logger.debug("Add to Favorites")
 							favoritesState.add(playlist: playlist)
 						} label: {
-							Text("Add to Favorites")
+							Text("Add to Library")
 						}
 					}
 				}

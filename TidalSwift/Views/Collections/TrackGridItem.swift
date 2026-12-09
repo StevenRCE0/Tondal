@@ -18,6 +18,12 @@ struct TrackGridItem: View {
 	let session: Session
 	let player: Player
 	
+	@Environment(Offline.self) private var offline
+	
+	private var isOffline: Bool {
+		offline.isTrackOffline(track: track)
+	}
+	
 	var body: some View {
 		VStack {
 			if let coverUrl = track.album.getCoverUrl(session: session, resolution: 320) {
@@ -37,17 +43,11 @@ struct TrackGridItem: View {
 						.frame(width: 160)
 				}
 			}
-			HStack(spacing: 4) {
-				Text(track.title)
-				if let version = track.version {
-					Text(version)
-						.foregroundStyle(.secondary)
-				}
-				if track.hasAttributes {
-					track.attributeHStack
-						.layoutPriority(1)
-				}
-			}
+			titleTextWithBadges(
+				track.title,
+				subtitle: track.version,
+				badges: track.badgeSymbols(isOffline: isOffline)
+			)
 			.lineLimit(1)
 			.frame(width: 160)
 			if showArtist {
@@ -56,7 +56,6 @@ struct TrackGridItem: View {
 					.foregroundStyle(Color.secondary)
 					.lineLimit(1)
 					.frame(width: 160)
-					.padding(.top, track.hasAttributes ? -6.5 : 0)
 			}
 		}
 		.padding(5)
@@ -82,32 +81,5 @@ struct TrackGridItem: View {
 		}
 		s += track.artists.formArtistString()
 		return s
-	}
-}
-
-extension Track {
-	var attributeHStack: some View {
-		HStack(spacing: 2) {
-			if explicit {
-				Image(systemName: "e.square")
-			}
-			if hasHiRes {
-				Image(systemName: "m.square.fill")
-			}
-			if audioModes?.contains(.sony360RealityAudio) ?? false {
-				Image(systemName: "headphones")
-			}
-			if audioModes?.contains(.dolbyAtmos) ?? false {
-				Image(systemName: "hifispeaker.fill")
-			}
-		}
-		.secondaryIconColor()
-	}
-	
-	var hasAttributes: Bool {
-		explicit ||
-			hasHiRes ||
-			audioModes?.contains(.sony360RealityAudio) ?? false ||
-			audioModes?.contains(.dolbyAtmos) ?? false
 	}
 }

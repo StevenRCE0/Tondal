@@ -71,14 +71,14 @@ struct AlbumContextMenu: View {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(album: album)
 					} label: {
-						Text("Remove from Favorites")
+						Text("Remove from Library")
 					}
 				} else {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(album: album)
 					} label: {
-						Text("Add to Favorites")
+						Text("Add to Library")
 					}
 				}
 				if album.streamReady ?? false {

@@ -81,14 +81,14 @@ struct TrackContextMenu: View {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(track: track)
 					} label: {
-						Text("Remove from Favorites")
+						Text("Remove from Library")
 					}
 				} else {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(track: track)
 					} label: {
-						Text("Add to Favorites")
+						Text("Add to Library")
 					}
 				}
 				if track.streamReady {

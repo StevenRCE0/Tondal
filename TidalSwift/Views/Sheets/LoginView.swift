@@ -43,8 +43,8 @@ extension LoginKind {
 	
 	var loginSteps: String {
 		switch self {
-		case .device: "Confirm the login in the browser."
-		case .pkce: "Log in in the browser, then copy the address of the error page Tidal shows into TidalSwift."
+		case .device: "Sign in and confirm the login right here in Tondal."
+		case .pkce: "Sign in right here in Tondal — no manual URL copying needed."
 		}
 	}
 	
@@ -77,6 +77,8 @@ struct LoginView: View {
 	@State private var pkceRedirectUrl: String = ""
 	@State private var pkceErrorMessage: String?
 	@State private var isFinishingPKCE = false
+	@State private var isWebViewLoading = false
+	@State private var showManualPKCEFallback = false
 	
 	private var kind: LoginKind? {
 		loginInfo.addingKind ?? chosenKind
@@ -86,7 +88,7 @@ struct LoginView: View {
 		ScrollView {
 			VStack(spacing: 16) {
 				Image("Icon")
-				Text("TidalSwift")
+				Text("Tondal")
 					.font(.largeTitle)
 				
 				if let kind {
@@ -102,7 +104,7 @@ struct LoginView: View {
 		// Without a login, the app is unusable behind the sheet. Adding the second login closes with Cancel, which Escape triggers.
 		.interactiveDismissDisabled()
 		#if os(macOS)
-		.frame(minWidth: 560, minHeight: 520)
+		.frame(minWidth: 560, idealWidth: 620, minHeight: kind == nil ? 500 : 660)
 		#endif
 		.onDisappear {
 			authorizationTask?.cancel()
@@ -162,7 +164,7 @@ struct LoginView: View {
 				}
 			}
 			if isAdding {
-				Text("Your \(kind.other.name) login stays. TidalSwift uses each login for what it does best.")
+				Text("Your \(kind.other.name) login stays. Tondal uses each login for what it does best.")
 					.font(.callout)
 					.foregroundStyle(.secondary)
 			}
@@ -196,6 +198,8 @@ struct LoginView: View {
 				pkceAuthorization = nil
 				pkceRedirectUrl = ""
 				pkceErrorMessage = nil
+				isWebViewLoading = false
+				showManualPKCEFallback = false
 				if loginInfo.addingKind == nil {
 					chosenKind = nil
 				} else {
@@ -208,69 +212,144 @@ struct LoginView: View {
 	}
 	
 	private var deviceLogin: some View {
-		VStack {
+		VStack(spacing: 12) {
 			switch authState {
 			case .waiting:
-				EmptyView()
+				ProgressView("Starting login…")
+					.frame(maxWidth: .infinity, minHeight: 420)
 			case .pending(loginUrl: let loginUrl, expiration: _):
-				Button {
-					openURL(loginUrl)
-				} label: {
-					Text("Open Browser")
-				}
+				embeddedWebViewContainer(url: loginUrl)
 				
-				if counter > 0 {
-					Text("Time remaining: \(counter)")
-						.task {
-							while counter > 0 {
-								do {
-									try await Task.sleep(for: .seconds(1))
-								} catch {
-									return
+				HStack {
+					if counter > 0 {
+						Text("Time remaining: \(counter)s")
+							.foregroundStyle(.secondary)
+							.monospacedDigit()
+							.task {
+								while counter > 0 {
+									do {
+										try await Task.sleep(for: .seconds(1))
+									} catch {
+										return
+									}
+									counter -= 1
 								}
-								counter -= 1
 							}
-						}
-				} else {
-					Text("Time expired")
+					} else {
+						Text("Time expired")
+							.foregroundStyle(.red)
+					}
+					
+					Spacer()
+					
+					Button("Restart") {
+						startAuthorization()
+					}
+					
+					Button("Open in Browser") {
+						openURL(loginUrl)
+					}
 				}
+				.font(.callout)
 			case .success:
-				EmptyView()
+				ProgressView("Completing login…")
+					.frame(maxWidth: .infinity, minHeight: 420)
 			case .failure(let error):
-				Text(message(for: error))
-					.foregroundStyle(.red)
-			}
-			
-			Button(action: startAuthorization) {
-				Text("Login")
+				VStack(spacing: 12) {
+					Text(message(for: error))
+						.foregroundStyle(.red)
+					Button("Try Again", action: startAuthorization)
+				}
+				.frame(maxWidth: .infinity, minHeight: 160)
 			}
 		}
-		.padding()
+		.onAppear {
+			if case .waiting = authState {
+				startAuthorization()
+			}
+		}
 	}
 	
 	private var pkceLogin: some View {
-		VStack {
-			Button("Open Browser") {
-				let authorization = session.startPKCEAuthorization()
-				pkceAuthorization = authorization
-				pkceErrorMessage = nil
-				openURL(authorization.loginUrl)
+		VStack(spacing: 12) {
+			if let pkceAuthorization {
+				embeddedWebViewContainer(
+					url: pkceAuthorization.loginUrl,
+					shouldInterceptRedirect: { PKCEAuthorization.isRedirect($0) },
+					onRedirect: { redirectUrl in
+						handlePKCERedirect(redirectUrl)
+					}
+				)
+			} else {
+				ProgressView("Starting login…")
+					.frame(maxWidth: .infinity, minHeight: 420)
 			}
-			
-			TextField("Address of the Error Page", text: $pkceRedirectUrl)
-				.disabled(pkceAuthorization == nil)
 			
 			if let pkceErrorMessage {
 				Text(pkceErrorMessage)
 					.foregroundStyle(.red)
+					.font(.callout)
 			}
 			
-			Button(action: finishPKCEAuthorization) {
-				Text("Login")
+			HStack {
+				Button("Reload") {
+					startPKCE()
+				}
+				
+				if let pkceAuthorization {
+					Button("Open in Browser") {
+						openURL(pkceAuthorization.loginUrl)
+					}
+				}
+				
+				Spacer()
+				
+				Button(showManualPKCEFallback ? "Hide Manual Paste" : "Paste URL Manually") {
+					showManualPKCEFallback.toggle()
+				}
+				.buttonStyle(.plain)
+				.foregroundStyle(.secondary)
 			}
-			.disabled(pkceAuthorization == nil || pkceRedirectUrl.isEmpty || isFinishingPKCE)
+			.font(.callout)
+			
+			if showManualPKCEFallback {
+				HStack {
+					TextField("Address of the Error Page", text: $pkceRedirectUrl)
+						.disabled(pkceAuthorization == nil)
+					Button("Login", action: finishPKCEAuthorization)
+						.disabled(pkceAuthorization == nil || pkceRedirectUrl.isEmpty || isFinishingPKCE)
+				}
+			}
 		}
-		.padding()
+		.onAppear {
+			if pkceAuthorization == nil {
+				startPKCE()
+			}
+		}
+	}
+	
+	private func embeddedWebViewContainer(
+		url: URL,
+		shouldInterceptRedirect: ((URL) -> Bool)? = nil,
+		onRedirect: ((URL) -> Void)? = nil
+	) -> some View {
+		ZStack {
+			LoginWebView(
+				url: url,
+				shouldInterceptRedirect: shouldInterceptRedirect,
+				onRedirect: onRedirect,
+				onLoadingChange: { isWebViewLoading = $0 }
+			)
+			if isWebViewLoading || isFinishingPKCE {
+				ProgressView(isFinishingPKCE ? "Completing login…" : "Loading…")
+					.padding(14)
+					.background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+			}
+		}
+		.frame(maxWidth: .infinity)
+		.frame(height: 430)
+		.clipShape(RoundedRectangle(cornerRadius: 8))
+		.overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
 	}
 	
 	private var authLogin: some View {
@@ -293,15 +372,15 @@ struct LoginView: View {
 	
 	private func startAuthorization() {
 		authorizationTask?.cancel()
+		authState = .waiting
 		authorizationTask = Task {
 			for await state in session.startAuthorization() {
 				authState = state
 				switch state {
 				case .waiting:
 					break
-				case .pending(loginUrl: let loginUrl, expiration: _):
+				case .pending:
 					counter = 300
-					openURL(loginUrl)
 				case .success:
 					successfulLogin()
 				case .failure(_):
@@ -309,6 +388,17 @@ struct LoginView: View {
 				}
 			}
 		}
+	}
+	
+	private func startPKCE() {
+		pkceAuthorization = session.startPKCEAuthorization()
+		pkceErrorMessage = nil
+		pkceRedirectUrl = ""
+	}
+	
+	private func handlePKCERedirect(_ redirectUrl: URL) {
+		guard let pkceAuthorization, !isFinishingPKCE else { return }
+		completePKCEAuthorization(pkceAuthorization, redirectUrl: redirectUrl)
 	}
 	
 	private func finishPKCEAuthorization() {
@@ -319,6 +409,10 @@ struct LoginView: View {
 			pkceErrorMessage = "That's not the address of the error page"
 			return
 		}
+		completePKCEAuthorization(pkceAuthorization, redirectUrl: redirectUrl)
+	}
+	
+	private func completePKCEAuthorization(_ pkceAuthorization: PKCEAuthorization, redirectUrl: URL) {
 		isFinishingPKCE = true
 		Task {
 			defer { isFinishingPKCE = false }
@@ -327,7 +421,7 @@ struct LoginView: View {
 				pkceErrorMessage = nil
 				successfulLogin()
 			} catch SessionError.invalidCredentials(let description) {
-				pkceErrorMessage = description ?? "Tidal rejected the login. Open the browser again for a new one."
+				pkceErrorMessage = description ?? "Tidal rejected the login. Reload and try again."
 			} catch {
 				pkceErrorMessage = message(for: error)
 			}

@@ -239,7 +239,7 @@ struct TrackInspectorColumnView: View {
 	}
 	
 	private func favoriteButton(for track: Track) -> some View {
-		HeaderFavoriteButton(isFavorite: favoritesState.contains(track: track)) {
+		HeaderFavoriteButton(isFavorite: favoritesState.contains(track: track), allowsRemoving: true) {
 			if favoritesState.contains(track: track) {
 				favoritesState.remove(track: track)
 			} else {

@@ -74,14 +74,10 @@ nonisolated extension OfflineDatabase {
 		try db.execute(sql: "DROP TABLE offline_favorite_track")
 	}
 	
-	/// SQL condition for whether the favorite tracks of the library are downloaded
-	static let savesFavoriteTracks = "(SELECT save_favorite_tracks FROM offline_setting WHERE id = 1) = 1"
-	
-	/// Whether the favorite tracks of the library are downloaded
-	func setSaveFavoriteTracks(_ enabled: Bool) async throws {
-		try await dbPool.write { db in
-			try db.execute(sql: "UPDATE offline_setting SET save_favorite_tracks = ? WHERE id = 1", arguments: [enabled])
-		}
+	/// Saving all favorite tracks offline is gone. Their files go with the next sync,
+	/// unless an offline album or playlist has them too.
+	static func removeSavingFavoriteTracks(_ db: Database) throws {
+		try db.drop(table: "offline_setting")
 	}
 	
 	// MARK: - Library Observation

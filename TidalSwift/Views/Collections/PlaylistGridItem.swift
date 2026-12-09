@@ -63,14 +63,11 @@ struct PlaylistGridItem: View {
 					}
 				}
 			}
-			HStack(spacing: 4) {
-				Text(playlist.title)
-					.lineLimit(1)
-				if isOffline {
-					DownloadedBadge()
-						.layoutPriority(1)
-				}
-			}
+			titleTextWithBadges(
+				playlist.title,
+				badges: isOffline ? ["arrow.down.circle.fill"] : []
+			)
+			.lineLimit(1)
 			.frame(width: itemSize)
 		}
 		.padding(6)

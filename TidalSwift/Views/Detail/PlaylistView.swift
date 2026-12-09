@@ -72,20 +72,18 @@ struct PlaylistView: View {
 										Text(playlist.title)
 											.font(.serifHeading(size: 22, weight: .semibold))
 											.lineLimit(2)
-										Button {
-											if favoritesState.contains(playlist: playlist) {
-												logger.debug("Remove from Favorites")
-												favoritesState.remove(playlist: playlist)
-											} else {
+										// Removing is in the context menu
+										if !favoritesState.contains(playlist: playlist) {
+											Button {
 												logger.debug("Add to Favorites")
 												favoritesState.add(playlist: playlist)
+											} label: {
+												Image(systemName: "plus")
+													.accessibilityLabel("Add to Library")
 											}
-										} label: {
-											Image(systemName: favoritesState.contains(playlist: playlist) ? "heart.fill" : "heart")
-												.accessibilityLabel("Favorite")
-												.accessibilityAddTraits(favoritesState.contains(playlist: playlist) ? .isSelected : [])
+											.buttonStyle(.plain)
+											.help("Add to Library")
 										}
-										.buttonStyle(.plain)
 										ShareLink(item: playlist.url.tidalShareUrl, preview: SharePreview(playlist.title)) {
 											Image(systemName: "square.and.arrow.up")
 												.accessibilityLabel("Share")

@@ -32,6 +32,10 @@ final class FavoritesState {
 	private(set) var videoIds: Set<Int> = []
 	private(set) var playlistIds: Set<String> = []
 	
+	@ObservationIgnored private(set) var tracks: [Track] = []
+	@ObservationIgnored private(set) var albums: [Album] = []
+	@ObservationIgnored private(set) var artists: [Artist] = []
+	
 	@ObservationIgnored private var database: OfflineDatabase?
 	@ObservationIgnored private var setupTask: Task<Void, Never>?
 	@ObservationIgnored private var observationTasks: [Task<Void, Never>] = []
@@ -127,15 +131,21 @@ final class FavoritesState {
 		case .track:
 			let ids = Set(rows.compactMap { Int($0.id) })
 			if ids != trackIds { trackIds = ids }
-			viewState?.favoritesChanged(tracks: decodedTracks.items(for: rows))
+			let items = decodedTracks.items(for: rows)
+			tracks = items
+			viewState?.favoritesChanged(tracks: items)
 		case .album:
 			let ids = Set(rows.compactMap { Int($0.id) })
 			if ids != albumIds { albumIds = ids }
-			viewState?.favoritesChanged(albums: decodedAlbums.items(for: rows))
+			let items = decodedAlbums.items(for: rows)
+			albums = items
+			viewState?.favoritesChanged(albums: items)
 		case .artist:
 			let ids = Set(rows.compactMap { Int($0.id) })
 			if ids != artistIds { artistIds = ids }
-			viewState?.favoritesChanged(artists: decodedArtists.items(for: rows))
+			let items = decodedArtists.items(for: rows)
+			artists = items
+			viewState?.favoritesChanged(artists: items)
 		case .video:
 			let ids = Set(rows.compactMap { Int($0.id) })
 			if ids != videoIds { videoIds = ids }
@@ -189,11 +199,7 @@ final class FavoritesState {
 			guard let items = await favorites.playlists(order: .dateAdded, orderDirection: .descending) else { return false }
 			rows = items.map { Self.row(id: $0.playlist.uuid, addedAt: $0.created, item: $0.playlist) }
 		}
-		let stored = await store(kind, rows: rows, confirmedBefore: confirmedBefore)
-		if stored && kind == .track {
-			offline.favoriteTracksConfirmed()
-		}
-		return stored
+		return await store(kind, rows: rows, confirmedBefore: confirmedBefore)
 	}
 	
 	/// Stores the favorite playlists the folders were loaded with, so they don't have to be loaded again
@@ -324,19 +330,12 @@ final class FavoritesState {
 		}
 	}
 	
-	/// The library's favorite tracks are also the ones downloaded while they're saved offline
 	private func setFavorite(_ isFavorite: Bool, track: Track) {
-		let offline = offline
 		edit(
 			.track,
 			of: track.streamingID,
 			to: isFavorite ? Self.row(id: String(track.id), addedAt: .now, item: track) : nil,
-			request: { isFavorite ? try await $0.addFavorite($1) : try await $0.removeFavorite($1) },
-			completion: { accepted, _ in
-				if accepted {
-					offline.favoriteTracksConfirmed()
-				}
-			}
+			request: { isFavorite ? try await $0.addFavorite($1) : try await $0.removeFavorite($1) }
 		)
 	}
 	

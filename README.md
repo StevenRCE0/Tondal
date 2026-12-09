@@ -2,42 +2,105 @@
 
 # Tondal
 
-A native Tidal client for macOS, written in Swift and SwiftUI.
-
-Tondal is a fork of [TidalSwift](https://github.com/melgu/TidalSwift) by Melvin Gundlach ([@melgu](https://github.com/melgu)), and runs on his [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib). Streaming, Hi-Res and Dolby Atmos playback, downloads, offline playback, new releases from your favorite artists, lyrics, credits and playlist management are his work. Tondal builds on that with an interface leaning toward classical music, bit-perfect playback, and a rebuilt offline library.
+**Native music software for macOS — built for serious listening and free expedition across streaming services.**
 
 > [!NOTE]
-> Tondal is an unofficial client and isn't affiliated with TIDAL. You need a TIDAL subscription to use it.
+> **Shoutouts & Roots**
+> Tondal stands on the shoulders of [TidalSwift](https://github.com/melgu/TidalSwift) and [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib). Its visual style owe their inspiration to **[Tonal](https://ton.al)**, the International Classical Music Database.
 
-## What Tondal adds
+---
 
-- **Classical works.** Track titles are split into composer, work and movement, so the movements of a work are grouped under it, and shuffle keeps a work's movements together and in order. The look takes its cue from [Tonal](https://ton.al), the International Classical Music Database.
-- **Direct Mode.** Pick the output device and let Tondal match its sample rate and bit depth to each stream, with exclusive (hog) access where the device allows it, for bit-perfect playback. An inspector shows the device's formats and what's playing.
-- **Track inspector.** Synced lyrics and credits in a column beside the library.
-- **Filters and sorting.** Narrow albums, tracks, playlists, videos and artists by release era, audio format, release type, length, explicit content and more.
-- **Rebuilt offline library.** Favorites and offline content live in a SQLite database ([GRDB](https://github.com/groue/GRDB.swift)), synced in the background, so the interface stays responsive with large libraries.
-- **Ready for more services.** The app talks to providers through one protocol. Tidal is the first; adding another means implementing that protocol, see [docs/streaming-services.md](docs/streaming-services.md).
+## Philosophy
 
-## Building
+Most streaming apps treat music as a feed to scroll past — and every click replaces what you were just looking at. **Tondal** is designed around two ideas that belong together:
 
-There are no prebuilt releases yet, so build it yourself:
+- **Free expedition.** Built around a **horizontal multi-column navigation model** inspired by Miller columns and [Tonal](https://ton.al), every artist, album, playlist, and track opens in a resizable column beside where you came from. Your trail stays open side by side, so you can follow a conductor, a mastering engineer, or a featured artist without ever losing your place.
+- **Serious listening.** Bit-perfect hardware output, transparent signal-path inspection, classical work & movement structure, full production credits, and distraction-free synced lyrics — all presented with the clarity of a reference catalog.
 
-1. Install [Git LFS](https://git-lfs.com): images, including the app icon, are stored with it.
-2. Clone the repository and open `TidalSwift.xcodeproj` in Xcode 26 or later.
-3. Run the `TidalSwift` scheme. The app needs macOS 15 or later.
+> [!IMPORTANT]
+> Tondal is an unofficial client and is not affiliated with TIDAL. A TIDAL subscription is required for TIDAL playback.
 
-Xcode fetches the dependencies, [TidalSwiftLib](https://github.com/StevenRCE0/TidalSwiftLib) (Tondal's fork of it) and GRDB, by itself.
+---
+
+## The Navigation Model
+
+Tondal replaces single-page drill-down with a **spatial, multi-column stack** organized into four hierarchy tiers:
+
+1. **Collections & Search** — Search, New Releases, My Mixes, and your Favorites.
+2. **Artist** — Discography, top tracks, and biography.
+3. **Album / Playlist / Mix** — Tracklists, release metadata, and credits.
+4. **Track Inspector** — Synced lyrics, full liner notes, and track info.
+
+- **Never lose context:** Opening an album from your library places it right next to the grid. Opening a track's lyrics or clicking a credited artist extends or updates the trail from that column without blowing away where you started.
+- **Hierarchy-aware jumps:** Jumping from a leaf (like an artist link in a track's credits) automatically places the intermediate tiers in order so your path stays coherent.
+- **Resizable & keyboard-friendly:** Drag any column divider to resize it, scroll horizontally across your session, press `Esc` to step back, or snap back to your root collection in one click.
+
+---
+
+## Screenshots
+
+### Library & Expedition
+Browse thousands of saved albums, tracks, playlists, and artists in a clean native grid with live counts, instant sorting, and multi-criteria filters (era, audio format, release type, explicit status, and more).
+
+![Favorite Albums Grid](docs/screenshots/collections.png)
+
+### Multi-Column Album View
+Opening an album keeps your collection right beside it — tracklist, Hi-Res Lossless format metadata, release date, total runtime, and clickable artist and label credits all visible at once.
+
+![Album View](docs/screenshots/album.png)
+
+### Live Lyrics & Full Credits
+Follow time-synced lyrics in a dedicated serif reading view while inspecting complete liner notes — from primary artists and composers to mastering, mixing, A&R, and artwork credits.
+
+![Live Lyrics and Credits](docs/screenshots/lyrics.png)
+
+### Direct Mode & Audio Device Inspector
+Take full control of your macOS audio output. Inspect every connected device's supported bit depths and sample rates, see what is currently playing versus what the hardware is set to, and enable **Direct Mode** (automatic sample-rate & bit-depth matching) and **Exclusive (Hog) Mode** for bit-perfect playback.
+
+![Audio Device Inspector](docs/screenshots/device.png)
+
+---
+
+## Highlights
+
+- **Bit-Perfect Audio Output:** Built-in CoreAudio device manager with per-stream sample rate and bit depth matching, Exclusive (Hog) Mode, and a live Audio Device Inspector.
+- **Hi-Res Lossless & Spatial Audio:** Full support for Hi-Res Lossless (MAX) and Dolby Atmos playback.
+- **Classical Music Aware:** Automatically parses composer, work, and movement from track titles, groups multi-movement works together, and keeps movements intact and in order during shuffle.
+- **Rich Liner Notes & Live Lyrics:** Dedicated inspector views for time-synced lyrics, detailed production credits with clickable artist navigation, and artist biographies.
+- **Fast Filtering & Sorting:** Filter collections by release era, audio format (Hi-Res, Dolby Atmos, 360 RA), release type, explicit content, duration, and more.
+- **SQLite-Backed Offline Library:** Favorites and offline media are stored in a local SQLite database via [GRDB](https://github.com/groue/GRDB.swift) and synced in the background, keeping the UI smooth even with large libraries — alongside direct local downloads.
+- **Multi-Provider Architecture:** The app communicates with music services through a provider-neutral `StreamingService` protocol. TIDAL is the first implemented provider; the architecture is built to welcome more (see [docs/streaming-services.md](docs/streaming-services.md)).
+
+---
+
+## Building from Source
+
+Prebuilt releases are not distributed yet. To build Tondal locally:
+
+1. Install [Git LFS](https://git-lfs.com) (images and the app icon are tracked with LFS).
+2. Clone the repository and open `TidalSwift.xcodeproj` in **Xcode 26** or later.
+3. Select and run the `TidalSwift` scheme (**macOS 15** or later).
+
+Xcode resolves Swift Package Manager dependencies automatically, including Tondal's fork of [TidalSwiftLib](https://github.com/StevenRCE0/TidalSwiftLib) and [GRDB.swift](https://github.com/groue/GRDB.swift).
+
+---
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) for the project's structure and conventions, and [docs](docs) for notes on larger areas. To add a streaming service, start with [docs/streaming-services.md](docs/streaming-services.md).
+- Read [AGENTS.md](AGENTS.md) for repository structure, coding style, and multi-platform build notes.
+- Browse [docs/](docs) for architecture notes on offline sync, audio loudness, and UI patterns.
+- To add a new streaming provider, start with [docs/streaming-services.md](docs/streaming-services.md).
+
+---
 
 ## Acknowledgements
 
-- **Melvin Gundlach ([@melgu](https://github.com/melgu))** wrote [TidalSwift](https://github.com/melgu/TidalSwift), the app Tondal is built on, [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib), its Tidal library, and [UpdateNotification](https://github.com/melgu/UpdateNotification). If you enjoy Tondal, consider [supporting him](https://github.com/sponsors/melgu). For the original app, or the `tidal` command line tool and MCP server, see [TidalSwiftCLI](https://github.com/melgu/TidalSwiftCLI).
-- **[Tonal](https://ton.al)**, the International Classical Music Database, inspired the interface.
-- **[GRDB](https://github.com/groue/GRDB.swift)** by Gwendal Roué stores the offline library.
+- **Melvin Gundlach ([@melgu](https://github.com/melgu))** — creator of [TidalSwift](https://github.com/melgu/TidalSwift) and [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib).
+- **[Tonal](https://ton.al)** — the International Classical Music Database, whose design language inspired Tondal's interface.
+- **[GRDB.swift](https://github.com/groue/GRDB.swift)** by Gwendal Roué — powers the local offline database.
+
+---
 
 ## License
 
-Tondal is licensed under the [GNU General Public License v3.0](LICENSE), like TidalSwift.
+Tondal is licensed under the [GNU General Public License v3.0](LICENSE).

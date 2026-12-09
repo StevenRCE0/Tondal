@@ -67,7 +67,6 @@ actor OfflineSyncEngine {
 	private var folder: DownloadFolder
 	private let maxConcurrentTrackDownloads = 3
 	
-	private var saveFavoritesOffline: Bool
 	private var audioQuality: AudioQuality
 	private var preferDolbyAtmos: Bool
 	
@@ -75,11 +74,6 @@ actor OfflineSyncEngine {
 		didSet { reportSyncing() }
 	}
 	private var mediaSyncTask: Task<Void, Never>?
-	
-	private var favSyncState: SyncState = .idle {
-		didSet { reportSyncing() }
-	}
-	private var favSyncTask: Task<Void, Never>?
 	
 	private var playlistsToSync: [PlaylistSyncJob] = []
 	private var playlistSyncRunning = false {
@@ -104,7 +98,6 @@ actor OfflineSyncEngine {
 		folder: DownloadFolder,
 		downloadStatus: DownloadStatus,
 		artworkCache: ArtworkCache = .shared,
-		saveFavoritesOffline: Bool,
 		audioQuality: AudioQuality,
 		preferDolbyAtmos: Bool,
 		onSyncingChange: @escaping @MainActor @Sendable (_ number: Int, _ isSyncing: Bool) -> Void = { _, _ in }
@@ -114,14 +107,13 @@ actor OfflineSyncEngine {
 		self.folder = folder
 		self.downloadStatus = downloadStatus
 		self.artworkCache = artworkCache
-		self.saveFavoritesOffline = saveFavoritesOffline
 		self.audioQuality = audioQuality
 		self.preferDolbyAtmos = preferDolbyAtmos
 		self.onSyncingChange = onSyncingChange
 	}
 	
 	private func reportSyncing() {
-		let syncing = mediaSyncState != .idle || favSyncState != .idle || playlistSyncRunning
+		let syncing = mediaSyncState != .idle || playlistSyncRunning
 		guard syncing != isSyncing else { return }
 		isSyncing = syncing
 		syncingReportNumber += 1
@@ -133,10 +125,6 @@ actor OfflineSyncEngine {
 	}
 	
 	// MARK: - Configuration Updates
-	
-	func updateSaveFavoritesOffline(_ enabled: Bool) {
-		saveFavoritesOffline = enabled
-	}
 	
 	func updateAudioQuality(_ quality: AudioQuality) {
 		guard quality != audioQuality else { return }
@@ -182,7 +170,7 @@ actor OfflineSyncEngine {
 		enqueueMediaSync()
 	}
 	
-	func syncAllPlaylistsAndFavorites() async {
+	func syncAllPlaylists() async {
 		let jobs: [PlaylistSyncJob] = await MainActor.run { [database] in
 			// Fetch asynchronously below if needed
 			_ = database
@@ -196,7 +184,6 @@ actor OfflineSyncEngine {
 		for job in playlistJobs {
 			enqueuePlaylistJob(job)
 		}
-		enqueueFavoriteTracksSync()
 	}
 	
 	func enqueueMediaSync() {
@@ -209,20 +196,6 @@ actor OfflineSyncEngine {
 			}
 		case .running:
 			mediaSyncState = .needsResync
-		case .needsResync:
-			break
-		}
-	}
-	
-	func enqueueFavoriteTracksSync() {
-		switch favSyncState {
-		case .idle:
-			favSyncState = .running
-			favSyncTask = Task { [weak self] in
-				await self?.runFavoriteTracksSyncLoop()
-			}
-		case .running:
-			favSyncState = .needsResync
 		case .needsResync:
 			break
 		}
@@ -316,14 +289,11 @@ actor OfflineSyncEngine {
 	
 	func removeAll() async {
 		mediaSyncTask?.cancel()
-		favSyncTask?.cancel()
 		playlistSyncTask?.cancel()
 		
 		mediaSyncState = .idle
-		favSyncState = .idle
 		playlistSyncRunning = false
 		playlistsToSync.removeAll()
-		saveFavoritesOffline = false
 		
 		do {
 			try await database.clearAllGoalState()
@@ -363,28 +333,6 @@ actor OfflineSyncEngine {
 	}
 	
 	// MARK: - Sync Loops
-	
-	/// The favorite tracks to download are the library's, which `FavoritesState` keeps.
-	/// So only the switch is stored, and the files follow it.
-	private func runFavoriteTracksSyncLoop() async {
-		while !Task.isCancelled {
-			do {
-				try await database.setSaveFavoriteTracks(saveFavoritesOffline)
-				logger.debug("Favorite Tracks synchronized")
-			} catch {
-				logger.error("Offline: Failed to store whether favorite tracks are saved: \(error.localizedDescription)")
-			}
-			
-			if favSyncState == .needsResync && !Task.isCancelled {
-				favSyncState = .running
-			} else {
-				favSyncState = .idle
-				enqueueMediaSync()
-				return
-			}
-		}
-		favSyncState = .idle
-	}
 	
 	private func runPlaylistSyncLoop() async {
 		while !playlistsToSync.isEmpty && !Task.isCancelled {

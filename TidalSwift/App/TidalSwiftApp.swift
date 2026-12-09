@@ -9,6 +9,7 @@
 import OSLog
 import SwiftUI
 import TidalSwiftLib
+import WebKit
 
 private let logger = Logger(category: "TidalSwiftApp")
 
@@ -42,8 +43,11 @@ struct TidalSwiftApp: App {
             }
             .onChange(of: scenePhase) { _, newValue in
                 if newValue == .active {
-                    // Picks up favorites changed in other apps
-                    appModel.favoritesState.refresh()
+                    Task {
+                        await appModel.refreshSessionIfNeeded()
+                        // Picks up favorites changed in other apps
+                        appModel.favoritesState.refresh()
+                    }
                 } else {
                     appModel.saveState()
                 }
@@ -129,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         /// AppKit restores a window into full screen before SwiftUI's views exist, and asks its delegate how then.
         /// Watching all windows from the start puts the full screen delegate in place before that.
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // The app has one main window, so the View menu shows no Show Tab Bar or Show All Tabs
+        NSWindow.allowsAutomaticWindowTabbing = false
         for name in [
             NSWindow.didUpdateNotification,
             NSWindow.willEnterFullScreenNotification,
@@ -239,6 +245,7 @@ final class TidalSwiftAppModel {
     private var isTerminating = false
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionRefreshTask: Task<Void, Never>?
 
     var trackIsFavorite: Bool {
         player.queueInfo.currentItem.map(favoritesState.contains(track:))
@@ -325,9 +332,13 @@ final class TidalSwiftAppModel {
             restorePlaybackState()
             restoreSortingState()
             restoreViewState()
+            Task {
+                await refreshSessionIfNeeded(populateVariables: true)
+            }
         }
 
         startSaveLoop()
+        startSessionRefreshLoop()
         viewState.refreshCurrentView()
 
         #if canImport(AppKit)
@@ -353,7 +364,7 @@ final class TidalSwiftAppModel {
                 favoritesState.refresh()
             }
             try? await Task.sleep(for: .seconds(2))
-            await offline.syncAllOfflinePlaylistsAndFavoriteTracks()
+            await offline.syncAllOfflinePlaylists()
         }
     }
 
@@ -500,15 +511,14 @@ final class TidalSwiftAppModel {
             if let tempStack = try? JSONDecoder().decode(
                 [TidalSwiftView].self,
                 from: data
-            ) {
+            ),
+                // Searches aren't restored, see `saveViewState`
+                tempStack.first?.viewType != .search
+            {
                 viewState.stack = tempStack
             }
         }
-
-        if let searchTerm = UserDefaults.standard.string(forKey: "SearchTerm") {
-            viewState.searchTerm = searchTerm
-            viewState.lastSearchTerm = searchTerm
-        }
+        UserDefaults.standard.removeObject(forKey: "SearchTerm")
 
         viewState.newReleasesIncludeEps = UserDefaults.standard.bool(
             forKey: "NewReleasesIncludeEps"
@@ -567,7 +577,6 @@ final class TidalSwiftAppModel {
     }
 
     private func saveViewState(async: Bool = true) {
-        UserDefaults.standard.set(viewState.searchTerm, forKey: "SearchTerm")
         UserDefaults.standard.set(
             viewState.newReleasesIncludeEps,
             forKey: "NewReleasesIncludeEps"
@@ -576,18 +585,23 @@ final class TidalSwiftAppModel {
             viewState.maxHistoryItems,
             forKey: "ViewStateHistoryMaxItems"
         )
-        let stackSnapshot = viewState.stack
+        // A search isn't saved, so the app opens on the last collection page instead
+        let stackSnapshot = viewState.stack.first?.viewType == .search ? nil : viewState.stack
         let historySnapshot = viewState.history
         if async {
             Task.detached(priority: .utility) {
-                let viewStackData = try? JSONEncoder().encode(stackSnapshot)
-                UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+                if let stackSnapshot {
+                    let viewStackData = try? JSONEncoder().encode(stackSnapshot)
+                    UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+                }
                 let viewHistoryData = try? JSONEncoder().encode(historySnapshot)
                 UserDefaults.standard.set(viewHistoryData, forKey: "ViewStateHistory")
             }
         } else {
-            let viewStackData = try? JSONEncoder().encode(stackSnapshot)
-            UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+            if let stackSnapshot {
+                let viewStackData = try? JSONEncoder().encode(stackSnapshot)
+                UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+            }
             let viewHistoryData = try? JSONEncoder().encode(historySnapshot)
             UserDefaults.standard.set(viewHistoryData, forKey: "ViewStateHistory")
         }
@@ -839,6 +853,39 @@ final class TidalSwiftAppModel {
         }
     }
 
+    func refreshSessionIfNeeded(populateVariables: Bool = false) async {
+        guard !session.loginKinds.isEmpty else { return }
+        do {
+            try await session.refreshAccessTokenIfNeeded()
+            if populateVariables {
+                try await session.populateVariablesForAccessToken()
+            }
+            session.saveConfig()
+            loginInfo.loginKinds = session.loginKinds
+        } catch SessionError.network(let underlying) {
+            // The stored credentials may still be valid — keep the session
+            logger.error("Couldn't reach Tidal while refreshing session: \(underlying)")
+        } catch SessionError.notLoggedIn, SessionError.invalidCredentials {
+            loginInfo.loginKinds = session.loginKinds
+            if session.loginKinds.isEmpty {
+                loginInfo.showModal = true
+            }
+        } catch {
+            logger.error("Session refresh failed: \(error)")
+        }
+    }
+
+    private func startSessionRefreshLoop() {
+        sessionRefreshTask?.cancel()
+        sessionRefreshTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30 * 60))
+                guard !Task.isCancelled else { return }
+                await refreshSessionIfNeeded()
+            }
+        }
+    }
+
     func logout() {
         offline.removeAll()
         closeModals()
@@ -846,6 +893,10 @@ final class TidalSwiftAppModel {
         for service in streaming.services {
             service.logout()
         }
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+            modifiedSince: .distantPast
+        ) {}
         // The library only removes its own data, so this clears the app's settings, caches and offline database
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
@@ -941,12 +992,12 @@ private struct TidalSwiftCommands: Commands {
             .disabled(!appModel.hasCurrentTrack)
 
             if appModel.trackIsFavorite {
-                Button("Remove from Favorites") {
+                Button("Remove from Library") {
                     appModel.removeCurrentTrackFromFavorites()
                 }
                 .disabled(!appModel.hasCurrentTrack)
             } else {
-                Button("Add to Favorites") {
+                Button("Add to Library") {
                     appModel.addCurrentTrackToFavorites()
                 }
                 .disabled(!appModel.hasCurrentTrack)
@@ -958,12 +1009,12 @@ private struct TidalSwiftCommands: Commands {
             .disabled(!appModel.hasCurrentTrack)
 
             if appModel.albumIsFavorite {
-                Button("Remove Album from Favorites") {
+                Button("Remove Album from Library") {
                     appModel.removeCurrentAlbumFromFavorites()
                 }
                 .disabled(!appModel.hasCurrentTrack)
             } else {
-                Button("Add Album to Favorites") {
+                Button("Add Album to Library") {
                     appModel.addCurrentAlbumToFavorites()
                 }
                 .disabled(!appModel.hasCurrentTrack)

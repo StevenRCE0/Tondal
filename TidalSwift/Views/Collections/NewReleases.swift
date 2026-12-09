@@ -44,8 +44,6 @@ struct NewReleases: View {
 				title: "New Releases",
 				summaryDescription: summaryDescription,
 				subtitle: viewState.view(at: columnIndex)?.albums != nil ? CollectionSummaryBuilder.countSubtitle(filteredCount: albums.count, totalCount: allAlbums.count, singular: "Release", plural: "Releases") : nil,
-				filterText: $filter.searchText,
-				searchPlaceholder: "Filter releases or artists…",
 				hasActiveFilters: filter.hasActiveFilters,
 				onResetFilters: { filter.reset() }
 			) {

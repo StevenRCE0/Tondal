@@ -28,14 +28,6 @@ public final class Offline {
 	@ObservationIgnored @MainActor
 	public var uiRefreshFunc: () -> Void = {}
 	
-	@ObservationIgnored @AppStorage("SaveFavoritesOffline") public var saveFavoritesOffline = false {
-		didSet {
-			let value = saveFavoritesOffline
-			Task {
-				await syncEngine?.updateSaveFavoritesOffline(value)
-			}
-		}
-	}
 	@ObservationIgnored @AppStorage("offlinePreferDolbyAtmos") public private(set) var preferDolbyAtmos = false
 	@ObservationIgnored @AppStorage("offlineAudioQuality") public private(set) var audioQuality = AudioQuality.high
 	
@@ -46,7 +38,7 @@ public final class Offline {
 	@ObservationIgnored private var accessedFolderURL: URL?
 	@ObservationIgnored @AppStorage("DownloadFolderBookmark") private var folderBookmark: Data?
 	
-	/// Whether the offline library is being synced: its media, favorite tracks or playlists
+	/// Whether the offline library is being synced: its media or playlists
 	public private(set) var isSyncing = false
 	@ObservationIgnored private var lastSyncingReport = 0
 	
@@ -68,7 +60,8 @@ public final class Offline {
 		
 		let initialAudioQuality = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "offlineAudioQuality") ?? "") ?? .high
 		let initialPreferDolbyAtmos = UserDefaults.standard.bool(forKey: "offlinePreferDolbyAtmos")
-		let initialSaveFavorites = UserDefaults.standard.bool(forKey: "SaveFavoritesOffline")
+		// Saving all favorite tracks offline is gone, with its files, see the database's v4 migration
+		UserDefaults.standard.removeObject(forKey: "SaveFavoritesOffline")
 		
 		setupTask = Task { [weak self] in
 			do {
@@ -79,7 +72,6 @@ public final class Offline {
 					database: database,
 					folder: folder,
 					downloadStatus: downloadStatus,
-					saveFavoritesOffline: initialSaveFavorites,
 					audioQuality: initialAudioQuality,
 					preferDolbyAtmos: initialPreferDolbyAtmos,
 					onSyncingChange: { [weak self] number, isSyncing in
@@ -224,28 +216,8 @@ public final class Offline {
 	// MARK: - All
 	
 	public func removeAll() {
-		saveFavoritesOffline = false
 		Task {
 			await syncEngine?.removeAll()
-		}
-	}
-	
-	// MARK: - Favorite Tracks
-	
-	public func asyncSyncFavoriteTracks() {
-		let enabled = saveFavoritesOffline
-		Task {
-			await syncEngine?.updateSaveFavoritesOffline(enabled)
-			await syncEngine?.enqueueFavoriteTracksSync()
-		}
-	}
-	
-	/// The favorite tracks in the library are as Tidal has them, so their files follow them.
-	/// Not called for an edit Tidal hasn't confirmed yet, so a refused one doesn't cost the file.
-	public func favoriteTracksConfirmed() {
-		guard saveFavoritesOffline else { return }
-		Task {
-			await syncEngine?.enqueueMediaSync()
 		}
 	}
 	
@@ -337,8 +309,8 @@ public final class Offline {
 	}
 	
 	// Useful at startup to check for changes in all Offline Playlists
-	public func syncAllOfflinePlaylistsAndFavoriteTracks() async {
+	public func syncAllOfflinePlaylists() async {
 		await setupTask?.value
-		await syncEngine?.syncAllPlaylistsAndFavorites()
+		await syncEngine?.syncAllPlaylists()
 	}
 }

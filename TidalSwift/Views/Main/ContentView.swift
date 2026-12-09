@@ -63,16 +63,5 @@ struct ContentView: View {
 				}
 			})
 			#endif
-			.task {
-				do {
-					try await session.refreshAccessTokenIfNeeded()
-					try await session.populateVariablesForAccessToken()
-				} catch SessionError.network(let underlying) {
-					// The stored credentials may still be valid — keep the session
-					logger.error("Couldn't reach Tidal on startup: \(underlying)")
-				} catch {
-					loginInfo.showModal = true
-				}
-			}
 	}
 }

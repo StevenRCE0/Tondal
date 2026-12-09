@@ -20,20 +20,33 @@ struct HeaderPlayButton: View {
 	}
 }
 
-/// Favorite button of a header bar. The view decides what toggling the favorite does.
+/// Add button of a header bar, which adds the item to the favorites. The view decides what toggling does.
+///
+/// Once added, it's gone, as removing is in the context menu,
+/// unless `allowsRemoving` shows a remove button in its place.
 struct HeaderFavoriteButton: View {
 	let isFavorite: Bool
+	var allowsRemoving = false
 	let action: () -> Void
 	
 	var body: some View {
-		Button(action: action) {
-			Label(isFavorite ? "Favorited" : "Favorite", systemImage: isFavorite ? "heart.fill" : "heart")
-				.font(.system(size: 12))
-				.labelStyle(.headerButton)
+		if !isFavorite {
+			Button(action: action) {
+				Label("Add", systemImage: "plus")
+					.font(.system(size: 12))
+					.labelStyle(.headerButton)
+			}
+			.buttonStyle(.plain)
+			.help("Add to Library")
+		} else if allowsRemoving {
+			Button(action: action) {
+				Image(systemName: "minus.circle")
+					.font(.system(size: 12))
+			}
+			.buttonStyle(.plain)
+			.help("Remove from Library")
+			.accessibilityLabel("Remove from Library")
 		}
-		.buttonStyle(.plain)
-		.accessibilityLabel("Favorite")
-		.accessibilityAddTraits(isFavorite ? .isSelected : [])
 	}
 }
 

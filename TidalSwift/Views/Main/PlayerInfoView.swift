@@ -42,6 +42,7 @@ struct PlayerInfoView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Divider()
             HStack(spacing: 16) {
                 PlaybackControls(player: player)
                 Button {
@@ -171,8 +172,6 @@ struct PlayerInfoView: View {
             .frame(height: Self.barHeight)
             .background(barBackground)
         }
-        // Floats above the bar over the content, so opening it doesn't change the layout. Behind the bar,
-        // so it slides out from underneath it.
         .background(alignment: .bottom) {
             VStack(spacing: 0) {
                 if let expandedPanel {
@@ -196,16 +195,12 @@ struct PlayerInfoView: View {
                             }
                         }
                         .frame(height: Self.expansionPanelHeight)
-                        Divider()
                     }
                     .transition(.move(edge: .bottom))
                 }
             }
-            // Lifted by the bar's height, so the panel's bottom sits on the bar's top. Alignment guides
-            // didn't hold here. The empty padding doesn't take the bar's clicks.
             .padding(.bottom, Self.barHeight)
         }
-        // Its button goes away with the last download, so the panel goes too
         .onChange(of: isDownloading) { _, isDownloading in
             if !isDownloading, expandedPanel == .downloads {
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {

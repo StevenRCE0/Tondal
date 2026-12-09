@@ -51,19 +51,11 @@ struct VideoGridItem: View {
 						.frame(width: itemSize)
 				}
 			}
-			HStack {
-				Text(video.title)
-					.lineLimit(1)
-				if video.explicit {
-					Text("􀂝")
-						.foregroundStyle(.secondary)
-						.layoutPriority(1)
-				}
-				if isOffline {
-					DownloadedBadge()
-						.layoutPriority(1)
-				}
-			}
+			titleTextWithBadges(
+				video.title,
+				badges: video.badgeSymbols(isOffline: isOffline)
+			)
+			.lineLimit(1)
 			.frame(width: itemSize)
 			if showArtist {
 				Text(video.artists.formArtistString())

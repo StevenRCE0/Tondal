@@ -78,21 +78,9 @@ struct AlbumGridItem: View {
 				}
 			}
 			VStack(alignment: .leading, spacing: 2) {
-				HStack(alignment: .top, spacing: 4) {
-					Text(album.title)
-						.font(.system(size: 13))
-						.lineLimit(2)
-					if album.hasAttributes {
-						album.attributeHStack
-							.font(.system(size: 11))
-							.layoutPriority(1)
-					}
-					if isOffline {
-						DownloadedBadge()
-							.font(.system(size: 11))
-							.layoutPriority(1)
-					}
-				}
+				titleTextWithBadges(album.title, badges: album.badgeSymbols(isOffline: isOffline))
+					.font(.system(size: 13))
+					.lineLimit(2)
 				if showArtists {
 					if let artists = album.artists { // Multiple Artists
 						Text(artists.formArtistString())
@@ -160,39 +148,5 @@ struct AlbumGridItem: View {
 			s += " – \(artists.formArtistString())"
 		}
 		return s
-	}
-}
-
-extension Album {
-	var attributeHStack: some View {
-		HStack(spacing: 2) {
-			if explicit ?? false {
-				Image(systemName: "e.square")
-			}
-			if hasHiRes {
-				Image(systemName: "m.square.fill")
-			} else if audioModes?.contains(.sony360RealityAudio) ?? false {
-				Image(systemName: "headphones")
-			} else if audioModes?.contains(.dolbyAtmos) ?? false {
-				Image(systemName: "hifispeaker.fill")
-			}
-		}
-		.secondaryIconColor()
-	}
-	
-	var hasAttributes: Bool {
-		explicit ?? false ||
-			hasHiRes ||
-			audioModes?.contains(.sony360RealityAudio) ?? false ||
-			audioModes?.contains(.dolbyAtmos) ?? false
-	}
-}
-
-/// Follows the title like the other badges, for albums, playlists and videos that are downloaded
-struct DownloadedBadge: View {
-	var body: some View {
-		Image(systemName: "arrow.down.circle.fill")
-			.secondaryIconColor()
-			.accessibilityLabel("Downloaded")
 	}
 }

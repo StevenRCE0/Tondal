@@ -45,14 +45,14 @@ struct ArtistContextMenu: View {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(artist: artist)
 					} label: {
-						Text("Remove from Favorites")
+						Text("Remove from Library")
 					}
 				} else {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(artist: artist)
 					} label: {
-						Text("Add to Favorites")
+						Text("Add to Library")
 					}
 				}
 			}

@@ -279,8 +279,12 @@ struct AlbumFilter: Equatable {
 	}
 	
 	var hasActiveFilters: Bool {
-		!trimmedSearchText.isEmpty ||
-			releaseEra != .all ||
+		!trimmedSearchText.isEmpty || hasActiveOptions
+	}
+	
+	/// Whether a filter option is set, apart from the search, which comes from the sidebar's search field
+	var hasActiveOptions: Bool {
+		releaseEra != .all ||
 			!audioFormats.isEmpty ||
 			releaseType != .all ||
 			explicit != .all ||
@@ -289,6 +293,11 @@ struct AlbumFilter: Equatable {
 	
 	mutating func reset() {
 		searchText = ""
+		resetOptions()
+	}
+	
+	/// Resets the filter options, keeping the search
+	mutating func resetOptions() {
 		releaseEra = .all
 		audioFormats = []
 		releaseType = .all
@@ -326,7 +335,6 @@ struct AlbumFilter: Equatable {
 		if let type = releaseType.summaryPhrase { parts.append(type) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
 		if offlineOnly { parts.append("downloaded only") }
-		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
 }
@@ -344,8 +352,12 @@ struct TrackFilter: Equatable {
 	}
 	
 	var hasActiveFilters: Bool {
-		!trimmedSearchText.isEmpty ||
-			releaseEra != .all ||
+		!trimmedSearchText.isEmpty || hasActiveOptions
+	}
+	
+	/// Whether a filter option is set, apart from the search, which comes from the sidebar's search field
+	var hasActiveOptions: Bool {
+		releaseEra != .all ||
 			!audioFormats.isEmpty ||
 			duration != .all ||
 			explicit != .all ||
@@ -354,6 +366,11 @@ struct TrackFilter: Equatable {
 	
 	mutating func reset() {
 		searchText = ""
+		resetOptions()
+	}
+	
+	/// Resets the filter options, keeping the search
+	mutating func resetOptions() {
 		releaseEra = .all
 		audioFormats = []
 		duration = .all
@@ -392,7 +409,6 @@ struct TrackFilter: Equatable {
 		if let dur = duration.summaryPhrase { parts.append(dur) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
 		if offlineOnly { parts.append("downloaded only") }
-		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
 }
@@ -408,14 +424,23 @@ struct PlaylistFilter: Equatable {
 	}
 	
 	var hasActiveFilters: Bool {
-		!trimmedSearchText.isEmpty ||
-			type != .all ||
+		!trimmedSearchText.isEmpty || hasActiveOptions
+	}
+	
+	/// Whether a filter option is set, apart from the search, which comes from the sidebar's search field
+	var hasActiveOptions: Bool {
+		type != .all ||
 			visibility != .all ||
 			offlineOnly
 	}
 	
 	mutating func reset() {
 		searchText = ""
+		resetOptions()
+	}
+	
+	/// Resets the filter options, keeping the search
+	mutating func resetOptions() {
 		type = .all
 		visibility = .all
 		offlineOnly = false
@@ -437,7 +462,6 @@ struct PlaylistFilter: Equatable {
 		if let typePhrase = type.summaryPhrase { parts.append(typePhrase) }
 		if let visPhrase = visibility.summaryPhrase { parts.append(visPhrase) }
 		if offlineOnly { parts.append("downloaded only") }
-		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
 }
@@ -453,14 +477,23 @@ struct VideoFilter: Equatable {
 	}
 	
 	var hasActiveFilters: Bool {
-		!trimmedSearchText.isEmpty ||
-			releaseEra != .all ||
+		!trimmedSearchText.isEmpty || hasActiveOptions
+	}
+	
+	/// Whether a filter option is set, apart from the search, which comes from the sidebar's search field
+	var hasActiveOptions: Bool {
+		releaseEra != .all ||
 			explicit != .all ||
 			offlineOnly
 	}
 	
 	mutating func reset() {
 		searchText = ""
+		resetOptions()
+	}
+	
+	/// Resets the filter options, keeping the search
+	mutating func resetOptions() {
 		releaseEra = .all
 		explicit = .all
 		offlineOnly = false
@@ -484,18 +517,33 @@ struct VideoFilter: Equatable {
 		if let era = releaseEra.summaryPhrase { parts.append(era) }
 		if let exp = explicit.summaryPhrase { parts.append(exp) }
 		if offlineOnly { parts.append("downloaded only") }
-		if !trimmedSearchText.isEmpty { parts.append("matching “\(trimmedSearchText)”") }
 		return parts
 	}
 }
 
 enum CollectionSummaryBuilder {
+	/// The header title of a collection. A search in it replaces the name,
+	/// worded the same for the service catalogue and the library.
+	static func title(_ collectionTitle: String, searchingFor query: String) -> String {
+		query.isEmpty ? collectionTitle : "Searching for “\(query)”"
+	}
+	
+	/// Where a search looks, such as the service catalogue or a library collection
+	static func searchScope(_ scope: String) -> String {
+		"in \(scope)"
+	}
+	
+	/// - Parameter searchScope: Where the collection's search looks, while it has one
 	static func description(
 		sortTitle: String?,
 		sortReversed: Bool,
-		filterParts: [String]
+		filterParts: [String],
+		searchScope scope: String? = nil
 	) -> String {
 		var parts: [String] = []
+		if let scope {
+			parts.append(searchScope(scope))
+		}
 		if let sortTitle {
 			let direction = sortReversed ? " ↓" : ""
 			parts.append("sorted by \(sortTitle.lowercased())\(direction)")
