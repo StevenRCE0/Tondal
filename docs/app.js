@@ -1,45 +1,174 @@
-const shots = {
-	library: {
-		src: "screenshots/collections.png",
-		alt: "Tondal favorite albums grid with live counts, sorting, and multi-criteria filters.",
-		caption: "Library & Expedition — browse saved albums, tracks, playlists, and artists with instant sorting and multi-criteria filters."
-	},
-	album: {
-		src: "screenshots/album.png",
-		alt: "Tondal multi-column album view showing tracklist, Hi-Res Lossless metadata, and clickable artist credits beside the library.",
-		caption: "Multi-Column Album View — your collection stays beside the tracklist, Hi-Res Lossless metadata, and clickable credits."
-	},
-	lyrics: {
-		src: "screenshots/lyrics.png",
-		alt: "Tondal live synced lyrics in a serif reading view alongside complete liner notes and production credits.",
-		caption: "Live Lyrics & Credits — time-synced serif lyrics beside complete liner notes from composers to mastering engineers."
-	},
-	device: {
-		src: "screenshots/device.png",
-		alt: "Tondal Audio Device Inspector showing supported bit depths, sample rates, Direct Mode, and Exclusive Mode.",
-		caption: "Audio Device Inspector — Direct Mode sample-rate matching and Exclusive (Hog) Mode for bit-perfect CoreAudio output."
+const columnsScroll = document.getElementById("columns-scroll");
+const panels = Array.from(document.querySelectorAll(".column-panel"));
+const gridBody = document.querySelector(".grid-body");
+const albumGrid = document.querySelector(".album-grid");
+const downloadTile = document.querySelector(".download-item");
+
+let activePanelIndex = 0;
+
+function layoutOutlineGrid() {
+	if (!gridBody || !albumGrid || !downloadTile) return;
+
+	const style = getComputedStyle(gridBody);
+	const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+	const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+	const availW = gridBody.clientWidth - padX;
+	const availH = gridBody.clientHeight - padY;
+	if (availW <= 0 || availH <= 0) return;
+
+	const colGap = 14;
+	const rowGap = 42;
+	const targetSquare = availW < 520 ? 105 : 165;
+
+	let cols = Math.round((availW + colGap) / (targetSquare + colGap));
+	cols = Math.max(3, cols);
+	if (cols % 2 === 0) {
+		const upSize = (availW - cols * colGap) / (cols + 1);
+		const downSize = (availW - (cols - 2) * colGap) / (cols - 1);
+		cols = Math.abs(upSize - targetSquare) <= Math.abs(downSize - targetSquare) ? cols + 1 : cols - 1;
 	}
-};
+	cols = Math.max(3, cols);
 
-const picker = document.querySelector(".picker");
-const img = document.getElementById("shot-image");
-const caption = document.getElementById("shot-caption");
+	const squareSize = (availW - (cols - 1) * colGap) / cols;
+	let rows = Math.max(3, Math.ceil((availH + rowGap) / (squareSize + rowGap)));
+	if (rows % 2 === 0) rows += 1;
 
-if (picker && img && caption) {
-	picker.addEventListener("click", (event) => {
-		const button = event.target.closest("button[data-shot]");
-		if (!button) return;
+	const totalCells = cols * rows;
+	const centerIndex = Math.floor(totalCells / 2);
 
-		const key = button.dataset.shot;
-		const shot = shots[key];
-		if (!shot) return;
+	albumGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
 
-		picker.querySelectorAll("button[data-shot]").forEach((btn) => {
-			btn.setAttribute("aria-selected", btn === button ? "true" : "false");
-		});
+	const currentCount = albumGrid.children.length;
+	const currentDownloadIdx = Array.from(albumGrid.children).indexOf(downloadTile);
+	if (currentCount !== totalCells || currentDownloadIdx !== centerIndex) {
+		const fragment = document.createDocumentFragment();
+		for (let i = 0; i < totalCells; i++) {
+			if (i === centerIndex) {
+				downloadTile.classList.remove("outline-outer");
+				fragment.appendChild(downloadTile);
+			} else {
+				const cell = document.createElement("div");
+				cell.className = "outline-item";
+				cell.setAttribute("aria-hidden", "true");
+				const sq = document.createElement("div");
+				sq.className = "outline-square";
+				cell.appendChild(sq);
+				fragment.appendChild(cell);
+			}
+		}
+		albumGrid.replaceChildren(fragment);
+	}
 
-		img.src = shot.src;
-		img.alt = shot.alt;
-		caption.textContent = shot.caption;
+	if (gridBody.scrollHeight > gridBody.clientHeight) {
+		gridBody.scrollTop = Math.round((gridBody.scrollHeight - gridBody.clientHeight) / 2);
+	}
+}
+
+if (gridBody && albumGrid && downloadTile) {
+	layoutOutlineGrid();
+	const ro = new ResizeObserver(() => layoutOutlineGrid());
+	ro.observe(gridBody);
+}
+
+function scrollToPanelById(panelId) {
+	const target = document.getElementById(panelId);
+	if (!target || !columnsScroll) return;
+
+	const idx = panels.indexOf(target);
+	if (idx !== -1) activePanelIndex = idx;
+
+	columnsScroll.scrollTo({
+		left: target.offsetLeft,
+		behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
 	});
 }
+
+document.querySelectorAll("[data-scroll-to]").forEach((btn) => {
+	btn.addEventListener("click", () => {
+		const targetId = btn.getAttribute("data-scroll-to");
+		if (targetId) scrollToPanelById(targetId);
+	});
+});
+
+if (columnsScroll && panels.length > 0) {
+	let scrollRaf = null;
+	columnsScroll.addEventListener("scroll", () => {
+		if (scrollRaf !== null) return;
+		scrollRaf = requestAnimationFrame(() => {
+			scrollRaf = null;
+			const viewportCenter = columnsScroll.scrollLeft + columnsScroll.clientWidth * 0.45;
+			let closestIdx = 0;
+			let closestDist = Infinity;
+
+			panels.forEach((panel, idx) => {
+				const center = panel.offsetLeft + panel.offsetWidth * 0.45;
+				const dist = Math.abs(center - viewportCenter);
+				if (dist < closestDist) {
+					closestDist = dist;
+					closestIdx = idx;
+				}
+			});
+
+			activePanelIndex = closestIdx;
+		});
+	}, { passive: true });
+}
+
+// Keyboard shortcuts (Esc to step back like in Tondal)
+document.addEventListener("keydown", (event) => {
+	if (event.key === "Escape" && activePanelIndex > 0) {
+		const prevPanel = panels[activePanelIndex - 1];
+		if (prevPanel) scrollToPanelById(prevPanel.id);
+	} else if (event.key === "ArrowRight" && activePanelIndex < panels.length - 1) {
+		const nextPanel = panels[activePanelIndex + 1];
+		if (nextPanel) scrollToPanelById(nextPanel.id);
+	} else if (event.key === "ArrowLeft" && activePanelIndex > 0) {
+		const prevPanel = panels[activePanelIndex - 1];
+		if (prevPanel) scrollToPanelById(prevPanel.id);
+	}
+});
+
+// Draggable Column Resize Dividers (double-click resets to 80vw)
+document.querySelectorAll(".column-divider[data-resize-panel]").forEach((divider) => {
+	const panelId = divider.getAttribute("data-resize-panel");
+	const panel = panelId ? document.getElementById(panelId) : null;
+	if (!panel) return;
+
+	let startX = 0;
+	let startWidth = 0;
+	let dragging = false;
+
+	divider.addEventListener("pointerdown", (event) => {
+		dragging = true;
+		startX = event.clientX;
+		startWidth = panel.getBoundingClientRect().width;
+		divider.classList.add("is-dragging");
+		divider.setPointerCapture(event.pointerId);
+		document.body.style.cursor = "col-resize";
+	});
+
+	divider.addEventListener("pointermove", (event) => {
+		if (!dragging) return;
+		const nextWidth = Math.max(320, startWidth + (event.clientX - startX));
+		panel.style.flex = `0 0 ${nextWidth}px`;
+		panel.style.width = `${nextWidth}px`;
+	});
+
+	const stopDrag = (event) => {
+		if (!dragging) return;
+		dragging = false;
+		divider.classList.remove("is-dragging");
+		document.body.style.cursor = "";
+		if (divider.hasPointerCapture(event.pointerId)) {
+			divider.releasePointerCapture(event.pointerId);
+		}
+	};
+
+	divider.addEventListener("pointerup", stopDrag);
+	divider.addEventListener("pointercancel", stopDrag);
+
+	divider.addEventListener("dblclick", () => {
+		panel.style.flex = "";
+		panel.style.width = "";
+	});
+});
