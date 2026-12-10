@@ -407,15 +407,25 @@ dd {
 	container: features / inline-size;
 }
 
+/* Like AlbumView, the track list and the info column scroll on their own. Each column
+   carries the body's 16px insets, and the track list's right inset plus the 12px gap
+   keeps the 28px between them. */
 .album-split-body {
 	display: flex;
-	align-items: flex-start;
-	gap: 28px;
+	align-items: stretch;
+	gap: 12px;
+	padding: 0;
+	overflow: hidden;
 }
 
 .album-tracklist-col {
 	flex: 1 1 auto;
 	min-width: 0;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 16px;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
 }
 
 .feature-tracklist {
@@ -511,11 +521,20 @@ dd {
    Like AlbumView: a quarter of the panel, which is 20% of the window at the default
    80% panel width (0.2 / 0.8), and never narrower than 240px. */
 .album-info-col {
-	flex: 0 0 max(240px, 25cqw);
-	width: max(240px, 25cqw);
+	flex: 0 0 calc(max(240px, 25cqw) + 16px);
+	width: calc(max(240px, 25cqw) + 16px);
+	min-height: 0;
+	overflow-y: auto;
+	padding: 16px 16px 16px 0;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(0, 0, 0, 0.16) transparent;
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
+
+	& > * {
+		flex-shrink: 0;
+	}
 }
 
 .album-cover-wrap {
@@ -667,6 +686,15 @@ a.blue-link:hover {
 @container features (max-width: 540px) {
 	.album-split-body {
 		flex-direction: column;
+		gap: 28px;
+		padding: 16px;
+		overflow-y: auto;
+	}
+
+	.album-tracklist-col,
+	.album-info-col {
+		overflow: visible;
+		padding: 0;
 	}
 
 	.album-info-col {
