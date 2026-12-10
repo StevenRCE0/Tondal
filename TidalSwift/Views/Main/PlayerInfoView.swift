@@ -44,29 +44,16 @@ struct PlayerInfoView: View {
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: 16) {
-                PlaybackControls(player: player)
-                Button {
-                    withAnimation(
-                        reduceMotion ? nil : .easeInOut(duration: 0.2)
-                    ) {
-                        expandedPanel = expandedPanel == .queue ? nil : .queue
-                    }
-                } label: {
-                    Image(systemName: "list.dash")
-                        .font(.system(size: 13))
-                        .foregroundStyle(
-                            expandedPanel == .queue
-                                ? Color.accentColor : .secondary
-                        )
-                        .accessibilityLabel("Queue")
-                        .help("Queue")
+                HStack(spacing: 2) {
+                    PlaybackControls(player: player)
+                    queueButton
                 }
-                .buttonStyle(.plain)
-
-                Spacer(minLength: 12)
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 NowPlayingCard(player: player, session: session)
                     .frame(maxWidth: 520)
+                    .layoutPriority(1)
                     .onTapGesture(count: 2) {
                         if !queueInfo.queue.isEmpty {
                             let track = queueInfo.queue[queueInfo.currentIndex]
@@ -93,79 +80,21 @@ struct PlayerInfoView: View {
                                 reduceMotion ? nil : .easeInOut(duration: 0.2)
                             ) {
                                 expandedPanel =
-                                expandedPanel == .downloads
-                                ? nil : .downloads
+                                    expandedPanel == .downloads
+                                    ? nil : .downloads
                             }
                         }
                         .offset(x: 32)
                     }
 
-                Spacer(minLength: 12)
-
                 HStack(spacing: 12) {
                     #if canImport(AppKit)
-                        Button {
-                            withAnimation(
-                                reduceMotion ? nil : .easeInOut(duration: 0.2)
-                            ) {
-                                expandedPanel =
-                                    expandedPanel == .devices ? nil : .devices
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(
-                                    systemName: audioDeviceManager
-                                        .isDirectModeEnabled
-                                        ? "hifispeaker.fill" : "hifispeaker"
-                                )
-                                .font(.system(size: 12))
-                                if let device = audioDeviceManager.activeDevice,
-                                    device.currentSampleRate > 0
-                                {
-                                    Text(
-                                        String(
-                                            format: "%.1f kHz",
-                                            device.currentSampleRate / 1000.0
-                                        )
-                                    )
-                                    .font(
-                                        .system(size: 10, weight: .medium)
-                                            .monospacedDigit()
-                                    )
-                                }
-                                Image(
-                                    systemName: expandedPanel == .devices
-                                        ? "chevron.down" : "chevron.up"
-                                )
-                                .font(.system(size: 9, weight: .semibold))
-                            }
-                            .foregroundStyle(
-                                audioDeviceManager.isDirectModeEnabled
-                                    || expandedPanel == .devices
-                                    ? Color.accentColor : .secondary
-                            )
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .contentShape(.rect)
-                            .overlay(
-                                RoundedRectangle(
-                                    cornerRadius: 4,
-                                    style: .continuous
-                                )
-                                .strokeBorder(
-                                    audioDeviceManager.isDirectModeEnabled
-                                        || expandedPanel == .devices
-                                        ? Color.accentColor.opacity(0.6)
-                                        : Color.primary.opacity(0.2),
-                                    lineWidth: 1
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .help("Audio Device & Direct Audio Options")
+                        deviceButton
                     #endif
                     VolumeControl(player: player)
                 }
+                .fixedSize()
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -210,12 +139,131 @@ struct PlayerInfoView: View {
         }
     }
 
+    private func toggle(_ panel: PlayerExpansionPanel) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            expandedPanel = expandedPanel == panel ? nil : panel
+        }
+    }
+
+    private var queueButton: some View {
+        let isExpanded = expandedPanel == .queue
+        return Button {
+            toggle(.queue)
+        } label: {
+            Image(systemName: "list.dash")
+                .font(.system(size: 13))
+                .foregroundStyle(isExpanded ? .primary : .secondary)
+                .playerControl(isActive: isExpanded)
+                .accessibilityLabel("Queue")
+                .accessibilityAddTraits(isExpanded ? .isSelected : [])
+        }
+        .buttonStyle(.plain)
+        .help("Queue")
+    }
+
+    #if canImport(AppKit)
+        private var deviceButton: some View {
+            let isExpanded = expandedPanel == .devices
+            let rateFont = Font.system(size: 10, weight: .medium)
+                .monospacedDigit()
+            return Button {
+                toggle(.devices)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(
+                        systemName: audioDeviceManager.isDirectModeEnabled
+                            ? "hifispeaker.fill" : "hifispeaker"
+                    )
+                    .font(.system(size: 12))
+                    // Sized for the widest rate, so the button keeps its size as the rate changes
+                    Text(verbatim: "000.0 kHz")
+                        .font(rateFont)
+                        .hidden()
+                        .overlay {
+                            if let device = audioDeviceManager.activeDevice,
+                                device.currentSampleRate > 0
+                            {
+                                Text(
+                                    String(
+                                        format: "%.1f kHz",
+                                        device.currentSampleRate / 1000.0
+                                    )
+                                )
+                                .font(rateFont)
+                            }
+                        }
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 10, weight: .medium))
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                }
+                .padding(.horizontal, 8)
+                .playerControl(isActive: isExpanded, width: nil, bordered: true)
+                .accessibilityAddTraits(isExpanded ? .isSelected : [])
+            }
+            .buttonStyle(.plain)
+            .help("Audio Device & Direct Audio Options")
+        }
+    #endif
+
     private var barBackground: Color {
         #if canImport(AppKit)
             Color(nsColor: .windowBackgroundColor)
         #else
             Color(.secondarySystemBackground)
         #endif
+    }
+}
+
+/// The player bar's buttons share one size, so a symbol that changes, like play and pause, doesn't move the others.
+/// An active one, like shuffle when on or the queue when open, sits in an engraved rectangle.
+private struct PlayerControlModifier: ViewModifier {
+    static let size: CGFloat = 28
+
+    let isActive: Bool
+    let width: CGFloat?
+    let bordered: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .frame(width: width, height: Self.size)
+            .foregroundStyle(isActive ? .white : .secondary)
+            .overlay {
+                if bordered {
+                    RoundedRectangle(cornerRadius: 6, style: .circular)
+                        .stroke(
+                            isActive
+                                ? AnyShapeStyle(Color.accentColor)
+                                : AnyShapeStyle(
+                                    .tertiary
+                                )
+                        )
+                        .padding(2)
+                }
+            }
+            .background {
+                if isActive {
+                    RoundedRectangle(cornerRadius: 6, style: .circular)
+                        .fill(Color.accentColor)
+                        .padding(2)
+                }
+            }
+            .contentShape(.rect)
+    }
+}
+
+extension View {
+    fileprivate func playerControl(
+        isActive: Bool = false,
+        width: CGFloat? = PlayerControlModifier.size,
+        bordered: Bool = false
+    ) -> some View {
+        modifier(
+            PlayerControlModifier(
+                isActive: isActive,
+                width: width,
+                bordered: bordered
+            )
+        )
     }
 }
 
@@ -359,15 +407,13 @@ private struct PlaybackControls: View {
     @Environment(ViewState.self) private var viewState
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 8) {
             Button {
                 playbackInfo.shuffle.toggle()
             } label: {
                 Image(systemName: "shuffle")
                     .font(.system(size: 12))
-                    .foregroundStyle(
-                        playbackInfo.shuffle ? Color.accentColor : .secondary
-                    )
+                    .playerControl(isActive: playbackInfo.shuffle)
                     .accessibilityLabel("Shuffle")
                     .accessibilityAddTraits(
                         playbackInfo.shuffle ? .isSelected : []
@@ -376,12 +422,13 @@ private struct PlaybackControls: View {
             }
             .buttonStyle(.plain)
 
-            Group {
+            HStack(spacing: 2) {
                 Button {
                     player.previous()
                 } label: {
                     Image(systemName: "backward.fill")
                         .font(.system(size: 14))
+                        .playerControl()
                 }
                 if playbackInfo.playing {
                     Button {
@@ -389,6 +436,7 @@ private struct PlaybackControls: View {
                     } label: {
                         Image(systemName: "pause.fill")
                             .font(.system(size: 16))
+                            .playerControl()
                     }
                 } else {
                     Button {
@@ -396,6 +444,7 @@ private struct PlaybackControls: View {
                     } label: {
                         Image(systemName: "play.fill")
                             .font(.system(size: 16))
+                            .playerControl()
                     }
                 }
                 Button {
@@ -403,6 +452,7 @@ private struct PlaybackControls: View {
                 } label: {
                     Image(systemName: "forward.fill")
                         .font(.system(size: 14))
+                        .playerControl()
                 }
             }
             .buttonStyle(.plain)
@@ -420,10 +470,7 @@ private struct PlaybackControls: View {
                         ? "repeat.1" : "repeat"
                 )
                 .font(.system(size: 12))
-                .foregroundStyle(
-                    playbackInfo.repeatState == .off
-                        ? .secondary : Color.accentColor
-                )
+                .playerControl(isActive: playbackInfo.repeatState != .off)
                 .accessibilityLabel("Repeat")
                 .accessibilityValue(repeatStateAccessibilityValue)
                 .help("Repeat")
@@ -575,10 +622,12 @@ private struct VolumeControl: View {
     var body: some View {
         @Bindable var playbackInfo = playbackInfo
 
-        HStack {
+        HStack(spacing: 4) {
             Button(action: player.toggleMute) {
+                // The speaker stays put as its waves change
                 speakerSymbol
                     .frame(width: 20, alignment: .leading)
+                    .playerControl()
                     .accessibilityLabel("Mute")
                     .accessibilityAddTraits(
                         playbackInfo.volume == 0 ? .isSelected : []
@@ -591,7 +640,8 @@ private struct VolumeControl: View {
             .labelsHidden()
             .controlSize(.small)
             .tint(.secondary)
-            .frame(width: 80, height: 30)
+            .frame(minWidth: 80, idealWidth: 120)
+            .frame(height: 30)
             .layoutPriority(1)
         }
     }
