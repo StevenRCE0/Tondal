@@ -115,10 +115,26 @@ class Player {
 			self.audioDeviceManager.updateExclusiveEngineState(
 				hogActive: false,
 				integerMode: false,
+				nonMixable: false,
 				formatDescription: nil,
 				error: "Audio device disconnected"
 			)
 			self.nowPlaying.update(playing: false, elapsed: self.currentPlaybackSeconds())
+		}
+		exclusiveEngine.onPlaybackFailed = { [weak self] error in
+			guard let self, self.isUsingExclusiveEngine else { return }
+			if self.audioDeviceManager.shouldUseExclusiveHAL && !self.currentIsDolbyAtmos {
+				logger.error("Exclusive HAL playback interrupted: \(error.localizedDescription, privacy: .public)")
+				self.failExclusivePlayback(error: error.localizedDescription)
+			} else {
+				logger.warning("Exclusive HAL playback interrupted, falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
+				let resumePos = self.exclusiveEngine.currentTimeSeconds
+				self.fallbackFromExclusiveToAVPlayer(
+					atSeconds: resumePos,
+					shouldPlay: self.playbackInfo.playing,
+					error: error.localizedDescription
+				)
+			}
 		}
 		audioDeviceManager.onDeviceSelectionChange = { [weak self] _ in
 			self?.handleAudioRouteOrModeChange()
@@ -253,17 +269,44 @@ class Player {
 							self.audioDeviceManager.updateExclusiveEngineState(
 								hogActive: self.exclusiveEngine.isHogActive,
 								integerMode: session.isIntegerMode,
+								nonMixable: session.isNonMixable,
 								formatDescription: session.formatDescription,
 								error: nil
 							)
 							self.startExclusiveTimePolling()
+						} else if self.audioDeviceManager.shouldUseExclusiveHAL && !self.currentIsDolbyAtmos {
+							guard resumeLoadID == self.itemLoadID else { return }
+							self.isUsingExclusiveEngine = false
+							self.handleAudioRouteOrModeChange()
 						}
+					} catch ExclusiveAudioEngine.EngineError.superseded {
+						// A newer play, pause or track change took over and handles the state itself
+						return
 					} catch {
 						guard resumeLoadID == self.itemLoadID else { return }
-						logger.warning("Exclusive HAL resume failed, falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
-						let resumePos = self.exclusiveEngine.currentTimeSeconds
-						self.fallbackFromExclusiveToAVPlayer(atSeconds: resumePos, shouldPlay: self.playbackInfo.playing, error: error.localizedDescription)
+						if self.audioDeviceManager.shouldUseExclusiveHAL && !self.currentIsDolbyAtmos {
+							logger.error("Exclusive HAL resume failed: \(error.localizedDescription, privacy: .public)")
+							self.failExclusivePlayback(error: error.localizedDescription)
+						} else {
+							logger.warning("Exclusive HAL resume failed, falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
+							let resumePos = self.exclusiveEngine.currentTimeSeconds
+							self.fallbackFromExclusiveToAVPlayer(atSeconds: resumePos, shouldPlay: self.playbackInfo.playing, error: error.localizedDescription)
+						}
 					}
+				}
+				return
+			}
+			if audioDeviceManager.shouldUseExclusiveHAL && !currentIsDolbyAtmos {
+				guard audioDeviceManager.activeDevice != nil else {
+					failExclusivePlayback(error: "No exclusive audio output device available")
+					return
+				}
+				playbackInfo.playing = true
+				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
+				if currentLoadedTrack != nil {
+					handleAudioRouteOrModeChange()
+				} else {
+					avSetItem(from: queueInfo.queue[queueInfo.currentIndex])
 				}
 				return
 			}
@@ -287,19 +330,34 @@ class Player {
 	
 	func pause() {
 		#if canImport(AppKit)
+		exclusiveTransitionTask?.cancel()
+		exclusiveTransitionTask = nil
 		if isUsingExclusiveEngine {
-			exclusiveTransitionTask?.cancel()
 			exclusiveEngine.pause()
 			stopExclusiveTimePolling()
 			playbackInfo.playing = false
 			audioDeviceManager.updateExclusiveEngineState(
 				hogActive: false,
 				integerMode: false,
+				nonMixable: false,
 				formatDescription: exclusiveEngine.activeSession?.formatDescription,
 				error: nil
 			)
 			nowPlaying.update(playing: false, elapsed: exclusiveEngine.currentTimeSeconds)
 			return
+		}
+		if isFetchingStream && avPlayer.currentItem == nil {
+			isFetchingStream = false
+			updateLoading()
+		}
+		if exclusiveEngine.isLoaded {
+			// An exclusive load is negotiating the device: it finishes paused, keeping the file loaded
+			exclusiveEngine.pause()
+			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+		} else if exclusiveEngine.isHogActive {
+			// Hog mode held across a track change that is still loading: other apps get the device while paused
+			exclusiveEngine.stopAndRelease()
+			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
 		}
 		#endif
 		avPlayer.pause()
@@ -447,9 +505,14 @@ class Player {
 		exclusiveTransitionTask?.cancel()
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
-		exclusiveEngine.stopAndRelease()
+		if audioDeviceManager.shouldUseExclusiveHAL {
+			// Hold on to the device while the next track loads, so the system mixer can't take it back in between
+			exclusiveEngine.stopKeepingDevice()
+		} else {
+			exclusiveEngine.stopAndRelease()
+		}
 		isUsingExclusiveEngine = false
-		audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+		audioDeviceManager.updateExclusiveEngineState(hogActive: exclusiveEngine.isHogActive, integerMode: false, formatDescription: nil, error: nil)
 		#endif
 		// The lyrics view follows the new track's lyrics itself once it has them. The same track again keeps its lyrics.
 		if lyricsTrackID != track.id {
@@ -545,8 +608,11 @@ class Player {
 		currentPlaybackSource = resolvedPlaybackSource
 		currentLoadedTrack = track
 		
-		if audioDeviceManager.shouldUseExclusiveHAL && !isDolbyAtmos,
-		   let device = audioDeviceManager.activeDevice {
+		if audioDeviceManager.shouldUseExclusiveHAL && !isDolbyAtmos {
+			guard let device = audioDeviceManager.activeDevice else {
+				failExclusivePlayback(error: "No exclusive audio output device available")
+				return
+			}
 			let startedExclusive = await startExclusivePlayback(
 				track: track,
 				offlineURL: resolvedOfflineURL,
@@ -560,9 +626,16 @@ class Player {
 			guard loadID == itemLoadID else {
 				return
 			}
-			if startedExclusive {
-				return
+			if !startedExclusive {
+				let errorMessage = audioDeviceManager.exclusiveModeError ?? "CoreAudio exclusive playback unavailable"
+				failExclusivePlayback(error: errorMessage)
 			}
+			return
+		}
+		// AVPlayer plays this one (Dolby Atmos, or exclusive mode is off), so give the device back to the system mixer
+		if exclusiveEngine.isHogActive {
+			exclusiveEngine.stopAndRelease()
+			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
 		}
 		#endif
 		
@@ -1085,6 +1158,14 @@ class Player {
 		
 		guard loadID == itemLoadID else { return false }
 		
+		// Tear down any active AVPlayer mixer stream in our PID before acquiring hog mode and non-mixable format
+		NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+		avPlayer.pause()
+		avPlayer.replaceCurrentItem(with: nil)
+		itemStatusObservation = nil
+		
+		let shouldPlayNow = startPlaying && playbackInfo.playing
+		
 		do {
 			let session = try await exclusiveEngine.load(
 				fileURL: fileURL,
@@ -1092,16 +1173,12 @@ class Player {
 				targetSampleRate: streamFormat.sampleRate,
 				targetBitDepth: resolvedBitDepth(for: streamFormat),
 				startAt: seconds,
-				startPlaying: startPlaying
+				startPlaying: shouldPlayNow
 			)
 			guard loadID == itemLoadID else {
 				exclusiveEngine.stopAndRelease()
 				return false
 			}
-			
-			NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
-			avPlayer.replaceCurrentItem(with: nil)
-			itemStatusObservation = nil
 			
 			isUsingExclusiveEngine = true
 			currentItemTrackID = track.id
@@ -1118,6 +1195,7 @@ class Player {
 			audioDeviceManager.updateExclusiveEngineState(
 				hogActive: exclusiveEngine.isHogActive,
 				integerMode: session.isIntegerMode,
+				nonMixable: session.isNonMixable,
 				formatDescription: session.formatDescription,
 				error: nil
 			)
@@ -1128,28 +1206,66 @@ class Player {
 			playbackInfo.playbackTimeInfo = playbackTimeInfo()
 			updateActiveLyricsLine()
 			
-			if startPlaying {
+			// Paused or played while the device was negotiated: follow what the engine does, then what the user wants now
+			let enginePlaying = exclusiveEngine.isPlaying
+			if enginePlaying {
 				startExclusiveTimePolling()
 			} else {
 				stopExclusiveTimePolling()
 			}
 			
 			nowPlaying.update(track: track)
-			nowPlaying.update(playing: startPlaying, elapsed: seconds)
+			nowPlaying.update(playing: enginePlaying, elapsed: exclusiveEngine.currentTimeSeconds)
 			prefetchNextTrackForExclusive()
+			if playbackInfo.playing && !enginePlaying {
+				play()
+			}
 			return true
+		} catch ExclusiveAudioEngine.EngineError.superseded {
+			// A newer load, pause or stop replaced this one and owns the engine state now
+			return false
 		} catch {
+			guard loadID == itemLoadID else {
+				// A newer track's load owns the engine now, so leave its state alone
+				return false
+			}
+			// Only a file that can't be read is worth downloading again; a busy or refusing device isn't the file's fault
+			if offlineURL == nil, Self.isUnreadableFileError(error) {
+				try? FileManager.default.removeItem(at: fileURL)
+			}
 			logger.warning("CoreAudio HAL exclusive playback failed on \(device.name, privacy: .public), falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
 			exclusiveEngine.stopAndRelease()
 			isUsingExclusiveEngine = false
 			audioDeviceManager.updateExclusiveEngineState(
 				hogActive: false,
 				integerMode: false,
+				nonMixable: false,
 				formatDescription: nil,
 				error: error.localizedDescription
 			)
 			return false
 		}
+	}
+	
+	private static func isUnreadableFileError(_ error: Error) -> Bool {
+		guard let engineError = error as? ExclusiveAudioEngine.EngineError else { return false }
+		switch engineError {
+		case .fileOpenFailed, .fileDecodeFailed:
+			return true
+		default:
+			return false
+		}
+	}
+	
+	/// Stops exclusive playback before the app quits: gives the device back its mixable format and releases hog mode.
+	/// The app terminates without deallocating the player, so `deinit` would never get to do it.
+	func prepareForTermination() {
+		#if canImport(AppKit)
+		exclusiveTransitionTask?.cancel()
+		exclusivePrefetchTask?.cancel()
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		#endif
 	}
 	
 	private func handleAudioRouteOrModeChange() {
@@ -1165,14 +1281,25 @@ class Player {
 			return
 		}
 		
-		let wantsExclusive = audioDeviceManager.shouldUseExclusiveHAL && !currentIsDolbyAtmos && audioDeviceManager.activeDevice != nil
+		let wantsExclusive = audioDeviceManager.shouldUseExclusiveHAL && !currentIsDolbyAtmos
+		if wantsExclusive && audioDeviceManager.activeDevice == nil {
+			itemLoadID += 1
+			failExclusivePlayback(error: "No exclusive audio output device available")
+			return
+		}
+		if isFetchingStream && exclusiveTransitionTask == nil && !isUsingExclusiveEngine {
+			let queuedTrackID = queueInfo.currentIndex < queueInfo.queue.count ? queueInfo.queue[queueInfo.currentIndex].id : nil
+			if queuedTrackID != nil && track.id != queuedTrackID {
+				return
+			}
+		}
 		let deviceChanged = isUsingExclusiveEngine
 			&& exclusiveEngine.activeSession?.deviceID != audioDeviceManager.activeDevice?.id
 		
 		if wantsExclusive && (!isUsingExclusiveEngine || deviceChanged) {
 			guard let device = audioDeviceManager.activeDevice else { return }
 			let resumeSeconds = currentPlaybackSeconds()
-			let wasPlaying = playbackInfo.playing
+			itemLoadID += 1
 			let transitionLoadID = itemLoadID
 			
 			avPlayer.pause()
@@ -1192,19 +1319,17 @@ class Player {
 					streamFormat: self.currentStreamFormat,
 					device: device,
 					startAt: resumeSeconds,
-					startPlaying: wasPlaying,
+					startPlaying: self.playbackInfo.playing,
 					loadID: transitionLoadID
 				)
 				guard transitionLoadID == self.itemLoadID else { return }
 				if !started {
-					self.fallbackFromExclusiveToAVPlayer(
-						atSeconds: resumeSeconds,
-						shouldPlay: wasPlaying,
-						error: self.audioDeviceManager.exclusiveModeError
-					)
+					let errorMessage = self.audioDeviceManager.exclusiveModeError ?? "CoreAudio exclusive playback unavailable"
+					self.failExclusivePlayback(error: errorMessage)
 				}
 			}
 		} else if !wantsExclusive && isUsingExclusiveEngine {
+			itemLoadID += 1
 			let resumeSeconds = exclusiveEngine.currentTimeSeconds
 			let wasPlaying = playbackInfo.playing
 			fallbackFromExclusiveToAVPlayer(atSeconds: resumeSeconds, shouldPlay: wasPlaying, error: nil)
@@ -1215,6 +1340,28 @@ class Player {
 				isPlaying: playbackInfo.playing
 			)
 		}
+	}
+	
+	private func failExclusivePlayback(error: String) {
+		exclusiveTransitionTask?.cancel()
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		isUsingExclusiveEngine = false
+		NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+		avPlayer.pause()
+		avPlayer.replaceCurrentItem(with: nil)
+		itemStatusObservation = nil
+		isFetchingStream = false
+		updateLoading()
+		playbackInfo.playing = false
+		audioDeviceManager.updateExclusiveEngineState(
+			hogActive: false,
+			integerMode: false,
+			nonMixable: false,
+			formatDescription: nil,
+			error: error
+		)
+		nowPlaying.update(playing: false, elapsed: currentPlaybackSeconds())
 	}
 	
 	private func fallbackFromExclusiveToAVPlayer(atSeconds seconds: Double, shouldPlay: Bool, error: String?) {

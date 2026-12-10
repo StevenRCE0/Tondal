@@ -420,6 +420,8 @@ struct AudioDevicePanelView: View {
     }
 
     private func statusColor(for manager: AudioDeviceManager) -> Color {
+        // Hog mode is what makes playback exclusive: no other process reaches the device while it is held, whether or
+        // not the device offers non-mixable formats (built-in speakers and most USB devices never do)
         if manager.isDirectModeEnabled && manager.isHogModeActive {
             return .green
         } else if manager.isDirectModeEnabled {

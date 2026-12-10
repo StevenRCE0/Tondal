@@ -24,11 +24,17 @@ final class ExclusiveAudioEngine {
 	enum EngineError: Error, LocalizedError {
 		case noOutputStreams
 		case hogModeUnavailable(OSStatus)
+		case exclusiveFormatUnavailable(OSStatus)
+		case nonMixableFormatsWithheld
 		case invalidStreamFormat
 		case fileOpenFailed(OSStatus)
+		case fileDecodeFailed(OSStatus)
 		case unsupportedClientFormat(OSStatus)
 		case ioProcCreationFailed(OSStatus)
 		case deviceStartFailed(OSStatus)
+		case playbackStalled
+		/// A newer load, play, pause or stop replaced this start before it finished; it changed nothing that the newer one owns
+		case superseded
 		
 		var errorDescription: String? {
 			switch self {
@@ -36,16 +42,26 @@ final class ExclusiveAudioEngine {
 				"Audio device has no output streams"
 			case .hogModeUnavailable(let status):
 				"Exclusive hog mode unavailable (OSStatus \(status))"
+			case .exclusiveFormatUnavailable(let status):
+				"Device refused non-mixable exclusive format (OSStatus \(status))"
+			case .nonMixableFormatsWithheld:
+				"Device did not offer its non-mixable formats while the system mixer was releasing it"
 			case .invalidStreamFormat:
 				"Could not read device stream format"
 			case .fileOpenFailed(let status):
 				"Could not open audio file (OSStatus \(status))"
+			case .fileDecodeFailed(let status):
+				"Could not decode audio file (OSStatus \(status))"
 			case .unsupportedClientFormat(let status):
 				"Could not match decoder format to device (OSStatus \(status))"
 			case .ioProcCreationFailed(let status):
 				"Could not register CoreAudio HAL IOProc (OSStatus \(status))"
 			case .deviceStartFailed(let status):
 				"Could not start CoreAudio device (OSStatus \(status))"
+			case .playbackStalled:
+				"CoreAudio exclusive playback produced no output"
+			case .superseded:
+				"Exclusive playback start was replaced by a newer request"
 			}
 		}
 	}
@@ -62,6 +78,7 @@ final class ExclusiveAudioEngine {
 	
 	var onTrackFinished: (() -> Void)?
 	var onDeviceDisconnected: (() -> Void)?
+	var onPlaybackFailed: ((Error) -> Void)?
 	
 	private(set) var isLoaded: Bool = false
 	private(set) var isPlaying: Bool = false
@@ -72,7 +89,18 @@ final class ExclusiveAudioEngine {
 	private var currentDeviceID: AudioDeviceID?
 	private var currentTargetSampleRate: Double?
 	private var currentTargetBitDepth: Int?
-	private var savedMixableFormat: (streamID: AudioStreamID, format: AudioStreamBasicDescription)?
+	/// The device's mixable format from before it was switched to a non-mixable one, to give back to the system mixer.
+	/// Also kept in UserDefaults while set, so a crash or a kill from Xcode doesn't leave the device non-mixable.
+	private var savedMixableFormat: (streamID: AudioStreamID, format: AudioStreamBasicDescription)? {
+		didSet {
+			Self.persistPendingRestore(savedMixableFormat, deviceID: currentDeviceID)
+		}
+	}
+	
+	/// Bumped by every load, play, pause and stop. `startHAL` suspends while it negotiates the device, and a start
+	/// whose generation is no longer current gives up instead of registering a second IOProc over the newer state.
+	private var operationGeneration = 0
+	private var startsInFlight = 0
 	
 	private var halContext: HALRenderContext?
 	private var ioProcID: AudioDeviceIOProcID?
@@ -96,6 +124,10 @@ final class ExclusiveAudioEngine {
 		totalDurationSeconds
 	}
 	
+	init() {
+		Self.restorePendingMixableFormat()
+	}
+	
 	@MainActor
 	deinit {
 		stopAndRelease()
@@ -111,10 +143,25 @@ final class ExclusiveAudioEngine {
 		startAt seconds: Double = 0,
 		startPlaying: Bool
 	) async throws -> SessionInfo {
-		stopAndRelease()
+		operationGeneration &+= 1
+		if startPlaying, isHogActive, currentDeviceID == deviceID {
+			// Track change on the hogged device: keep hog mode and the exclusive format, so the system mixer
+			// never gets the device back between tracks and the next track doesn't have to win it again
+			teardownHAL(restoreMixable: false, releaseHog: false)
+			isPlaying = false
+			activeSession = nil
+		} else {
+			stopAndRelease()
+		}
 		
 		// Probe file metadata first so we know exact duration and native rate/depth before hogging hardware
-		let probe = try Self.probeFile(at: fileURL)
+		let probe: FileProbe
+		do {
+			probe = try Self.probeFile(at: fileURL)
+		} catch {
+			stopAndRelease()
+			throw error
+		}
 		currentFileURL = fileURL
 		currentDeviceID = deviceID
 		currentTargetSampleRate = targetSampleRate ?? probe.sampleRate
@@ -124,20 +171,31 @@ final class ExclusiveAudioEngine {
 		isLoaded = true
 		
 		if startPlaying {
-			return try await startHAL(fromSeconds: pausedPositionSeconds)
+			do {
+				return try await startHAL()
+			} catch EngineError.superseded where isLoaded && !isPlaying && startsInFlight == 0 && currentFileURL == fileURL {
+				// Paused while the device was being negotiated: the file stays loaded, paused at its position
+				return pausedSession(probe: probe, deviceID: deviceID)
+			}
 		} else {
-			let info = SessionInfo(
-				deviceID: deviceID,
-				sampleRate: currentTargetSampleRate ?? probe.sampleRate,
-				bitDepth: currentTargetBitDepth ?? probe.bitDepth ?? 16,
-				isIntegerMode: false,
-				isNonMixable: false,
-				formatDescription: Self.formatSummary(sampleRate: currentTargetSampleRate ?? probe.sampleRate, bitDepth: currentTargetBitDepth ?? probe.bitDepth ?? 16, isFloat: false, isNonMixable: false),
-				durationSeconds: probe.durationSeconds
-			)
-			activeSession = info
-			return info
+			return pausedSession(probe: probe, deviceID: deviceID)
 		}
+	}
+	
+	private func pausedSession(probe: FileProbe, deviceID: AudioDeviceID) -> SessionInfo {
+		let sampleRate = currentTargetSampleRate ?? probe.sampleRate
+		let bitDepth = currentTargetBitDepth ?? probe.bitDepth ?? 16
+		let info = SessionInfo(
+			deviceID: deviceID,
+			sampleRate: sampleRate,
+			bitDepth: bitDepth,
+			isIntegerMode: false,
+			isNonMixable: false,
+			formatDescription: Self.formatSummary(sampleRate: sampleRate, bitDepth: bitDepth, isFloat: false, isNonMixable: false),
+			durationSeconds: probe.durationSeconds
+		)
+		activeSession = info
+		return info
 	}
 	
 	/// Starts or resumes exclusive HAL playback from the current position.
@@ -147,12 +205,13 @@ final class ExclusiveAudioEngine {
 		if isPlaying, isHogActive, let activeSession {
 			return activeSession
 		}
-		return try await startHAL(fromSeconds: pausedPositionSeconds)
+		return try await startHAL()
 	}
 	
 	/// Pauses playback, stops the HAL IOProc, and releases hog mode so other apps can use the audio device while paused.
 	func pause() {
 		guard isLoaded else { return }
+		operationGeneration &+= 1
 		if let halContext {
 			pausedPositionSeconds = halContext.currentTimeSeconds
 		}
@@ -168,15 +227,41 @@ final class ExclusiveAudioEngine {
 		guard let halContext, let decoder, isHogActive else {
 			return
 		}
-		// Quiesce IOProc output (outputs silence) while resetting ring buffer and seeking decoder
-		halContext.seeking.store(true, ordering: .releasing)
+		// Quiesce IOProc output (outputs silence) while resetting ring buffer and seeking decoder.
+		// Sequentially consistent with the IOProc's `inCallback` store, so one of the two always sees the other.
+		halContext.seeking.store(true, ordering: .sequentiallyConsistent)
 		decoder.seek(toSeconds: clamped, halContext: halContext) { [weak halContext] in
 			halContext?.seeking.store(false, ordering: .releasing)
 		}
+		// A finished track keeps its IOProc running silence until the next one loads. Seeking back into it (repeat one,
+		// or the user scrubbing at the end) plays it again, so it needs the monitor for its end and stalls again too.
+		if !isPlaying, let deviceID = currentDeviceID {
+			isPlaying = true
+			startMonitorTask(deviceID: deviceID)
+		}
+	}
+	
+	/// Stops the current track's output and clears the loaded file, but keeps hog mode and the exclusive format,
+	/// so the next track on the same device starts without the system mixer taking the device back in between.
+	/// The next `load` with `startPlaying` on that device reuses them; any other `load` or `stopAndRelease` releases them.
+	func stopKeepingDevice() {
+		operationGeneration &+= 1
+		guard isHogActive else {
+			stopAndRelease()
+			return
+		}
+		isPlaying = false
+		isLoaded = false
+		teardownHAL(restoreMixable: false, releaseHog: false)
+		currentFileURL = nil
+		activeSession = nil
+		pausedPositionSeconds = 0
+		totalDurationSeconds = 0
 	}
 	
 	/// Stops playback, tears down the HAL IOProc, releases hog mode, and clears the loaded file.
 	func stopAndRelease() {
+		operationGeneration &+= 1
 		isPlaying = false
 		isLoaded = false
 		teardownHAL(restoreMixable: true)
@@ -191,35 +276,83 @@ final class ExclusiveAudioEngine {
 	
 	// MARK: - CoreAudio HAL Lifecycle
 	
-	private func startHAL(fromSeconds startSeconds: Double) async throws -> SessionInfo {
+	/// Starts the HAL IOProc at `pausedPositionSeconds`, read after negotiating the device so a seek meanwhile counts.
+	private func startHAL() async throws -> SessionInfo {
 		guard let fileURL = currentFileURL, let deviceID = currentDeviceID else {
 			throw EngineError.invalidStreamFormat
 		}
+		operationGeneration &+= 1
+		let generation = operationGeneration
+		startsInFlight += 1
+		defer { startsInFlight -= 1 }
 		
-		teardownHAL(restoreMixable: true)
+		teardownHAL(restoreMixable: false, releaseHog: false)
 		
-		// 1. Acquire Exclusive Hog Mode for our PID
-		try Self.acquireHogMode(on: deviceID)
+		// 1. Acquire Exclusive Hog Mode for our PID (with brief retry while previous mixer stream tears down)
+		do {
+			try await Self.acquireHogMode(on: deviceID)
+		} catch {
+			guard generation == operationGeneration else {
+				abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+				throw EngineError.superseded
+			}
+			throw error
+		}
+		guard generation == operationGeneration else {
+			abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+			throw EngineError.superseded
+		}
 		isHogActive = true
 		
+		// 2. Configure physical stream format (preferring non-mixable Integer PCM when the device offers it)
+		let configResult: FormatConfigResult
 		do {
-			// 2. Configure physical stream format (preferring non-mixable Integer PCM when available)
-			let configResult = await Self.configureExclusiveFormat(
+			configResult = try await Self.configureExclusiveFormat(
 				on: deviceID,
 				targetSampleRate: currentTargetSampleRate,
 				targetBitDepth: currentTargetBitDepth
 			)
-			savedMixableFormat = configResult.previousMixableFormat
+		} catch {
+			guard generation == operationGeneration else {
+				abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+				throw EngineError.superseded
+			}
+			teardownHAL(restoreMixable: true)
+			throw error
+		}
+		guard generation == operationGeneration else {
+			abandonSupersededStart(on: deviceID, previousMixableFormat: configResult.previousMixableFormat)
+			throw EngineError.superseded
+		}
+		
+		// From here on nothing suspends, so no other request can run until the IOProc is registered or torn down
+		do {
+			// Keep the mixable format saved by an earlier track while hog was held across the track change
+			if let previousMixableFormat = configResult.previousMixableFormat {
+				savedMixableFormat = previousMixableFormat
+			}
 			
-			// 3. Read the exact HAL virtual stream format that AudioDeviceCreateIOProcID will hand us
+			// 3. Read the settled HAL virtual stream format that AudioDeviceCreateIOProcID will hand us
 			guard let halFormat = Self.activeHALFormat(on: deviceID) else {
 				throw EngineError.invalidStreamFormat
+			}
+			if let expectedFormat = configResult.expectedExclusiveFormat {
+				let expectsNonMixable = (expectedFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
+				// A mixable stream's virtual format is always float32, so only compare its rate
+				let virtualMatches = expectsNonMixable
+					? Self.formatsMatch(halFormat.asbd, expectedFormat)
+					: abs(halFormat.asbd.mSampleRate - expectedFormat.mSampleRate) < 1.0
+				let physicalMatches = Self.formatsMatch(halFormat.physicalFormat, expectedFormat)
+				if !virtualMatches || !physicalMatches {
+					logger.warning("HAL stream format mismatch after switch (virtual flags=\(halFormat.asbd.mFormatFlags), physical flags=\(halFormat.physicalFormat.mFormatFlags), expected flags=\(expectedFormat.mFormatFlags))")
+					throw EngineError.exclusiveFormatUnavailable(kAudioHardwareUnspecifiedError)
+				}
 			}
 			
 			// 4. Open ExtAudioFile configured to decode directly into the HAL's exact PCM layout
 			let fileDecoder = try FileDecoder(fileURL: fileURL, halFormat: halFormat)
 			totalDurationSeconds = fileDecoder.durationSeconds
-			let clampedStart = min(max(startSeconds, 0), fileDecoder.durationSeconds)
+			let clampedStart = min(max(pausedPositionSeconds, 0), fileDecoder.durationSeconds)
 			
 			// 5. Create real-time render context & lock-free ring buffer (4 MiB)
 			let context = HALRenderContext(
@@ -233,7 +366,7 @@ final class ExclusiveAudioEngine {
 			)
 			
 			// Pre-fill ring buffer before starting the HAL clock so the first render cycle has zero underrun
-			fileDecoder.prepareAndPrefill(atSeconds: clampedStart, into: context)
+			try fileDecoder.prepareAndPrefill(atSeconds: clampedStart, into: context)
 			
 			// 6. Register raw CoreAudio HAL IOProc directly on the AudioDeviceID
 			var procID: AudioDeviceIOProcID?
@@ -256,9 +389,12 @@ final class ExclusiveAudioEngine {
 			guard startStatus == noErr else {
 				throw EngineError.deviceStartFailed(startStatus)
 			}
+			guard Self.isHogModeOwnedBySelf(on: deviceID) else {
+				throw EngineError.hogModeUnavailable(kAudioDevicePermissionsError)
+			}
 			
 			isPlaying = true
-			startMonitorTask()
+			startMonitorTask(deviceID: deviceID)
 			
 			let isFloat = (halFormat.asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
 			let isNonMixable = (halFormat.physicalFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
@@ -288,7 +424,29 @@ final class ExclusiveAudioEngine {
 		}
 	}
 	
-	private func teardownHAL(restoreMixable: Bool) {
+	/// Cleans up after a start that a newer request replaced while it was suspended. The newer request owns the IOProc
+	/// and the hog state now. If it still wants this device (a kept device or another start for it), only remember the
+	/// original mixable format; otherwise give back the format and the hog this start took after the device was released.
+	private func abandonSupersededStart(
+		on deviceID: AudioDeviceID,
+		previousMixableFormat: (streamID: AudioStreamID, format: AudioStreamBasicDescription)?
+	) {
+		let stillWanted = currentDeviceID == deviceID && (isHogActive || startsInFlight > 1)
+		if stillWanted {
+			if let previousMixableFormat, savedMixableFormat == nil {
+				savedMixableFormat = previousMixableFormat
+			}
+			return
+		}
+		if let previousMixableFormat {
+			Self.restorePhysicalFormat(previousMixableFormat.format, on: previousMixableFormat.streamID)
+		}
+		if Self.isHogModeOwnedBySelf(on: deviceID) {
+			Self.releaseHogMode(on: deviceID)
+		}
+	}
+	
+	private func teardownHAL(restoreMixable: Bool, releaseHog: Bool = true) {
 		monitorTask?.cancel()
 		monitorTask = nil
 		removeAliveListener()
@@ -314,23 +472,65 @@ final class ExclusiveAudioEngine {
 			savedMixableFormat = nil
 		}
 		
+		guard releaseHog else { return }
 		if isHogActive, let deviceID = currentDeviceID {
 			Self.releaseHogMode(on: deviceID)
 		}
 		isHogActive = false
 	}
 	
-	private func startMonitorTask() {
+	private func startMonitorTask(deviceID: AudioDeviceID) {
 		monitorTask?.cancel()
 		monitorTask = Task { [weak self] in
+			var initialFrames: Int64?
+			var stallTicks = 0
 			while !Task.isCancelled {
 				try? await Task.sleep(for: .milliseconds(100))
 				guard let self, let context = self.halContext else { break }
+				if let decodeError = self.decoder?.lastReadError.load(ordering: .acquiring), decodeError != noErr {
+					logger.error("Exclusive HAL decode failed mid-track: \(decodeError)")
+					self.isPlaying = false
+					self.teardownHAL(restoreMixable: true)
+					self.onPlaybackFailed?(EngineError.fileDecodeFailed(decodeError))
+					break
+				}
 				if context.didFinish.load(ordering: .acquiring) {
 					self.pausedPositionSeconds = self.totalDurationSeconds
 					self.isPlaying = false
 					self.onTrackFinished?()
 					break
+				}
+				if self.isPlaying && !context.seeking.load(ordering: .acquiring) {
+					if !Self.isHogModeOwnedBySelf(on: deviceID) {
+						logger.warning("Lost exclusive hog ownership on device \(deviceID)")
+						self.pausedPositionSeconds = context.currentTimeSeconds
+						self.isPlaying = false
+						self.teardownHAL(restoreMixable: true)
+						self.onPlaybackFailed?(EngineError.hogModeUnavailable(kAudioDevicePermissionsError))
+						break
+					}
+					let rendered = context.framesPlayed.load(ordering: .acquiring)
+					let baseline = initialFrames ?? rendered
+					if initialFrames == nil {
+						initialFrames = rendered
+					}
+					if rendered == baseline && !context.isEOF.load(ordering: .acquiring) {
+						stallTicks += 1
+						if stallTicks >= 15 {
+							logger.error("Exclusive HAL playback stalled with 0 rendered frames on device \(deviceID)")
+							self.pausedPositionSeconds = context.currentTimeSeconds
+							self.isPlaying = false
+							self.teardownHAL(restoreMixable: true)
+							self.onPlaybackFailed?(EngineError.playbackStalled)
+							break
+						}
+					} else {
+						stallTicks = 0
+						initialFrames = rendered
+					}
+				} else {
+					initialFrames = nil
+					stallTicks = 0
 				}
 			}
 		}
@@ -385,7 +585,26 @@ final class ExclusiveAudioEngine {
 		return status == noErr && alive != 0
 	}
 	
-	nonisolated private static func acquireHogMode(on deviceID: AudioDeviceID) throws {
+	nonisolated private static func isHogModeOwnedBySelf(on deviceID: AudioDeviceID) -> Bool {
+		hogModeOwner(on: deviceID) == getpid()
+	}
+	
+	/// The PID holding hog mode on the device, -1 when nobody does, or nil when it can't be read
+	nonisolated private static func hogModeOwner(on deviceID: AudioDeviceID) -> pid_t? {
+		var address = AudioObjectPropertyAddress(
+			mSelector: kAudioDevicePropertyHogMode,
+			mScope: kAudioObjectPropertyScopeGlobal,
+			mElement: kAudioObjectPropertyElementMain
+		)
+		var currentPID: pid_t = -1
+		var size = UInt32(MemoryLayout<pid_t>.size)
+		guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID) == noErr else {
+			return nil
+		}
+		return currentPID
+	}
+	
+	private static func acquireHogMode(on deviceID: AudioDeviceID) async throws {
 		var address = AudioObjectPropertyAddress(
 			mSelector: kAudioDevicePropertyHogMode,
 			mScope: kAudioObjectPropertyScopeGlobal,
@@ -400,18 +619,25 @@ final class ExclusiveAudioEngine {
 			return
 		}
 		
-		var pid = myPID
-		let setStatus = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &pid)
-		guard setStatus == noErr else {
-			throw EngineError.hogModeUnavailable(setStatus)
+		var lastStatus: OSStatus = kAudioDevicePermissionsError
+		for attempt in 0..<6 {
+			var pid = myPID
+			let setStatus = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &pid)
+			if setStatus == noErr {
+				currentPID = -1
+				let verifyStatus = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID)
+				if verifyStatus == noErr, currentPID == myPID {
+					return
+				}
+				lastStatus = verifyStatus == noErr ? kAudioDevicePermissionsError : verifyStatus
+			} else {
+				lastStatus = setStatus
+			}
+			if attempt < 5 {
+				try? await Task.sleep(for: .milliseconds(30))
+			}
 		}
-		
-		// Verify the driver actually granted hog ownership to our PID
-		currentPID = -1
-		let verifyStatus = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID)
-		guard verifyStatus == noErr, currentPID == myPID else {
-			throw EngineError.hogModeUnavailable(verifyStatus == noErr ? kAudioDevicePermissionsError : verifyStatus)
-		}
+		throw EngineError.hogModeUnavailable(lastStatus)
 	}
 	
 	nonisolated private static func releaseHogMode(on deviceID: AudioDeviceID) {
@@ -486,109 +712,274 @@ final class ExclusiveAudioEngine {
 	
 	private struct FormatConfigResult {
 		let previousMixableFormat: (streamID: AudioStreamID, format: AudioStreamBasicDescription)?
+		let expectedExclusiveFormat: AudioStreamBasicDescription?
 	}
 	
-	/// Negotiates the hardware stream's physical format for exclusive playback, preferring non-mixable Integer PCM.
+	nonisolated private static func formatsMatch(_ lhs: AudioStreamBasicDescription, _ rhs: AudioStreamBasicDescription) -> Bool {
+		let lFloat = (lhs.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+		let rFloat = (rhs.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+		let lNonMix = (lhs.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
+		let rNonMix = (rhs.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
+		return abs(lhs.mSampleRate - rhs.mSampleRate) < 1.0
+			&& lhs.mFormatID == rhs.mFormatID
+			&& lhs.mBitsPerChannel == rhs.mBitsPerChannel
+			&& lFloat == rFloat
+			&& lNonMix == rNonMix
+	}
+	
+	/// Negotiates the hardware stream's physical format for exclusive playback, preferring non-mixable PCM when offered.
 	private static func configureExclusiveFormat(
 		on deviceID: AudioDeviceID,
 		targetSampleRate: Double?,
 		targetBitDepth: Int?
-	) async -> FormatConfigResult {
+	) async throws -> FormatConfigResult {
 		let streamIDs = outputStreamIDs(on: deviceID)
 		guard let streamID = streamIDs.first else {
-			return FormatConfigResult(previousMixableFormat: nil)
+			throw EngineError.noOutputStreams
 		}
 		
-		let physicalFormats = availablePhysicalFormats(on: streamID)
+		// coreaudiod stops the system mixer's IO on the device asynchronously after hog mode is taken, and a driver
+		// with Integer Mode only lists its non-mixable formats once it has. Reading the list right away sees only the
+		// mixable formats, so poll until the non-mixable ones show up or the mixer is gone and the list is final.
+		let deviceUID = deviceUID(of: deviceID)
+		let knownNonMixable = deviceUID.map { knownNonMixableDeviceUIDs.contains($0) } ?? false
+		var physicalFormats: [AudioStreamRangedDescription] = []
+		var pcmFormats: [AudioStreamRangedDescription] = []
+		var nonMixableFormats: [AudioStreamRangedDescription] = []
+		let maxPolls = knownNonMixable ? 80 : 24
+		for attempt in 0..<maxPolls {
+			// Read the mixer state before the list, so a list read after the mixer stopped is known to be final
+			let mixerRunning = isDeviceRunningSomewhere(on: deviceID)
+			physicalFormats = availablePhysicalFormats(on: streamID)
+			pcmFormats = physicalFormats.filter { $0.mFormat.mFormatID == kAudioFormatLinearPCM }
+			nonMixableFormats = pcmFormats.filter { ($0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0 }
+			if !nonMixableFormats.isEmpty || (!mixerRunning && !knownNonMixable) {
+				if attempt > 0 {
+					logger.debug("Device \(deviceID) format list settled after \(attempt * 25) ms (nonMixable=\(!nonMixableFormats.isEmpty))")
+				}
+				break
+			}
+			try? await Task.sleep(for: .milliseconds(25))
+		}
+		
+		if !nonMixableFormats.isEmpty, let deviceUID {
+			rememberNonMixableDevice(uid: deviceUID)
+		}
+		// A device that has offered non-mixable formats before never gets a mixable stream instead
+		if knownNonMixable && nonMixableFormats.isEmpty {
+			logger.error("Device \(deviceID) withheld its non-mixable formats (mixer running: \(isDeviceRunningSomewhere(on: deviceID))); refusing a mixable stream")
+			throw EngineError.nonMixableFormatsWithheld
+		}
+		// Apple's built-in and most virtual drivers never offer non-mixable formats on current macOS. Hog mode alone
+		// already keeps every other client off such a device, so a mixable format is the exclusive stream there.
+		let candidateFormats = nonMixableFormats.isEmpty ? pcmFormats : nonMixableFormats
+		guard !candidateFormats.isEmpty else {
+			logger.warning("Device \(deviceID) advertises no physical Linear PCM formats")
+			throw EngineError.exclusiveFormatUnavailable(kAudioFormatUnsupportedDataFormatError)
+		}
+		if nonMixableFormats.isEmpty {
+			logger.info("Device \(deviceID) has never offered non-mixable formats; exclusive through hog mode alone")
+		}
+		
 		let currentPhysical = currentPhysicalFormat(on: streamID)
 		var savedMixable: (AudioStreamID, AudioStreamBasicDescription)?
 		
-		// Pick the best supported rate using exact/integer-multiple preference
-		let availableRates = playableSampleRates(on: deviceID, formats: physicalFormats, bitDepth: targetBitDepth)
+		// Pick the best supported rate among the candidate formats using exact/integer-multiple preference
+		let availableRates = playableSampleRates(on: deviceID, formats: candidateFormats, bitDepth: targetBitDepth)
 		let matchedRate = targetSampleRate.flatMap { rate in
 			rate > 0 ? bestMatchingSampleRate(for: rate, supported: availableRates) : nil
 		}
 		
-		var expectedRate = matchedRate
+		guard var best = bestExclusivePhysicalFormat(from: candidateFormats, targetRate: matchedRate, targetBitDepth: targetBitDepth) else {
+			throw EngineError.exclusiveFormatUnavailable(kAudioFormatUnsupportedDataFormatError)
+		}
+		if let matchedRate, matchedRate > 0, format(best, supportsRate: matchedRate, in: candidateFormats) {
+			best.mSampleRate = matchedRate
+		}
+		let expectedExclusiveFormat = best
+		let bestIsNonMixable = (best.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
+		var expectedRate = best.mSampleRate
 		var expectedFormat: AudioStreamBasicDescription?
 		
-		if var best = bestExclusivePhysicalFormat(from: physicalFormats, targetRate: matchedRate, targetBitDepth: targetBitDepth) {
-			if let matchedRate, matchedRate > 0, format(best, supportsRate: matchedRate, in: physicalFormats) {
-				best.mSampleRate = matchedRate
-			}
-			let isBestNonMixable = (best.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
-			if isBestNonMixable, let currentPhysical, (currentPhysical.mFormatFlags & kAudioFormatFlagIsNonMixable) == 0 {
-				savedMixable = (streamID, currentPhysical)
-			}
-			
-			let needsChange: Bool
-			if let currentPhysical {
-				needsChange = abs(currentPhysical.mSampleRate - best.mSampleRate) >= 1.0
-					|| currentPhysical.mBitsPerChannel != best.mBitsPerChannel
-					|| currentPhysical.mFormatFlags != best.mFormatFlags
-					|| currentPhysical.mFormatID != best.mFormatID
-			} else {
-				needsChange = true
-			}
-			
-			if needsChange {
-				var address = AudioObjectPropertyAddress(
-					mSelector: kAudioStreamPropertyPhysicalFormat,
-					mScope: kAudioObjectPropertyScopeGlobal,
-					mElement: kAudioObjectPropertyElementMain
-				)
-				let size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+		// Remember the mixable format so teardown can hand the device back to the system mixer in a usable state
+		if bestIsNonMixable, let currentPhysical, (currentPhysical.mFormatFlags & kAudioFormatFlagIsNonMixable) == 0 {
+			savedMixable = (streamID, currentPhysical)
+		}
+		
+		let needsChange: Bool
+		if let currentPhysical {
+			needsChange = abs(currentPhysical.mSampleRate - best.mSampleRate) >= 1.0
+				|| currentPhysical.mBitsPerChannel != best.mBitsPerChannel
+				|| currentPhysical.mFormatFlags != best.mFormatFlags
+				|| currentPhysical.mFormatID != best.mFormatID
+		} else {
+			needsChange = true
+		}
+		
+		if needsChange {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioStreamPropertyPhysicalFormat,
+				mScope: kAudioObjectPropertyScopeGlobal,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			let size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+			var lastStatus: OSStatus = noErr
+			for attempt in 0..<6 {
 				var mutableBest = best
-				let status = AudioObjectSetPropertyData(streamID, &address, 0, nil, size, &mutableBest)
-				if status == noErr {
+				lastStatus = AudioObjectSetPropertyData(streamID, &address, 0, nil, size, &mutableBest)
+				if lastStatus == noErr {
 					expectedFormat = best
 					expectedRate = best.mSampleRate
-				} else {
-					logger.warning("Setting exclusive physical format failed (\(status)); falling back to nominal rate")
-					savedMixable = nil
-				}
-			}
-		}
-		
-		// If we didn't switch via physical format, switch nominal sample rate directly
-		if expectedFormat == nil, let matchedRate, matchedRate > 0 {
-			let currentRate = nominalSampleRate(on: deviceID)
-			if abs(currentRate - matchedRate) >= 1.0 {
-				var rate = matchedRate
-				var address = AudioObjectPropertyAddress(
-					mSelector: kAudioDevicePropertyNominalSampleRate,
-					mScope: kAudioObjectPropertyScopeGlobal,
-					mElement: kAudioObjectPropertyElementMain
-				)
-				let size = UInt32(MemoryLayout<Float64>.size)
-				_ = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &rate)
-			}
-		}
-		
-		// Wait briefly for the DAC hardware clock and stream format to settle before starting IOProc
-		if expectedFormat != nil || expectedRate != nil {
-			for _ in 0..<24 {
-				let rateOK: Bool
-				if let expectedRate, expectedRate > 0 {
-					rateOK = abs(nominalSampleRate(on: deviceID) - expectedRate) < 1.0
-				} else {
-					rateOK = true
-				}
-				let formatOK: Bool
-				if let expectedFormat, let current = currentPhysicalFormat(on: streamID) {
-					formatOK = current.mBitsPerChannel == expectedFormat.mBitsPerChannel
-						&& current.mFormatFlags == expectedFormat.mFormatFlags
-				} else {
-					formatOK = true
-				}
-				if rateOK && formatOK {
 					break
 				}
-				try? await Task.sleep(for: .milliseconds(15))
+				if attempt < 5 {
+					try? await Task.sleep(for: .milliseconds(35))
+				}
+			}
+			if expectedFormat == nil {
+				savedMixable = nil
+				logger.error("Failed to switch exclusive physical format on device \(deviceID) (nonMixable=\(bestIsNonMixable)): \(lastStatus)")
+				throw EngineError.exclusiveFormatUnavailable(lastStatus)
+			}
+		} else {
+			expectedFormat = best
+		}
+		
+		// Wait for the DAC hardware clock, physical format, and HAL virtual format to settle before starting IOProc
+		for _ in 0..<30 {
+			let rateOK = expectedRate > 0 ? abs(nominalSampleRate(on: deviceID) - expectedRate) < 1.0 : true
+			let physicalOK: Bool
+			if let expectedFormat, let current = currentPhysicalFormat(on: streamID) {
+				physicalOK = formatsMatch(current, expectedFormat)
+			} else {
+				physicalOK = false
+			}
+			// A mixable stream's virtual format stays float32 whatever the physical one is, so only its rate has to settle
+			let virtualOK: Bool
+			if let expectedFormat, let virtual = currentVirtualFormat(on: streamID) {
+				virtualOK = bestIsNonMixable
+					? formatsMatch(virtual, expectedFormat)
+					: abs(virtual.mSampleRate - expectedFormat.mSampleRate) < 1.0
+			} else {
+				virtualOK = false
+			}
+			if rateOK && physicalOK && virtualOK {
+				break
+			}
+			try? await Task.sleep(for: .milliseconds(15))
+		}
+		
+		// Give coreaudiod a brief window to tear down any active system mixer stream after hog + non-mixable switch
+		for attempt in 0..<10 {
+			if !isDeviceRunningSomewhere(on: deviceID) {
+				break
+			}
+			if attempt == 9 {
+				logger.debug("Device \(deviceID) still reports runningSomewhere after hog/format switch; continuing")
+			} else {
+				try? await Task.sleep(for: .milliseconds(20))
 			}
 		}
 		
-		return FormatConfigResult(previousMixableFormat: savedMixable)
+		return FormatConfigResult(previousMixableFormat: savedMixable, expectedExclusiveFormat: expectedExclusiveFormat)
+	}
+	
+	private static let pendingRestoreKey = "ExclusivePendingMixableRestore"
+	
+	private static func persistPendingRestore(
+		_ saved: (streamID: AudioStreamID, format: AudioStreamBasicDescription)?,
+		deviceID: AudioDeviceID?
+	) {
+		guard let saved else {
+			UserDefaults.standard.removeObject(forKey: pendingRestoreKey)
+			return
+		}
+		guard let deviceID, let uid = deviceUID(of: deviceID) else { return }
+		var format = saved.format
+		let data = Data(bytes: &format, count: MemoryLayout<AudioStreamBasicDescription>.size)
+		UserDefaults.standard.set(["uid": uid, "format": data], forKey: pendingRestoreKey)
+	}
+	
+	/// Gives a device back its mixable format if the previous run ended (crash, force quit, Xcode's Stop button) while it
+	/// had the device switched to a non-mixable one. coreaudiod drops the hog with the process, but not the format, and
+	/// a device left in a non-mixable format is silent for every other app.
+	private static func restorePendingMixableFormat() {
+		guard let entry = UserDefaults.standard.dictionary(forKey: pendingRestoreKey) else { return }
+		UserDefaults.standard.removeObject(forKey: pendingRestoreKey)
+		guard let uid = entry["uid"] as? String,
+			  let data = entry["format"] as? Data,
+			  data.count == MemoryLayout<AudioStreamBasicDescription>.size,
+			  let deviceID = device(forUID: uid),
+			  hogModeOwner(on: deviceID) == -1,
+			  let streamID = outputStreamIDs(on: deviceID).first,
+			  let current = currentPhysicalFormat(on: streamID),
+			  (current.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0 else {
+			return
+		}
+		let format = data.withUnsafeBytes { $0.loadUnaligned(as: AudioStreamBasicDescription.self) }
+		logger.info("Restoring the mixable format of device \(deviceID), left non-mixable by the previous run")
+		restorePhysicalFormat(format, on: streamID)
+	}
+	
+	nonisolated private static func device(forUID uid: String) -> AudioDeviceID? {
+		var address = AudioObjectPropertyAddress(
+			mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+			mScope: kAudioObjectPropertyScopeGlobal,
+			mElement: kAudioObjectPropertyElementMain
+		)
+		let cfUID = uid as CFString
+		var deviceID = AudioDeviceID(kAudioObjectUnknown)
+		var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+		let status = withUnsafePointer(to: cfUID) { qualifier in
+			AudioObjectGetPropertyData(
+				AudioObjectID(kAudioObjectSystemObject),
+				&address,
+				UInt32(MemoryLayout<CFString>.size),
+				qualifier,
+				&size,
+				&deviceID
+			)
+		}
+		return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
+	}
+	
+	private static let nonMixableDeviceUIDsKey = "ExclusiveNonMixableDeviceUIDs"
+	
+	/// UIDs of devices that have listed non-mixable formats, which the engine then always requires for them
+	private static var knownNonMixableDeviceUIDs: Set<String> {
+		Set(UserDefaults.standard.stringArray(forKey: nonMixableDeviceUIDsKey) ?? [])
+	}
+	
+	private static func rememberNonMixableDevice(uid: String) {
+		var uids = knownNonMixableDeviceUIDs
+		guard uids.insert(uid).inserted else { return }
+		UserDefaults.standard.set(Array(uids), forKey: nonMixableDeviceUIDsKey)
+	}
+	
+	nonisolated private static func deviceUID(of deviceID: AudioDeviceID) -> String? {
+		var address = AudioObjectPropertyAddress(
+			mSelector: kAudioDevicePropertyDeviceUID,
+			mScope: kAudioObjectPropertyScopeGlobal,
+			mElement: kAudioObjectPropertyElementMain
+		)
+		var uid: Unmanaged<CFString>?
+		var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+		guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &uid) == noErr, let uid else {
+			return nil
+		}
+		return uid.takeRetainedValue() as String
+	}
+	
+	nonisolated private static func isDeviceRunningSomewhere(on deviceID: AudioDeviceID) -> Bool {
+		var address = AudioObjectPropertyAddress(
+			mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+			mScope: kAudioObjectPropertyScopeGlobal,
+			mElement: kAudioObjectPropertyElementMain
+		)
+		var running: UInt32 = 0
+		var size = UInt32(MemoryLayout<UInt32>.size)
+		let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &running)
+		return status == noErr && running != 0
 	}
 	
 	/// Picks the optimal physical format when hog mode is held:
@@ -695,6 +1086,20 @@ final class ExclusiveAudioEngine {
 	nonisolated private static func currentPhysicalFormat(on streamID: AudioStreamID) -> AudioStreamBasicDescription? {
 		var address = AudioObjectPropertyAddress(
 			mSelector: kAudioStreamPropertyPhysicalFormat,
+			mScope: kAudioObjectPropertyScopeGlobal,
+			mElement: kAudioObjectPropertyElementMain
+		)
+		var asbd = AudioStreamBasicDescription()
+		var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+		guard AudioObjectGetPropertyData(streamID, &address, 0, nil, &size, &asbd) == noErr else {
+			return nil
+		}
+		return asbd
+	}
+	
+	nonisolated private static func currentVirtualFormat(on streamID: AudioStreamID) -> AudioStreamBasicDescription? {
+		var address = AudioObjectPropertyAddress(
+			mSelector: kAudioStreamPropertyVirtualFormat,
 			mScope: kAudioObjectPropertyScopeGlobal,
 			mElement: kAudioObjectPropertyElementMain
 		)
@@ -921,6 +1326,12 @@ final class ExclusiveAudioEngine {
 			return capacity - Int(w - r)
 		}
 		
+		var availableToRead: Int {
+			let w = writePos.load(ordering: .acquiring)
+			let r = readPos.load(ordering: .relaxed)
+			return Int(w - r)
+		}
+		
 		/// Producer-only write into the lock-free ring buffer.
 		@discardableResult
 		func write(from source: UnsafeRawPointer, byteCount: Int) -> Int {
@@ -985,6 +1396,7 @@ final class ExclusiveAudioEngine {
 		private let queue = DispatchQueue(label: "de.melgu.TidalSwift.exclusive-decoder", qos: .userInitiated)
 		private let stopped = Atomic<Bool>(false)
 		private let seekGeneration = Atomic<Int>(0)
+		let lastReadError = Atomic<OSStatus>(noErr)
 		private let decodeBuffer: UnsafeMutableRawPointer
 		private let decodeFramesPerChunk: UInt32 = 4096
 		private var timer: DispatchSourceTimer?
@@ -1056,15 +1468,23 @@ final class ExclusiveAudioEngine {
 			ExtAudioFileDispose(extFile)
 		}
 		
-		func prepareAndPrefill(atSeconds seconds: Double, into context: HALRenderContext) {
-			queue.sync {
+		func prepareAndPrefill(atSeconds seconds: Double, into context: HALRenderContext) throws {
+			try queue.sync {
 				let fileFrame = Int64((seconds * fileSampleRate).rounded())
 				let halFrame = Int64((seconds * halSampleRate).rounded())
 				_ = ExtAudioFileSeek(extFile, max(0, fileFrame))
 				context.resetForSeek(toHALFrame: max(0, halFrame))
+				lastReadError.store(noErr, ordering: .releasing)
 				// Decode up to ~500 ms before starting the hardware clock
 				let targetBytes = min(context.capacity / 2, Int(halSampleRate * 0.5) * ringBytesPerFrame)
 				fillRingBuffer(context: context, maxBytes: targetBytes)
+				let readErr = lastReadError.load(ordering: .acquiring)
+				if readErr != noErr {
+					throw EngineError.fileDecodeFailed(readErr)
+				}
+				if context.availableToRead == 0 && seconds + 0.25 < durationSeconds {
+					throw EngineError.fileDecodeFailed(kAudioFileEndOfFileError)
+				}
 			}
 		}
 		
@@ -1092,7 +1512,7 @@ final class ExclusiveAudioEngine {
 				}
 				// Wait briefly if the IOProc is mid-callback before resetting pointers
 				var attempts = 0
-				while halContext.inCallback.load(ordering: .acquiring), attempts < 50 {
+				while halContext.inCallback.load(ordering: .sequentiallyConsistent), attempts < 50 {
 					usleep(200)
 					attempts += 1
 				}
@@ -1132,6 +1552,7 @@ final class ExclusiveAudioEngine {
 				let status = ExtAudioFileRead(extFile, &frames, &bufferList)
 				if status != noErr {
 					logger.error("ExtAudioFileRead failed: \(status)")
+					lastReadError.store(status, ordering: .releasing)
 					context.isEOF.store(true, ordering: .releasing)
 					break
 				}
@@ -1177,11 +1598,13 @@ nonisolated private func exclusiveHALIOProc(
 	}
 	
 	let context = Unmanaged<ExclusiveAudioEngine.HALRenderContext>.fromOpaque(inClientData).takeUnretainedValue()
-	context.inCallback.store(true, ordering: .releasing)
+	// Sequentially consistent with `seek`'s store of `seeking`, so a seek either sees this callback running or the
+	// callback sees the seek, and the ring buffer is never reset under a read
+	context.inCallback.store(true, ordering: .sequentiallyConsistent)
 	defer { context.inCallback.store(false, ordering: .releasing) }
 	
 	guard context.playing.load(ordering: .acquiring),
-		  !context.seeking.load(ordering: .acquiring),
+		  !context.seeking.load(ordering: .sequentiallyConsistent),
 		  outputBuffers.count > 0,
 		  let firstData = outputBuffers[0].mData,
 		  context.halBytesPerFrame > 0 else {

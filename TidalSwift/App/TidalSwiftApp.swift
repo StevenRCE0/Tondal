@@ -375,6 +375,7 @@ final class TidalSwiftAppModel {
             saveTask?.cancel()
             closeModals()
             saveState()
+            player.prepareForTermination()
         }
 
         func quit() {

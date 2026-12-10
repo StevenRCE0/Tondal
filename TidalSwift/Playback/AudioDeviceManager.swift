@@ -63,6 +63,7 @@ final class AudioDeviceManager {
 	private(set) var activeStreamBitDepth: Int?
 	private(set) var isHogModeActive: Bool = false
 	private(set) var isIntegerModeActive: Bool = false
+	private(set) var isNonMixableActive: Bool = false
 	private(set) var activeHALFormatDescription: String?
 	private(set) var exclusiveModeError: String?
 	
@@ -140,7 +141,11 @@ final class AudioDeviceManager {
 		self.selectedDeviceUID = UserDefaults.standard.string(forKey: Self.selectedDeviceUIDKey)
 		self.isDirectModeEnabled = UserDefaults.standard.bool(forKey: Self.directModeKey)
 		self.isExclusiveModeEnabled = UserDefaults.standard.bool(forKey: Self.exclusiveModeKey)
-		refreshDevices()
+		#if canImport(AppKit)
+		self.systemDefaultDeviceUID = Self.fetchDefaultOutputDeviceUID()
+		self.outputDevices = Self.fetchOutputDevices()
+		self.observeFormat(of: self.activeDevice)
+		#endif
 		installListeners()
 	}
 	
@@ -229,11 +234,13 @@ final class AudioDeviceManager {
 	func updateExclusiveEngineState(
 		hogActive: Bool,
 		integerMode: Bool,
+		nonMixable: Bool = false,
 		formatDescription: String?,
 		error: String?
 	) {
 		isHogModeActive = hogActive
 		isIntegerModeActive = integerMode
+		isNonMixableActive = nonMixable
 		activeHALFormatDescription = formatDescription
 		exclusiveModeError = error
 		if hogActive {
@@ -316,6 +323,7 @@ final class AudioDeviceManager {
 		}
 		isHogModeActive = false
 		isIntegerModeActive = false
+		isNonMixableActive = false
 		activeHALFormatDescription = nil
 		exclusiveModeError = nil
 		#endif
