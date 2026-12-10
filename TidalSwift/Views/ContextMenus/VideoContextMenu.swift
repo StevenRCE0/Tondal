@@ -55,7 +55,8 @@ struct VideoContextMenu: View {
 						Button {
 							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
-							Text("Go to \(artist.name)")
+							Label("Go to \(artist.name)", systemImage: "music.mic")
+								.labelStyle(.titleAndIcon)
 						}
 					}
 				}
@@ -122,24 +123,20 @@ struct VideoContextMenu: View {
 						playlistEditingValues.playlist = playlist
 						playlistEditingValues.showRemoveTracksModal = true
 					} label: {
-						Text("Remove from Playlist…")
+						DestructiveLabel("Remove from Playlist…", systemImage: "trash")
 					}
 				}
 				if removesDownload {
-					Button(role: .destructive) {
+					RemovalButton("Remove Download", systemImage: "trash", confirming: "Remove the Download of “\(video.title)”?", message: "It’s deleted from this Mac.") {
 						logger.debug("Remove from Offline")
 						offline.remove(video: video)
 						viewState.refreshCurrentView()
-					} label: {
-						Text("Remove Download")
 					}
 				}
 				if removesFromLibrary {
-					Button(role: .destructive) {
+					RemovalButton("Remove from Library", systemImage: "trash", confirming: "Remove “\(video.title)” from Your Library?") {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(video: video)
-					} label: {
-						Text("Remove from Library")
 					}
 				}
 			}

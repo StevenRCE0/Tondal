@@ -39,7 +39,8 @@ struct MixContextMenu: View {
 					}
 				}
 			} label: {
-				Text("Add Now")
+				Label("Play", systemImage: "play")
+                    .labelStyle(.titleOnly)
 			}
 			Button {
 				Task {
@@ -48,7 +49,8 @@ struct MixContextMenu: View {
 					}
 				}
 			} label: {
-				Text("Add Next")
+				Label("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+					.labelStyle(.titleAndIcon)
 			}
 			Button {
 				Task {
@@ -57,7 +59,8 @@ struct MixContextMenu: View {
 					}
 				}
 			} label: {
-				Text("Add Last")
+				Label("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+					.labelStyle(.titleAndIcon)
 			}
 			Divider()
 			Button {

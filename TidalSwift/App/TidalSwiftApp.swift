@@ -1178,14 +1178,16 @@ private struct TidalSwiftCommands: Commands {
         #endif
 
         CommandMenu("Track") {
-            Button("Go to Album") {
+            Button("Go to Album", systemImage: "square.stack") {
                 appModel.goToAlbum()
             }
+            .labelStyle(.titleAndIcon)
             .disabled(!appModel.hasCurrentTrack)
 
-            Button("Go to Artist") {
+            Button("Go to Artist", systemImage: "music.mic") {
                 appModel.goToArtist()
             }
+            .labelStyle(.titleAndIcon)
             .disabled(!appModel.hasCurrentTrack)
 
             if !appModel.trackIsFavorite {
@@ -1215,15 +1217,26 @@ private struct TidalSwiftCommands: Commands {
             // Removing comes last, in a section of its own
             if appModel.trackIsFavorite || appModel.albumIsFavorite {
                 Divider()
+                // The menu bar can't colour them, but they ask first like the context menus
                 if appModel.trackIsFavorite {
                     Button("Remove from Library", role: .destructive) {
-                        appModel.removeCurrentTrackFromFavorites()
+                        let title = appModel.player.queueInfo.currentItem?.title ?? ""
+                        appModel.playlistEditingValues.removal = RemovalConfirmation(
+                            title: "Remove “\(title)” from Your Library?",
+                            actionTitle: "Remove from Library",
+                            action: appModel.removeCurrentTrackFromFavorites
+                        )
                     }
                     .disabled(!appModel.hasCurrentTrack)
                 }
                 if appModel.albumIsFavorite {
                     Button("Remove Album from Library", role: .destructive) {
-                        appModel.removeCurrentAlbumFromFavorites()
+                        let title = appModel.player.queueInfo.currentItem?.album.title ?? ""
+                        appModel.playlistEditingValues.removal = RemovalConfirmation(
+                            title: "Remove “\(title)” from Your Library?",
+                            actionTitle: "Remove Album from Library",
+                            action: appModel.removeCurrentAlbumFromFavorites
+                        )
                     }
                     .disabled(!appModel.hasCurrentTrack)
                 }
@@ -1350,10 +1363,9 @@ private struct TidalSwiftCommands: Commands {
                 )
             }
 
-            // Clearing comes last, in a section of its own
             Divider()
 
-            Button("Clear Queue", role: .destructive) {
+            Button("Clear Queue") {
                 appModel.clearQueue()
             }
             .disabled(appModel.player.queueInfo.queue.isEmpty)

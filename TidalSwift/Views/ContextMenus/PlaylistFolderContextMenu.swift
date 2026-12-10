@@ -25,7 +25,7 @@ struct PlaylistFolderContextMenu: View {
 		Button(role: .destructive) {
 			playlistEditingValues.folderToDelete = folder
 		} label: {
-			Text("Delete Folder…")
+			DestructiveLabel("Delete Folder…", systemImage: "trash")
 		}
 	}
 }

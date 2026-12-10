@@ -40,6 +40,7 @@ struct TrackBatchMenu: View {
 			}
 		}
 		RemovalButtons(
+			kind: "Tracks",
 			removeFromLibrary: tracks.filter { favoritesState.contains(track: $0) }
 				.action(favoritesState.remove(track:))
 		)
@@ -89,6 +90,7 @@ struct AlbumBatchMenu: View {
 			)
 		}
 		RemovalButtons(
+			kind: "Albums",
 			removeDownloads: available.filter { offline.isAlbumOffline(album: $0) }
 				.action({ await offline.remove(album: $0) }, then: viewState.refreshCurrentView),
 			removeFromLibrary: albums.filter { favoritesState.contains(album: $0) }
@@ -134,6 +136,7 @@ struct PlaylistBatchMenu: View {
 			add: { await offline.add(playlist: $0) }
 		)
 		RemovalButtons(
+			kind: "Playlists",
 			removeDownloads: playlists.filter { offline.isPlaylistOffline(playlist: $0) }
 				.action({ await offline.remove(playlist: $0) }, then: viewState.refreshCurrentView),
 			removeFromLibrary: others.filter { favoritesState.contains(playlist: $0) }
@@ -158,6 +161,7 @@ struct ArtistBatchMenu: View {
 			add: favoritesState.add(artist:)
 		)
 		RemovalButtons(
+			kind: "Artists",
 			removeFromLibrary: artists.filter { favoritesState.contains(artist: $0) }
 				.action(favoritesState.remove(artist:))
 		)
@@ -195,15 +199,19 @@ private struct QueueButtons: View {
 	let add: (Player.When) -> Void
 	
 	var body: some View {
-		Button("Add Now") {
-			add(.now)
+		Group {
+			Button("Play", systemImage: "play") {
+				add(.now)
+			}
+			Button("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward") {
+				add(.next)
+			}
+			Button("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward") {
+				add(.last)
+			}
 		}
-		Button("Add Next") {
-			add(.next)
-		}
-		Button("Add Last") {
-			add(.last)
-		}
+		// macOS menus show only the title otherwise
+		.labelStyle(.titleAndIcon)
 	}
 }
 
@@ -241,9 +249,11 @@ private struct DownloadButtons<Item>: View {
 	}
 }
 
-/// Removing downloads and removing from the library, which come last, in a section of their own.
+/// Removing downloads and removing from the library, which come last, in a section of their own, and ask first.
 /// Each is shown only when it has something to remove.
 private struct RemovalButtons: View {
+	/// What the selection holds, like "Tracks", for the alerts
+	let kind: String
 	var removeDownloads: (() async -> Void)? = nil
 	var removeFromLibrary: (() -> Void)? = nil
 	
@@ -251,14 +261,24 @@ private struct RemovalButtons: View {
 		if removeDownloads != nil || removeFromLibrary != nil {
 			Divider()
 			if let removeDownloads {
-				Button("Remove Download", role: .destructive) {
+				RemovalButton(
+					"Remove Download",
+					systemImage: "trash",
+					confirming: "Remove the Downloads of the Selected \(kind)?",
+					message: "They’re deleted from this Mac."
+				) {
 					Task {
 						await removeDownloads()
 					}
 				}
 			}
 			if let removeFromLibrary {
-				Button("Remove from Library", role: .destructive, action: removeFromLibrary)
+				RemovalButton(
+					"Remove from Library",
+					systemImage: "trash",
+					confirming: "Remove the Selected \(kind) from Your Library?",
+					action: removeFromLibrary
+				)
 			}
 		}
 	}

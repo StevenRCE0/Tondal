@@ -34,6 +34,19 @@ final class PlaylistEditingValues {
 	
 	/// What Tidal refused, told in an alert, as the confirmation dialog has closed by then
 	var failedChange: String?
+	
+	/// A removal a menu asks to confirm first, in the alert `PlaylistConfirmations` shows
+	var removal: RemovalConfirmation?
+}
+
+/// What a removal asks before it goes ahead
+struct RemovalConfirmation: Identifiable {
+	let id = UUID()
+	let title: String
+	var message: String? = nil
+	/// The alert's red button
+	let actionTitle: String
+	let action: () -> Void
 }
 
 enum PlaylistFolderSheet: Identifiable {

@@ -12,7 +12,8 @@ import OSLog
 
 private let logger = Logger(category: "PlaylistConfirmations")
 
-/// Asks before deleting a playlist or a folder, or removing an item from a playlist, in the system's confirmation dialog.
+/// Asks before deleting a playlist or a folder, or removing an item from a playlist, in the system's confirmation dialog,
+/// and before the removals the menus confirm with `RemovalButton`, in an alert.
 /// A change Tidal refuses is told in an alert, as the dialog has closed by then.
 struct PlaylistConfirmations: ViewModifier {
 	let session: Session
@@ -62,6 +63,18 @@ struct PlaylistConfirmations: ViewModifier {
 				Button("Cancel", role: .cancel) {}
 			} message: { _ in
 				Text("Its playlists and folders move to the top level.")
+			}
+			.alert(
+				Text(playlistEditingValues.removal?.title ?? ""),
+				isPresented: isPresented(\.removal),
+				presenting: playlistEditingValues.removal
+			) { removal in
+				Button(removal.actionTitle, role: .destructive, action: removal.action)
+				Button("Cancel", role: .cancel) {}
+			} message: { removal in
+				if let message = removal.message {
+					Text(message)
+				}
 			}
 			.alert(
 				Text(playlistEditingValues.failedChange ?? ""),

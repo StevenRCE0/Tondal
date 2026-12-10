@@ -60,17 +60,20 @@ struct TrackContextMenu: View {
 					Button {
 						player.add(track: track, .now)
 					} label: {
-						Text("Add Now")
+						Label("Play", systemImage: "play")
+                            .labelStyle(.titleOnly)
 					}
 					Button {
 						player.add(track: track, .next)
 					} label: {
-						Text("Add Next")
+						Label("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+							.labelStyle(.titleAndIcon)
 					}
 					Button {
 						player.add(track: track, .last)
 					} label: {
-						Text("Add Last")
+						Label("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+							.labelStyle(.titleAndIcon)
 					}
 				} else {
 					Text("Track not available")
@@ -84,7 +87,8 @@ struct TrackContextMenu: View {
 						Button {
 							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
-							Text("Go to \(artist.name)")
+							Label("Go to \(artist.name)", systemImage: "music.mic")
+								.labelStyle(.titleAndIcon)
 						}
 					}
 					Divider()
@@ -92,7 +96,8 @@ struct TrackContextMenu: View {
 				Button {
 					viewState.navigate(to: [.album(id: track.album.id, album: track.album)], from: columnID)
 				} label: {
-					Text("Go to Album")
+					Label("Go to Album", systemImage: "square.stack")
+						.labelStyle(.titleAndIcon)
 				}
 			}
 			Divider()
@@ -161,15 +166,13 @@ struct TrackContextMenu: View {
 						playlistEditingValues.playlist = playlist
 						playlistEditingValues.showRemoveTracksModal = true
 					} label: {
-						Text("Remove from Playlist…")
+						DestructiveLabel("Remove from Playlist…", systemImage: "trash")
 					}
 				}
 				if favoritesState.contains(track: track) {
-					Button(role: .destructive) {
+					RemovalButton("Remove from Library", systemImage: "trash", confirming: "Remove “\(track.title)” from Your Library?") {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(track: track)
-					} label: {
-						Text("Remove from Library")
 					}
 				}
 			}

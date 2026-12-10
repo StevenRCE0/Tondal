@@ -44,17 +44,20 @@ struct PlaylistContextMenu: View {
 				Button {
 					player.add(playlist: playlist, .now)
 				} label: {
-					Text("Add Now")
+					Label("Play", systemImage: "play")
+                        .labelStyle(.titleOnly)
 				}
 				Button {
 					player.add(playlist: playlist, .next)
 				} label: {
-					Text("Add Next")
+					Label("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+						.labelStyle(.titleAndIcon)
 				}
 				Button {
 					player.add(playlist: playlist, .last)
 				} label: {
-					Text("Add Last")
+					Label("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+						.labelStyle(.titleAndIcon)
 				}
 			}
 			Divider()
@@ -130,14 +133,12 @@ struct PlaylistContextMenu: View {
 			if isOffline || isMine || removesFromLibrary {
 				Divider()
 				if isOffline {
-					Button(role: .destructive) {
+					RemovalButton("Remove Download", systemImage: "trash", confirming: "Remove the Download of “\(playlist.title)”?", message: "It’s deleted from this Mac.") {
 						Task {
 							logger.debug("Remove from Offline")
 							await offline.remove(playlist: playlist)
 							viewState.refreshCurrentView()
 						}
-					} label: {
-						Text("Remove Download")
 					}
 				}
 				if isMine {
@@ -146,15 +147,13 @@ struct PlaylistContextMenu: View {
 						playlistEditingValues.playlist = playlist
 						playlistEditingValues.showDeleteModal = true
 					} label: {
-						Text("Delete Playlist…")
+						DestructiveLabel("Delete Playlist…", systemImage: "trash")
 					}
 				}
 				if removesFromLibrary {
-					Button(role: .destructive) {
+					RemovalButton("Remove from Library", systemImage: "trash", confirming: "Remove “\(playlist.title)” from Your Library?") {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(playlist: playlist)
-					} label: {
-						Text("Remove from Library")
 					}
 				}
 			}

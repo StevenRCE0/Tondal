@@ -37,17 +37,20 @@ struct ArtistContextMenu: View {
 			Button {
 				player.add(artist: artist, .now)
 			} label: {
-				Text("Add Now")
+				Label("Play", systemImage: "play")
+                    .labelStyle(.titleOnly)
 			}
 			Button {
 				player.add(artist: artist, .next)
 			} label: {
-				Text("Add Next")
+				Label("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+					.labelStyle(.titleAndIcon)
 			}
 			Button {
 				player.add(artist: artist, .last)
 			} label: {
-				Text("Add Last")
+				Label("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+					.labelStyle(.titleAndIcon)
 			}
 			Divider()
 			if !favoritesState.contains(artist: artist) {
@@ -120,11 +123,9 @@ struct ArtistContextMenu: View {
 			// Removing comes last, in a section of its own
 			if favoritesState.contains(artist: artist) {
 				Divider()
-				Button(role: .destructive) {
+				RemovalButton("Remove from Library", systemImage: "trash", confirming: "Remove “\(artist.name)” from Your Library?") {
 					logger.debug("Remove from Favorites")
 					favoritesState.remove(artist: artist)
-				} label: {
-					Text("Remove from Library")
 				}
 			}
 		}

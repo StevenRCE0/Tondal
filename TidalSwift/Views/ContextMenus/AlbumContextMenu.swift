@@ -46,17 +46,20 @@ struct AlbumContextMenu: View {
 					Button {
 						player.add(album: album, .now)
 					} label: {
-						Text("Add Now")
+						Label("Play", systemImage: "play")
+                            .labelStyle(.titleOnly)
 					}
 					Button {
 						player.add(album: album, .next)
 					} label: {
-						Text("Add Next")
+						Label("Add Next", systemImage: "text.line.first.and.arrowtriangle.forward")
+							.labelStyle(.titleAndIcon)
 					}
 					Button {
 						player.add(album: album, .last)
 					} label: {
-						Text("Add Last")
+						Label("Add Last", systemImage: "text.line.last.and.arrowtriangle.forward")
+							.labelStyle(.titleAndIcon)
 					}
 				} else {
 					Text("Album not available")
@@ -70,7 +73,8 @@ struct AlbumContextMenu: View {
 						Button {
 							viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
 						} label: {
-							Text("Go to \(artist.name)")
+							Label("Go to \(artist.name)", systemImage: "music.mic")
+								.labelStyle(.titleAndIcon)
 						}
 					}
 				}
@@ -140,22 +144,18 @@ struct AlbumContextMenu: View {
 			if removesDownload || removesFromLibrary {
 				Divider()
 				if removesDownload {
-					Button(role: .destructive) {
+					RemovalButton("Remove Download", systemImage: "trash", confirming: "Remove the Download of “\(album.title)”?", message: "It’s deleted from this Mac.") {
 						Task {
 							logger.debug("Remove from Offline")
 							await offline.remove(album: album)
 							viewState.refreshCurrentView()
 						}
-					} label: {
-						Text("Remove Download")
 					}
 				}
 				if removesFromLibrary {
-					Button(role: .destructive) {
+					RemovalButton("Remove from Library", systemImage: "trash", confirming: "Remove “\(album.title)” from Your Library?") {
 						logger.debug("Remove from Favorites")
 						favoritesState.remove(album: album)
-					} label: {
-						Text("Remove from Library")
 					}
 				}
 			}

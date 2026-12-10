@@ -697,11 +697,9 @@ private struct QueueExpansionPanelView: View {
 
                 Spacer()
 
-                Button("Clear", role: .destructive) {
+                Button("Clear") {
                     player.clearQueue(leavingCurrent: true)
                 }
-                // A bordered button doesn't colour a destructive one by itself
-                .foregroundStyle(.red)
                 .controlSize(.small)
                 .disabled(queueInfo.queue.count <= 1)
             }
