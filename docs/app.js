@@ -17,7 +17,7 @@ function layoutOutlineGrid() {
 	if (availW <= 0 || availH <= 0) return;
 
 	const colGap = 14;
-	const rowGap = 42;
+	const rowGap = 54;
 	const targetSquare = availW < 520 ? 105 : 165;
 
 	let cols = Math.round((availW + colGap) / (targetSquare + colGap));
@@ -173,10 +173,57 @@ document.querySelectorAll(".column-divider[data-resize-panel]").forEach((divider
 	});
 });
 
+function parseVersionParts(raw) {
+	if (!raw) return null;
+	const cleaned = raw.trim().replace(/^v/i, "").split(/[-+]/)[0];
+	if (!/^\d+(\.\d+)*$/.test(cleaned)) return null;
+	return cleaned.split(".").map((n) => Number.parseInt(n, 10));
+}
+
+function compareVersions(a, b) {
+	const partsA = parseVersionParts(a);
+	const partsB = parseVersionParts(b);
+	if (!partsA || !partsB) return null;
+
+	const len = Math.max(partsA.length, partsB.length);
+	for (let i = 0; i < len; i++) {
+		const va = partsA[i] ?? 0;
+		const vb = partsB[i] ?? 0;
+		if (va > vb) return 1;
+		if (va < vb) return -1;
+	}
+	return 0;
+}
+
+function applyVersionCheckState(currentVersion, latestTag) {
+	const tile = document.getElementById("download-tile");
+	const titleEl = document.querySelector("[data-download-title]");
+	const subtitleEl = document.querySelector("[data-download-subtitle]");
+	if (!tile || !titleEl || !subtitleEl) return;
+
+	const cmp = compareVersions(latestTag, currentVersion);
+	if (cmp === null) return;
+
+	const normalizedCurrent = currentVersion.trim().replace(/^v/i, "");
+	tile.classList.remove("is-up-to-date", "is-update-available");
+
+	if (cmp > 0) {
+		tile.classList.add("is-update-available");
+		titleEl.textContent = "Newer Version";
+		subtitleEl.textContent = `${normalizedCurrent} → ${latestTag}`;
+	} else {
+		tile.classList.add("is-up-to-date");
+		titleEl.textContent = "Up to Date";
+		subtitleEl.textContent = `v${normalizedCurrent}`;
+	}
+}
+
 // Keep DMG download links synced with the latest published GitHub release
 async function syncLatestDmgLink() {
 	const links = document.querySelectorAll("[data-dmg-link]");
 	if (links.length === 0) return;
+
+	const checkVersion = new URLSearchParams(window.location.search).get("checkVersion");
 
 	try {
 		const res = await fetch("https://api.github.com/repos/StevenRCE0/Tondal/releases/latest", {
@@ -197,6 +244,10 @@ async function syncLatestDmgLink() {
 			document.querySelectorAll("[data-dmg-label]").forEach((el) => {
 				el.textContent = `Download Tondal ${release.tag_name} (.dmg)`;
 			});
+
+			if (checkVersion) {
+				applyVersionCheckState(checkVersion, release.tag_name);
+			}
 		}
 	} catch {
 		// Keep the build-time DMG link if offline or rate-limited

@@ -280,11 +280,69 @@ dd {
 }
 
 .download-square {
+	position: relative;
 	overflow: hidden;
 	border-color: rgba(0, 0, 0, 0.14);
 	transition:
 		border-color 150ms ease,
 		box-shadow 150ms ease;
+}
+
+.download-square::before,
+.download-square::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity 200ms ease;
+}
+
+.download-item.is-up-to-date .download-cover,
+.download-item.is-update-available .download-cover {
+	display: none;
+}
+
+.download-item.is-up-to-date .download-square {
+	border-color: rgba(22, 163, 74, 0.45);
+}
+
+.download-item.is-up-to-date .download-square::before {
+	background: rgba(22, 163, 74, 0.08);
+	opacity: 1;
+}
+
+.download-item.is-up-to-date .download-square::after {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M8.5 14.5l3.6 3.6 7.4-7.8' fill='none' stroke='%2315803d' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	background-size: 28px 28px;
+	background-repeat: repeat;
+	opacity: 0.22;
+}
+
+.download-item.is-up-to-date .download-title {
+	color: #15803d;
+	font-weight: 500;
+}
+
+.download-item.is-update-available .download-square {
+	border-color: rgba(0, 102, 204, 0.5);
+}
+
+.download-item.is-update-available .download-square::before {
+	background: rgba(0, 102, 204, 0.09);
+	opacity: 1;
+}
+
+.download-item.is-update-available .download-square::after {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M14 20V8m0 0l-4.5 4.5M14 8l4.5 4.5' fill='none' stroke='%230066cc' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+	background-size: 28px 28px;
+	background-repeat: repeat;
+	opacity: 0.24;
+}
+
+.download-item.is-update-available .download-title {
+	color: var(--accent);
+	font-weight: 500;
 }
 
 .download-item:hover .download-square {
@@ -312,20 +370,14 @@ dd {
 .download-title {
 	font-size: 13px;
 	font-weight: 400;
-	line-height: 1.28;
+	line-height: 1.24;
 	color: var(--fg-primary);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 .download-subtitle {
 	font-size: 12px;
-	line-height: 1.25;
+	line-height: 1.24;
 	color: var(--fg-secondary);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 
 /* =========================================================

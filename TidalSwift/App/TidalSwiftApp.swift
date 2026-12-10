@@ -953,10 +953,19 @@ final class TidalSwiftAppModel {
             ArtworkCache.shared.clearCache()
         }
     }
+
+    var checkUpdateURL: URL? {
+        var components = URLComponents(string: "https://tondal.rcex.live")
+        if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !version.isEmpty {
+            components?.queryItems = [URLQueryItem(name: "checkVersion", value: version)]
+        }
+        return components?.url
+    }
 }
 
 private struct TidalSwiftCommands: Commands {
     let appModel: TidalSwiftAppModel
+    @Environment(\.openURL) private var openURL
     @FocusedValue(\.searchFieldFocus) private var searchFieldFocus
 
     /// Only the Hi-Res login gets Max and the Low qualities, so without it they stay visible, but disabled
@@ -973,6 +982,15 @@ private struct TidalSwiftCommands: Commands {
     }
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Divider()
+            Button("Check for update online...") {
+                if let url = appModel.checkUpdateURL {
+                    openURL(url)
+                }
+            }
+        }
+
         #if canImport(AppKit)
             CommandGroup(replacing: .appTermination) {
                 Button("Quit TidalSwift") {
