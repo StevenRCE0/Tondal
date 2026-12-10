@@ -16,22 +16,23 @@ extension ViewState {
 		}
 		guard let mixId = view.mix?.id else {
 			view.loadingState = .error
-			replaceCurrentView(with: view)
+			replaceColumn(with: view)
 			return
 		}
 		
 		view.tracks = cache.mixTracks[mixId]
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
-			await refreshMix()
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
+			await refreshMix(columnID: columnID)
 		}
 	}
 	
-	private func refreshMix() async {
-		guard var view = stack.last else {
+	private func refreshMix(columnID: String) async {
+		// Its own column, as others may have opened after it meanwhile
+		guard var view = self.view(id: columnID) else {
 			return
 		}
 		
@@ -53,6 +54,6 @@ extension ViewState {
 			view.loadingState = .error
 		}
 		
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }

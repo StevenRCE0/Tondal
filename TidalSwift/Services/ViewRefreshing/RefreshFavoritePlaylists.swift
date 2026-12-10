@@ -13,10 +13,10 @@ extension ViewState {
 	/// The favorite playlists, at the root or in the folder of the current view
 	func favoritePlaylists() {
 		let folder = stack.last?.viewType == .playlistFolder ? stack.last?.folder : nil
-		replaceCurrentView(with: cachedFavoritePlaylistsView(folder: folder, loadingState: .loading))
+		let view = cachedFavoritePlaylistsView(folder: folder, loadingState: .loading)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
+		startRefresh(of: view.id) { [self] in
 			await refreshFavoritePlaylists(folder: folder)
 		}
 	}
@@ -34,7 +34,7 @@ extension ViewState {
 	private func refreshFavoritePlaylists(folder: PlaylistFolder?) async {
 		let loaded = await loadPlaylistFolders()
 		guard !Task.isCancelled else { return }
-		replaceCurrentView(with: cachedFavoritePlaylistsView(folder: folder, loadingState: loaded ? .successful : .error))
+		replaceColumn(with: cachedFavoritePlaylistsView(folder: folder, loadingState: loaded ? .successful : .error))
 	}
 	
 	/// Loads the favorite playlists into the library, with their folders into the cache if possible.
@@ -59,7 +59,7 @@ extension ViewState {
 		await loadPlaylistFolders()
 		if stack.last?.viewType == .favoritePlaylists || stack.last?.viewType == .playlistFolder {
 			let folder = stack.last?.viewType == .playlistFolder ? stack.last?.folder : nil
-			replaceCurrentView(with: cachedFavoritePlaylistsView(folder: folder, loadingState: .successful))
+			replaceColumn(with: cachedFavoritePlaylistsView(folder: folder, loadingState: .successful))
 		}
 	}
 }

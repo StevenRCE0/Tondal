@@ -14,10 +14,10 @@ extension ViewState {
 		var view = TidalSwiftView(viewType: .myMixes)
 		view.mixes = cache.mixes
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
 			await refreshMyMixes()
 		}
 	}
@@ -36,6 +36,6 @@ extension ViewState {
 			view.loadingState = .error
 		}
 		
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }

@@ -16,29 +16,30 @@ extension ViewState {
 		}
 		guard let playlist = stack.last?.playlist else {
 			view.loadingState = .error
-			replaceCurrentView(with: view)
+			replaceColumn(with: view)
 			return
 		}
 		
 		view.setPlaylistItems(cache.playlistItems[playlist.id])
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
-			await refreshPlaylist()
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
+			await refreshPlaylist(columnID: columnID)
 		}
 	}
 	
-	private func refreshPlaylist() async {
-		guard var view = stack.last else {
+	private func refreshPlaylist(columnID: String) async {
+		// Its own column, as others may have opened after it meanwhile
+		guard var view = self.view(id: columnID) else {
 			return
 		}
 		
-		guard let playlist = stack.last?.playlist else {
+		guard let playlist = view.playlist else {
 			guard !Task.isCancelled else { return }
 			view.loadingState = .error
-			replaceCurrentView(with: view)
+			replaceColumn(with: view)
 			return
 		}
 		
@@ -54,7 +55,7 @@ extension ViewState {
 		}
 		
 		guard !Task.isCancelled else { return }
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }
 

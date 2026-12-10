@@ -14,10 +14,10 @@ extension ViewState {
 		var view = TidalSwiftView(viewType: .newReleases)
 		view.albums = cache.newReleases
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
 			await refreshNewReleases()
 		}
 	}
@@ -36,6 +36,6 @@ extension ViewState {
 			view.loadingState = .error
 		}
 		
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }

@@ -17,11 +17,11 @@ extension ViewState {
 		
 		view.searchResponse = cache.searchResponses[searchTerm]
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
 		let term = searchTerm
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
 			await refreshSearch(searchTerm: term)
 		}
 	}
@@ -34,7 +34,6 @@ extension ViewState {
 			return
 		}
 		lastSearchTerm = searchTerm
-		refreshTask?.cancel()
 		
 		search()
 	}
@@ -53,6 +52,6 @@ extension ViewState {
 			view.loadingState = .error
 		}
 		
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }

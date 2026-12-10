@@ -14,10 +14,10 @@ extension ViewState {
 		var view = TidalSwiftView(viewType: .favoriteVideos)
 		view.videos = cache.favoriteVideos
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
 			await refreshFavoriteVideos()
 		}
 	}
@@ -29,6 +29,6 @@ extension ViewState {
 		var view = TidalSwiftView(viewType: .favoriteVideos)
 		view.videos = cache.favoriteVideos
 		view.loadingState = loaded ? .successful : .error
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }

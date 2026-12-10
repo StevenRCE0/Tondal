@@ -298,22 +298,15 @@ private struct TopView: View {
                 .zIndex(10)
             List(selection: $selection) {
                 Section(header: Text("News")) {
-                    SidebarRow(title: "New Releases", systemImage: "sparkles", iconCenterX: $sidebarIconCenterX)
-                        .tag(ViewType.newReleases)
-                    SidebarRow(title: "My Mixes", systemImage: "square.stack", iconCenterX: $sidebarIconCenterX)
-                        .tag(ViewType.myMixes)
+                    row("New Releases", systemImage: "sparkles", viewType: .newReleases)
+                    row("My Mixes", systemImage: "square.stack", viewType: .myMixes)
                 }
                 Section(header: Text("Library")) {
-                    SidebarRow(title: "Albums", systemImage: "opticaldisc", iconCenterX: $sidebarIconCenterX)
-                    .tag(ViewType.favoriteAlbums)
-                    SidebarRow(title: "Artists", systemImage: "mic", iconCenterX: $sidebarIconCenterX)
-                    .tag(ViewType.favoriteArtists)
-                    SidebarRow(title: "Playlists", systemImage: "music.note.list", iconCenterX: $sidebarIconCenterX)
-                    .tag(ViewType.favoritePlaylists)
-                    SidebarRow(title: "Tracks", systemImage: "music.note", iconCenterX: $sidebarIconCenterX)
-                    .tag(ViewType.favoriteTracks)
-                    SidebarRow(title: "Videos", systemImage: "film", iconCenterX: $sidebarIconCenterX)
-                    .tag(ViewType.favoriteVideos)
+                    row("Albums", systemImage: "opticaldisc", viewType: .favoriteAlbums)
+                    row("Artists", systemImage: "mic", viewType: .favoriteArtists)
+                    row("Playlists", systemImage: "music.note.list", viewType: .favoritePlaylists)
+                    row("Tracks", systemImage: "music.note", viewType: .favoriteTracks)
+                    row("Videos", systemImage: "film", viewType: .favoriteVideos)
                 }
             }
             .listStyle(.sidebar)
@@ -330,6 +323,20 @@ private struct TopView: View {
                 }
             }
         }
+    }
+
+    private func row(_ title: String, systemImage: String, viewType: ViewType) -> some View {
+        SidebarRow(title: title, systemImage: systemImage, iconCenterX: $sidebarIconCenterX)
+            .tag(viewType)
+            // A click on the view shown already goes back to its first column.
+            // The list doesn't report it, as its selection stays the same.
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    if selection == viewType, viewState.stack.count > 1 {
+                        viewState.scrollRequest = ColumnScrollRequest(columnID: nil)
+                    }
+                }
+            )
     }
 }
 
@@ -352,6 +359,8 @@ private struct SidebarRow: View {
             Text(title)
             Spacer(minLength: 4)
         }
+        // The whole row, so a click beside the title is seen as well
+        .contentShape(.rect)
     }
 }
 
@@ -764,14 +773,23 @@ private struct DetailView: View {
 
     /// New, and before a column that was shown already, as the stack grew.
     /// Columns opened together at the end aren't, as nothing after them moves.
+    /// Nor are columns before the one the columns scroll to, as growing after the scroll would push it away.
     /// Checked while the stack is shown for the first time, before `collapseInsertedColumns(_:)` notes it.
     private func isInsertedInMiddle(_ item: TidalSwiftView) -> Bool {
         guard !shownColumnIDs.isEmpty,
             viewState.stack.count > shownColumnIDs.count,
             !shownColumnIDs.contains(item.id),
-            let index = viewState.index(ofColumn: item.id)
+            let index = viewState.index(ofColumn: item.id),
+            index >= scrollTargetIndex ?? 0
         else { return false }
         return viewState.stack[(index + 1)...].contains { shownColumnIDs.contains($0.id) }
+    }
+
+    /// Where the columns scroll to on request, which a navigation makes along with changing the stack
+    private var scrollTargetIndex: Int? {
+        guard let request = viewState.scrollRequest else { return nil }
+        guard let columnID = request.columnID else { return 0 }
+        return viewState.index(ofColumn: columnID)
     }
 
     /// A column inserted in the middle loads first, then the columns scroll to it, then its space grows: see `growCollapsedColumns()`
@@ -961,8 +979,21 @@ private struct HorizontalColumnScrollModifier: ViewModifier {
                     return
                 }
 
+                // Opened in place, as by the arrow keys in a collection, so the columns stay where they are
+                if isExplicitRequest, let request = scrollRequest, !request.scrolls {
+                    lastHandledRequest = request
+                    lastScrolledColumnIDs = columnIDs
+                    onScrolled()
+                    return
+                }
+
+                // Back to the first column, as from the sidebar or the search. It shows its content while it reloads,
+                // and stays loading for good when a navigation cancelled its reload, so it isn't waited for.
+                let scrollsToStart = isExplicitRequest && scrollRequest?.columnID == nil
+
                 // Wait for the target column's metadata/info to finish loading (ignoring image assets) before scrolling.
-                if loadingStates.indices.contains(targetIndex),
+                if !scrollsToStart,
+                    loadingStates.indices.contains(targetIndex),
                     loadingStates[targetIndex] == .loading
                 {
                     return
@@ -981,7 +1012,12 @@ private struct HorizontalColumnScrollModifier: ViewModifier {
 
                 let targetID = columnIDs[targetIndex]
                 withAnimation(.easeOut(duration: duration)) {
-                    scrollPosition.scrollTo(id: targetID, anchor: anchor)
+                    if scrollsToStart {
+                        // To the first column by its ID, a column already partly visible stays where it is
+                        scrollPosition.scrollTo(edge: .leading)
+                    } else {
+                        scrollPosition.scrollTo(id: targetID, anchor: anchor)
+                    }
                 } completion: {
                     if isExplicitRequest {
                         onScrolled()

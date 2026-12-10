@@ -140,6 +140,8 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 struct ColumnScrollRequest: Equatable {
 	/// The view's ID of the column to scroll to, nil for the first column
 	let columnID: String?
+	/// Without, the columns stay where they are, as for a column opened in place by the arrow keys
+	var scrolls = true
 	let token = UUID()
 }
 
@@ -156,14 +158,21 @@ final class ViewState {
 	var searchTerm: String = ""
 	var collectionFilterText: String = ""
 	var newReleasesIncludeEps: Bool = false
-	var stack: [TidalSwiftView] = [] { didSet { hasUnsavedChanges = true } }
+	var stack: [TidalSwiftView] = [] {
+		didSet {
+			hasUnsavedChanges = true
+			cancelRefreshesOfClosedColumns()
+		}
+	}
 	var savedBrowseStack: [TidalSwiftView]? = nil
 	var scrollRequest: ColumnScrollRequest? = nil
 	var history: [TidalSwiftView] = []
 	@ObservationIgnored var maxHistoryItems: Int = 100
 	
-	@ObservationIgnored var refreshTask: Task<Void, Never>?
-	/// The navigation whose new columns are loading, which a later one replaces
+	/// The columns refreshing in the background, by their view's ID
+	@ObservationIgnored private var refreshTasks: [String: Task<Void, Never>] = [:]
+	/// The navigation whose new columns are loading, which a later one replaces,
+	/// as does a change of the columns by the user. Columns updating themselves, as when they load or follow the player, don't.
 	@ObservationIgnored private var pendingNavigation: UUID?
 	@ObservationIgnored var lastSearchTerm: String = ""
 	
@@ -194,9 +203,32 @@ final class ViewState {
 		return stack.lastIndex { $0.id == columnID }
 	}
 	
+	/// Before the user changes the columns, which the navigation still loading no longer fits.
+	/// The columns' own refreshes go on, unless the change closes them.
+	private func cancelPendingNavigation() {
+		pendingNavigation = nil
+	}
+	
+	/// Refreshes a column in the background. Another refresh of it replaces this one, and closing it cancels it,
+	/// so its loading state is never left behind by a change of the other columns.
+	func startRefresh(of columnID: String, _ operation: @escaping @MainActor () async -> Void) {
+		refreshTasks[columnID]?.cancel()
+		refreshTasks[columnID] = Task {
+			await operation()
+		}
+	}
+	
+	private func cancelRefreshesOfClosedColumns() {
+		guard !refreshTasks.isEmpty else { return }
+		let columnIDs = Set(stack.map(\.id))
+		for columnID in refreshTasks.keys where !columnIDs.contains(columnID) {
+			refreshTasks.removeValue(forKey: columnID)?.cancel()
+		}
+	}
+	
 	/// - Parameter columnID: The column it's pushed from, whose later columns go
 	func push(view: TidalSwiftView, fromColumn columnID: String? = nil) {
-		refreshTask?.cancel()
+		cancelPendingNavigation()
 		if let columnIndex = index(ofColumn: columnID) {
 			stack.removeLast(stack.count - 1 - columnIndex)
 		} else if view.viewType == .track, stack.last?.viewType == .track {
@@ -256,116 +288,157 @@ final class ViewState {
 				return view
 			}
 		}
+		
+		/// Whether the stack shows it, or for an album one of its artists, so the navigation continues from the columns shown
+		func isRelated(to stack: [TidalSwiftView]) -> Bool {
+			if stack.contains(where: matches) {
+				return true
+			}
+			if case .album(_, let album) = self, let artistIds = album?.artists?.map(\.id) {
+				return stack.contains { $0.viewType == .artist && $0.artist.map { artistIds.contains($0.id) } == true }
+			}
+			return false
+		}
 	}
 	
-	/// Tail-matches, replaces by tier, or inserts/appends a sequence of hierarchy targets in one pass,
-	/// loads any newly placed nodes, and scrolls to the first target matching `scrollTo` (or the last target if nil).
-	/// When `from` is set and all targets have a higher-level (smaller) tier than the source column
-	/// (leaf -> higher-level navigation), intermediate pages are inserted/replaced without resetting from Tier 1.
+	/// Opens a sequence of hierarchy targets in one pass and scrolls to the last.
+	///
+	/// Each target goes to the column already showing it, replaces the column of its tier,
+	/// or is inserted before the first column of a lower level. Unless a target relates to the columns shown,
+	/// the columns from tier 1 on are closed first, and so are the ones below the deepest target.
+	/// When all targets have a higher level (smaller tier) than the source column (leaf -> higher-level navigation),
+	/// nothing is closed, and the targets are inserted or replaced in the path to it.
+	/// The columns placed new load together, and the stack changes once they have.
+	/// - Parameters:
+	///   - openFirstTrackAsNowPlaying: Also opens the last target's first track as playing
+	///   - scrollsToTarget: Without, the columns stay where they are, as when the arrow keys open the next item in place
 	func navigate(
 		to targets: [NavigationTarget],
 		openFirstTrackAsNowPlaying: Bool = false,
 		from sourceColumnID: String? = nil,
-		scrollTo: ((NavigationTarget) -> Bool)? = nil
+		scrollsToTarget: Bool = true
 	) {
-		guard !targets.isEmpty else { return }
-		refreshTask?.cancel()
-		// Positions only count within this one change of the stack
-		let sourceColumn = index(ofColumn: sourceColumnID)
+		guard let lastTarget = targets.last else { return }
 		
-		var effectiveTargets = targets
-		if openFirstTrackAsNowPlaying,
-		   let lastTarget = targets.last,
-		   lastTarget.tier < 3,
-		   let firstTrack = stack.last(where: { lastTarget.matches($0) })?.tracks?.first {
-			effectiveTargets.append(.track(firstTrack, isNowPlaying: true))
+		var targets = targets
+		// The first track is known once the last target has loaded, unless it's shown already
+		var opensFirstTrackAfterLoading = false
+		if openFirstTrackAsNowPlaying, lastTarget.tier < 3 {
+			if let firstTrack = stack.last(where: lastTarget.matches)?.tracks?.first {
+				targets.append(.track(firstTrack, isNowPlaying: true))
+			} else {
+				opensFirstTrackAfterLoading = true
+			}
 		}
 		
-		let isLeafToHigherLevel: Bool = {
-			guard let sourceColumn, stack.indices.contains(sourceColumn) else { return false }
-			let sourceTier = stack[sourceColumn].viewType.tier
-			return effectiveTargets.allSatisfy { $0.tier < sourceTier }
-		}()
-		let minTier = effectiveTargets.map(\.tier).min() ?? 1
-		let maxTier = effectiveTargets.map(\.tier).max() ?? 3
-		let sourceTier = sourceColumn.flatMap { stack.indices.contains($0) ? stack[$0].viewType.tier : nil }
+		let sourceTier = index(ofColumn: sourceColumnID).map { stack[$0].viewType.tier }
+		let isLeafToHigherLevel = sourceTier.map { sourceTier in targets.allSatisfy { $0.tier < sourceTier } } ?? false
+		/// Whether closing or replacing the columns from this tier on can be undone with Snap Back
+		let snapsBack = { (tier: Int) in !isLeafToHigherLevel && sourceTier.map { tier <= $0 } ?? true }
+		var savesBrowseStack = false
 		// Worked out on a copy, which replaces the stack at once when the new columns have loaded,
 		// so the columns shown stay in their slots until then instead of emptying them in between
 		var newStack = stack
 		if !isLeafToHigherLevel {
-			if minTier <= 2 {
-				let hasAnyMatch = effectiveTargets.contains { target in
-					if newStack.contains(where: { target.matches($0) }) { return true }
-					if case .album(_, let album) = target,
-					   let artistIds = album?.artists?.map(\.id),
-					   newStack.contains(where: { $0.viewType == .artist && ($0.artist.map { artistIds.contains($0.id) } ?? false) }) {
-						return true
-					}
-					return false
-				}
-				if !hasAnyMatch, newStack.contains(where: { $0.viewType.tier >= 1 }) {
-					if sourceTier == nil || minTier <= sourceTier! {
-						savedBrowseStack = stack
-					}
-					newStack.removeAll { $0.viewType.tier >= 1 }
-				}
+			let minTier = targets.map(\.tier).min() ?? 1
+			let maxTier = targets.map(\.tier).max() ?? 3
+			if minTier <= 2,
+			   !targets.contains(where: { $0.isRelated(to: newStack) }),
+			   newStack.contains(where: { $0.viewType.tier >= 1 }) {
+				savesBrowseStack = snapsBack(minTier)
+				newStack.removeAll { $0.viewType.tier >= 1 }
 			}
-			if !openFirstTrackAsNowPlaying, newStack.contains(where: { $0.viewType.tier > maxTier }) {
+			// The first track opened after loading replaces the track column instead
+			if !openFirstTrackAsNowPlaying {
 				newStack.removeAll { $0.viewType.tier > maxTier }
 			}
 		}
 		
-		var scrollIndex: Int?
-		/// The columns placed new, which load together
+		var targetIndex = 0
 		var newNodes: [PlacedNode] = []
-		
-		for (index, target) in effectiveTargets.enumerated() {
-			let shouldOpenFirstTrack = openFirstTrackAsNowPlaying && index == effectiveTargets.count - 1 && target.tier < 3
-			
-			let placedIndex: Int
-			if let existingIndex = newStack.lastIndex(where: { target.matches($0) }) {
+		var placedColumnIDs: Set<String> = []
+		for (index, target) in targets.enumerated() {
+			if let existingIndex = newStack.lastIndex(where: target.matches) {
 				if case .track(_, let isNowPlaying) = target, isNowPlaying {
 					newStack[existingIndex].isNowPlaying = true
 				}
-				placedIndex = existingIndex
-			} else {
-				let newView = target.makeView()
-				if let replaceIndex = newStack.lastIndex(where: { $0.viewType.tier == target.tier }) {
-					if !isLeafToHigherLevel, sourceTier == nil || target.tier <= sourceTier! {
-						savedBrowseStack = stack
-					}
-					newStack[replaceIndex] = newView
-					placedIndex = replaceIndex
-				} else {
-					let insertIndex = newStack.firstIndex(where: { $0.viewType.tier > target.tier }) ?? newStack.count
-					newStack.insert(newView, at: insertIndex)
-					placedIndex = insertIndex
-				}
-				
-				if newView.viewType != .search && newView.viewType != .track {
-					addToHistory(newView)
-				}
-				newNodes.append(PlacedNode(target: target, opensFirstTrack: shouldOpenFirstTrack))
+				targetIndex = existingIndex
+				continue
 			}
-			
-			if let scrollTo {
-				if scrollIndex == nil && scrollTo(target) {
-					scrollIndex = placedIndex
-				}
-			} else {
-				scrollIndex = placedIndex
+			let view = target.makeView()
+			let placement = Self.place(view, in: &newStack)
+			placedColumnIDs.insert(view.id)
+			if placement.replaced, snapsBack(target.tier) {
+				savesBrowseStack = true
 			}
+			if view.viewType != .track {
+				addToHistory(view)
+			}
+			// A track's column is ready once placed
+			if target.tier < 3 {
+				newNodes.append(PlacedNode(
+					target: target,
+					opensFirstTrack: opensFirstTrackAfterLoading && index == targets.count - 1
+				))
+			}
+			targetIndex = placement.index
 		}
 		
+		let scrollRequest = ScrollTarget(index: targetIndex, scrolls: scrollsToTarget)
 		if newNodes.isEmpty {
-			pendingNavigation = nil
-			stack = newStack
-			if let scrollIndex {
-				scrollRequest = ColumnScrollRequest(columnID: newStack[scrollIndex].id)
-			}
+			show(newStack, scrollingTo: scrollRequest, savingBrowseStack: savesBrowseStack)
 		} else {
-			loadNodes(newNodes, into: newStack, scrollingTo: scrollIndex)
+			load(
+				newNodes,
+				into: newStack,
+				placing: placedColumnIDs,
+				scrollingTo: scrollRequest,
+				savingBrowseStack: savesBrowseStack
+			)
 		}
+	}
+	
+	/// Puts a new column in its tier's place: instead of the column of the same tier, or before the first of a lower level
+	/// - Returns: Where it is, and whether it replaced a column
+	private static func place(_ view: TidalSwiftView, in stack: inout [TidalSwiftView]) -> (index: Int, replaced: Bool) {
+		let tier = view.viewType.tier
+		if let index = stack.lastIndex(where: { $0.viewType.tier == tier }) {
+			stack[index] = view
+			return (index, true)
+		}
+		let index = stack.firstIndex { $0.viewType.tier > tier } ?? stack.count
+		stack.insert(view, at: index)
+		return (index, false)
+	}
+	
+	/// Shows the track as playing in its column, opening the column if needed
+	/// - Returns: Where the column is
+	private static func openAsNowPlaying(_ track: Track, in stack: inout [TidalSwiftView]) -> Int {
+		let target = NavigationTarget.track(track, isNowPlaying: true)
+		if let index = stack.lastIndex(where: target.matches) {
+			stack[index].isNowPlaying = true
+			return index
+		}
+		return place(target.makeView(), in: &stack).index
+	}
+	
+	/// A navigation's target column
+	private struct ScrollTarget {
+		/// In the navigation's stack
+		var index: Int
+		/// Whether the columns scroll to it
+		let scrolls: Bool
+	}
+	
+	/// Replaces the stack with a navigation's, along with the request to scroll to its target,
+	/// so the columns scroll once they're shown
+	private func show(_ newStack: [TidalSwiftView], scrollingTo target: ScrollTarget, savingBrowseStack: Bool) {
+		pendingNavigation = nil
+		if savingBrowseStack {
+			savedBrowseStack = stack
+		}
+		stack = newStack
+		scrollRequest = ColumnScrollRequest(columnID: newStack[target.index].id, scrolls: target.scrolls)
 	}
 	
 	/// Keeps the song info column's "Now Playing" mode in step with the player.
@@ -390,78 +463,87 @@ final class ViewState {
 		}
 	}
 	
+	/// A column a navigation placed new, which loads before it's shown
+	private struct PlacedNode {
+		let target: NavigationTarget
+		/// Opens its first track as playing once it has loaded
+		let opensFirstTrack: Bool
+	}
+	
 	/// A column's loaded content, written to it once all columns of the navigation have loaded
 	private struct LoadedNode {
 		let matches: (TidalSwiftView) -> Bool
 		let apply: (inout TidalSwiftView) -> Void
 	}
 	
-	/// A column a navigation placed new
-	private struct PlacedNode {
-		let target: NavigationTarget
-		let opensFirstTrack: Bool
-	}
-	
-	/// The columns one navigation opens, while they load
-	private final class NodeBatch {
-		let nodes: [PlacedNode]
-		var loaded: [LoadedNode?]
+	/// The loaded content of a navigation's new columns, filled in by the tasks loading them
+	private final class LoadedNodes {
+		var nodes: [LoadedNode?]
 		
-		init(_ nodes: [PlacedNode]) {
-			self.nodes = nodes
-			self.loaded = Array(repeating: nil, count: nodes.count)
+		init(count: Int) {
+			nodes = Array(repeating: nil, count: count)
 		}
 	}
 	
-	/// Loads the columns together and shows them at once, so they don't appear one by one as each finishes
 	/// Loads the new columns together, then shows the navigation's stack at once with them,
 	/// so they don't appear one by one and the columns shown before keep their slots meanwhile.
 	/// - Parameters:
 	///   - newStack: The stack the navigation worked out, with the new columns not loaded yet
-	///   - scrollIndex: In `newStack`, the column to scroll to once it's shown
-	private func loadNodes(_ nodes: [PlacedNode], into newStack: [TidalSwiftView], scrollingTo scrollIndex: Int?) {
-		let batch = NodeBatch(nodes)
+	///   - placedColumnIDs: Of the columns the navigation placed in `newStack`
+	///   - target: The column to scroll to, unless a first track opens
+	private func load(
+		_ nodes: [PlacedNode],
+		into newStack: [TidalSwiftView],
+		placing placedColumnIDs: Set<String>,
+		scrollingTo target: ScrollTarget,
+		savingBrowseStack: Bool
+	) {
 		let navigation = UUID()
 		pendingNavigation = navigation
-		let shownColumnIDs = stack.map(\.id)
 		Task {
-			// Each loads in its own task, all at the same time, and the columns show once the last one is done
-			let loads = batch.nodes.indices.map { index in
+			let loaded = LoadedNodes(count: nodes.count)
+			// Each loads in its own task, all at the same time
+			let loads = nodes.indices.map { index in
 				Task {
-					batch.loaded[index] = await loadedNode(for: batch.nodes[index].target)
+					loaded.nodes[index] = await loadedNode(for: nodes[index].target)
 				}
 			}
 			for load in loads {
 				await load.value
 			}
 			// Another navigation, or other columns chosen meanwhile, replaced this one
-			guard pendingNavigation == navigation, stack.map(\.id) == shownColumnIDs else { return }
-			pendingNavigation = nil
+			guard pendingNavigation == navigation else { return }
 			
 			var updatedStack = newStack
-			var newColumnIDs: Set<String> = []
-			var firstTrackToOpen: (track: Track, columnID: String)?
-			for (node, loadedNode) in zip(batch.nodes, batch.loaded) {
+			var newColumnIDs = placedColumnIDs
+			var firstTrack: Track?
+			for (node, loadedNode) in zip(nodes, loaded.nodes) {
 				guard let loadedNode, let index = updatedStack.lastIndex(where: loadedNode.matches) else { continue }
 				loadedNode.apply(&updatedStack[index])
 				newColumnIDs.insert(updatedStack[index].id)
-				if node.opensFirstTrack, let firstTrack = updatedStack[index].tracks?.first {
-					firstTrackToOpen = (firstTrack, updatedStack[index].id)
+				if node.opensFirstTrack {
+					firstTrack = updatedStack[index].tracks?.first
 				}
 			}
-			// The columns kept from before may have loaded meanwhile
+			// The columns kept from before may have loaded meanwhile,
+			// and a Now Playing column may have followed the player to another track
 			let currentColumns = Dictionary(stack.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+			let nowPlayingColumn = stack.last { $0.viewType == .track && $0.isNowPlaying }
 			for index in updatedStack.indices where !newColumnIDs.contains(updatedStack[index].id) {
 				if var current = currentColumns[updatedStack[index].id] {
 					current.isNowPlaying = updatedStack[index].isNowPlaying
 					updatedStack[index] = current
+				} else if updatedStack[index].viewType == .track, updatedStack[index].isNowPlaying, let nowPlayingColumn {
+					updatedStack[index] = nowPlayingColumn
 				}
 			}
-			
-			stack = updatedStack
-			if let scrollIndex, updatedStack.indices.contains(scrollIndex) {
-				scrollRequest = ColumnScrollRequest(columnID: updatedStack[scrollIndex].id)
+			// In the same change of the stack, so the columns scroll once, to it
+			var target = target
+			if let firstTrack {
+				target.index = Self.openAsNowPlaying(firstTrack, in: &updatedStack)
 			}
+			
+			show(updatedStack, scrollingTo: target, savingBrowseStack: savingBrowseStack)
 			for node in nodes {
 				// Shown below the rest, so it fills in once the column is there
 				if case .artist(let artistId, _) = node.target {
@@ -469,9 +551,6 @@ final class ViewState {
 						await loadArtistDetails(artistId: artistId)
 					}
 				}
-			}
-			if let firstTrackToOpen {
-				navigate(to: [.track(firstTrackToOpen.track, isNowPlaying: true)], from: firstTrackToOpen.columnID)
 			}
 		}
 	}
@@ -565,7 +644,7 @@ final class ViewState {
 	
 	func snapBack() {
 		guard let saved = savedBrowseStack else { return }
-		refreshTask?.cancel()
+		cancelPendingNavigation()
 		stack = saved
 		savedBrowseStack = nil
 		if !saved.isEmpty {
@@ -582,13 +661,13 @@ final class ViewState {
 			pop()
 			return
 		}
-		refreshTask?.cancel()
+		cancelPendingNavigation()
 		stack.removeLast(stack.count - columnIndex)
 	}
 	
 	func removeColumn(_ columnID: String?) {
 		guard stack.count > 1, let index = index(ofColumn: columnID) else { return }
-		refreshTask?.cancel()
+		cancelPendingNavigation()
 		stack.remove(at: index)
 	}
 	
@@ -602,7 +681,7 @@ final class ViewState {
 			}
 		}
 		if let index {
-			refreshTask?.cancel()
+			cancelPendingNavigation()
 			stack.removeLast(stack.count - 1 - index)
 			refreshCurrentView()
 		} else if let folder {
@@ -614,11 +693,13 @@ final class ViewState {
 	
 	func pop() {
 		guard stack.count > 1 else { return }
+		cancelPendingNavigation()
 		stack.removeLast()
 		refreshCurrentView()
 	}
 	
 	func clearStack() {
+		cancelPendingNavigation()
 		savedBrowseStack = nil
 		stack.removeAll()
 	}

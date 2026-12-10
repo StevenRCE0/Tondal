@@ -13,10 +13,8 @@ import OSLog
 private let logger = Logger(category: "ViewRefreshing")
 
 extension ViewState {
+	/// Reloads the last column. A refresh of it still running is replaced.
 	func refreshCurrentView() {
-		refreshTask?.cancel()
-		refreshTask = nil
-		
 		switch stack.last?.viewType {
 		case .search:
 			search()
@@ -53,39 +51,31 @@ extension ViewState {
 		}
 	}
 	
-	// Only replaces if actually different
-	// Also replaces View in History
-	func replaceCurrentView(with view: TidalSwiftView) {
-		logger.debug("replaceCurrentView(): \(self.stack.last?.viewType.rawValue ?? "nil")")
-		guard let current = stack.last else {
-			logger.error("replaceCurrentView(): Stack is empty, but shouldn't at this point. Aborting.")
+	/// Writes a column's loaded content to it, wherever it is among the columns, as others may have opened after it.
+	/// Only if it changed, and not once the column is closed. Also updates the column in the history.
+	func replaceColumn(with view: TidalSwiftView) {
+		guard let index = stack.lastIndex(where: { $0.id == view.id }) else {
+			logger.debug("replaceColumn(): \(view.viewType.rawValue) isn't shown anymore, so it's not replaced")
 			return
 		}
+		let current = stack[index]
 		if current.loadingState == view.loadingState,
 		   current.tracks?.count == view.tracks?.count,
 		   current.albums?.count == view.albums?.count,
 		   current.playlistItems?.count == view.playlistItems?.count,
 		   view == current {
-			logger.debug("replaceCurrentView(): Fetched View \(view.viewType.rawValue) is exactly the same, so it's not replaced")
+			logger.debug("replaceColumn(): Fetched View \(view.viewType.rawValue) is exactly the same, so it's not replaced")
 			return
 		}
-		if current.id == view.id {
-			stack[stack.count - 1] = view
-			if !history.isEmpty {
-				if let historyId = history.last?.id, historyId == view.id {
-					history[history.count - 1] = view
-				} else {
-					addToHistory(view)
-				}
-			}
-		} else {
-			logger.debug("replaceCurrentView(): Fetched View \(view.viewType.rawValue) is completely different View, so it's not replaced")
+		stack[index] = view
+		if let historyIndex = history.lastIndex(where: { $0.id == view.id }) {
+			history[historyIndex] = view
+		} else if !history.isEmpty, index == stack.count - 1 {
+			addToHistory(view)
 		}
 	}
 	
 	private func doNothing() {
 		logger.debug("ViewState doNothing(): \(self.stack.last?.viewType.rawValue ?? "nil")")
-		refreshTask?.cancel()
-		refreshTask = nil
 	}
 }

@@ -19,29 +19,30 @@ extension ViewState {
 		}
 		guard let album = stack.last?.album else {
 			view.loadingState = .error
-			replaceCurrentView(with: view)
+			replaceColumn(with: view)
 			return
 		}
 		
 		view.tracks = cache.albumTracks[album.id]
 		view.loadingState = .loading
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 		
-		refreshTask?.cancel()
-		refreshTask = Task { [self] in
-			await refreshAlbum()
+		let columnID = view.id
+		startRefresh(of: columnID) { [self] in
+			await refreshAlbum(columnID: columnID)
 		}
 	}
 	
-	private func refreshAlbum() async {
-		guard var view = stack.last else {
+	private func refreshAlbum(columnID: String) async {
+		// Its own column, as others may have opened after it meanwhile
+		guard var view = self.view(id: columnID) else {
 			return
 		}
 		
-		guard let album = stack.last?.album else {
+		guard let album = view.album else {
 			guard !Task.isCancelled else { return }
 			view.loadingState = .error
-			replaceCurrentView(with: view)
+			replaceColumn(with: view)
 			return
 		}
 		
@@ -53,7 +54,7 @@ extension ViewState {
 			} else {
 				guard !Task.isCancelled else { return }
 				view.loadingState = .error
-				replaceCurrentView(with: view)
+				replaceColumn(with: view)
 				return
 			}
 		}
@@ -70,6 +71,6 @@ extension ViewState {
 		}
 		
 		guard !Task.isCancelled else { return }
-		replaceCurrentView(with: view)
+		replaceColumn(with: view)
 	}
 }
