@@ -2,6 +2,19 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>org.rcex.TidalSwift</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tondal</string>
+			</array>
+		</dict>
+	</array>
+	<key>TondalAppGroup</key>
+	<string>$(TeamIdentifierPrefix)org.rcex.TidalSwift</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>

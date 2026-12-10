@@ -140,6 +140,7 @@ final class FavoritesState {
 			let items = decodedAlbums.items(for: rows)
 			albums = items
 			viewState?.favoritesChanged(albums: items)
+			WidgetBridge.publish(albums: items, session: session)
 		case .artist:
 			let ids = Set(rows.compactMap { Int($0.id) })
 			if ids != artistIds { artistIds = ids }

@@ -52,7 +52,11 @@ struct TidalSwiftApp: App {
                     appModel.saveState()
                 }
             }
-            .alert("Log Out?", isPresented: $appModel.confirmsLogout) {
+            .confirmationDialog(
+                "Log Out?",
+                isPresented: $appModel.confirmsLogout,
+                titleVisibility: .visible
+            ) {
                 Button("Log Out", role: .destructive) {
                     appModel.logout()
                 }
@@ -62,11 +66,12 @@ struct TidalSwiftApp: App {
                     "This removes your logins, all downloads and TidalSwift's settings from this Mac."
                 )
             }
-            .alert(
+            .confirmationDialog(
                 "Remove All Downloads?",
-                isPresented: $appModel.confirmsOfflineRemoval
+                isPresented: $appModel.confirmsOfflineRemoval,
+                titleVisibility: .visible
             ) {
-                Button("Remove", role: .destructive) {
+                Button("Remove All Downloads", role: .destructive) {
                     appModel.removeAllOfflineContent()
                 }
                 Button("Cancel", role: .cancel) {}
@@ -127,7 +132,13 @@ private final class ObserverToken {
 final class AppDelegate: NSObject, NSApplicationDelegate,
                          NSMenuItemValidation
 {
-    weak var appModel: TidalSwiftAppModel?
+    weak var appModel: TidalSwiftAppModel? {
+        didSet {
+            openPendingURLs()
+        }
+    }
+    /// Links that launched the app, which wait for its window to hand over the app model
+    private var pendingURLs: [URL] = []
     private var shouldRestoreFullScreen = false
 
         /// AppKit restores a window into full screen before SwiftUI's views exist, and asks its delegate how then.
@@ -205,6 +216,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         // Copy and Paste reach the app delegate at the end of the responder chain,
         // so they only land here when nothing focused, like a text field, handles them
 
+    /// Links from the widgets and controls. Handled here, SwiftUI doesn't open a new window for each of them.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        pendingURLs += urls
+        openPendingURLs()
+    }
+
+    private func openPendingURLs() {
+        guard let appModel, !pendingURLs.isEmpty else { return }
+        let urls = pendingURLs
+        pendingURLs = []
+        for url in urls {
+            appModel.open(url)
+        }
+    }
+
     @objc func copy(_ sender: Any?) {
         guard let url = appModel?.viewState.currentShareUrl else { return }
         Pasteboard.copy(string: url.absoluteString)
@@ -224,6 +250,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             default:
                 true
         }
+    }
+
+    // MARK: - Dock Menu
+
+    /// Quick actions in the Dock icon's menu, built anew each time it opens, so it shows the player as it is
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard let appModel else { return nil }
+        let playbackInfo = appModel.player.playbackInfo
+        let hasTrack = appModel.hasCurrentTrack
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+
+        if let track = appModel.player.queueInfo.currentItem {
+            let nowPlaying = NSMenuItem(
+                title: "\(track.title) – \(track.artists.formArtistString())",
+                action: nil,
+                keyEquivalent: ""
+            )
+            nowPlaying.isEnabled = false
+            menu.addItem(nowPlaying)
+            menu.addItem(.separator())
+        }
+
+        menu.addItem(
+            dockItem(
+                playbackInfo.playing ? "Pause" : "Play",
+                action: #selector(dockTogglePlay),
+                isEnabled: hasTrack
+            )
+        )
+        menu.addItem(dockItem("Next", action: #selector(dockNext), isEnabled: hasTrack))
+        menu.addItem(dockItem("Previous", action: #selector(dockPrevious), isEnabled: hasTrack))
+        menu.addItem(.separator())
+
+        let shuffle = dockItem("Shuffle", action: #selector(dockToggleShuffle))
+        shuffle.state = playbackInfo.shuffle ? .on : .off
+        menu.addItem(shuffle)
+        let repeatMenu = NSMenu()
+        repeatMenu.autoenablesItems = false
+        for (title, repeatState) in [("Off", RepeatState.off), ("All", .all), ("Single", .single)] {
+            let item = dockItem(title, action: #selector(dockSetRepeat(_:)))
+            item.tag = repeatState.rawValue
+            item.state = playbackInfo.repeatState == repeatState ? .on : .off
+            repeatMenu.addItem(item)
+        }
+        let repeatItem = NSMenuItem(title: "Repeat", action: nil, keyEquivalent: "")
+        repeatItem.submenu = repeatMenu
+        menu.addItem(repeatItem)
+
+        if hasTrack, !appModel.trackIsFavorite {
+            menu.addItem(.separator())
+            menu.addItem(dockItem("Add to Library", action: #selector(dockAddToLibrary)))
+        }
+        return menu
+    }
+
+    private func dockItem(_ title: String, action: Selector, isEnabled: Bool = true) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.isEnabled = isEnabled
+        return item
+    }
+
+    @objc private func dockTogglePlay() {
+        appModel?.togglePlay()
+    }
+
+    @objc private func dockNext() {
+        appModel?.next()
+    }
+
+    @objc private func dockPrevious() {
+        appModel?.previous()
+    }
+
+    @objc private func dockToggleShuffle() {
+        appModel?.toggleShuffle()
+    }
+
+    @objc private func dockSetRepeat(_ sender: NSMenuItem) {
+        guard let repeatState = RepeatState(rawValue: sender.tag) else { return }
+        appModel?.setRepeatState(repeatState)
+    }
+
+    @objc private func dockAddToLibrary() {
+        appModel?.addCurrentTrackToFavorites()
     }
 }
 #endif
@@ -339,6 +451,7 @@ final class TidalSwiftAppModel {
 
         startSaveLoop()
         startSessionRefreshLoop()
+        connectWidgets()
         viewState.refreshCurrentView()
 
         #if canImport(AppKit)
@@ -347,7 +460,7 @@ final class TidalSwiftAppModel {
         #endif
 
         Task { @MainActor in
-            if let data = UserDefaults.standard.data(forKey: "ViewCache"),
+            if let data = StateStore.data(for: .viewCache),
                 let tempCache = try? JSONDecoder().decode(
                     ViewCache.self,
                     from: data
@@ -438,7 +551,7 @@ final class TidalSwiftAppModel {
     // MARK: Persisting
 
     private func restorePlaybackState() {
-        if let data = UserDefaults.standard.data(forKey: "PlaybackInfo") {
+        if let data = StateStore.data(for: .playbackInfo) {
             if let codablePI = try? JSONDecoder().decode(
                 CodablePlaybackInfo.self,
                 from: data
@@ -510,7 +623,7 @@ final class TidalSwiftAppModel {
     }
 
     private func restoreViewState() {
-        if let data = UserDefaults.standard.data(forKey: "ViewStateStack") {
+        if let data = StateStore.data(for: .viewStateStack) {
             if let tempStack = try? JSONDecoder().decode(
                 [TidalSwiftView].self,
                 from: data
@@ -527,7 +640,7 @@ final class TidalSwiftAppModel {
             forKey: "NewReleasesIncludeEps"
         )
 
-        if let data = UserDefaults.standard.data(forKey: "ViewStateHistory") {
+        if let data = StateStore.data(for: .viewStateHistory) {
             Task { @MainActor in
                 if let tempHistory = try? JSONDecoder().decode(
                     [TidalSwiftView].self,
@@ -571,11 +684,11 @@ final class TidalSwiftAppModel {
         if async {
             Task.detached(priority: .utility) {
                 let playbackInfoData = try? JSONEncoder().encode(codablePI)
-                UserDefaults.standard.set(playbackInfoData, forKey: "PlaybackInfo")
+                StateStore.set(playbackInfoData, for: .playbackInfo)
             }
         } else {
             let playbackInfoData = try? JSONEncoder().encode(codablePI)
-            UserDefaults.standard.set(playbackInfoData, forKey: "PlaybackInfo")
+            StateStore.set(playbackInfoData, for: .playbackInfo)
         }
     }
 
@@ -595,18 +708,18 @@ final class TidalSwiftAppModel {
             Task.detached(priority: .utility) {
                 if let stackSnapshot {
                     let viewStackData = try? JSONEncoder().encode(stackSnapshot)
-                    UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+                    StateStore.set(viewStackData, for: .viewStateStack)
                 }
                 let viewHistoryData = try? JSONEncoder().encode(historySnapshot)
-                UserDefaults.standard.set(viewHistoryData, forKey: "ViewStateHistory")
+                StateStore.set(viewHistoryData, for: .viewStateHistory)
             }
         } else {
             if let stackSnapshot {
                 let viewStackData = try? JSONEncoder().encode(stackSnapshot)
-                UserDefaults.standard.set(viewStackData, forKey: "ViewStateStack")
+                StateStore.set(viewStackData, for: .viewStateStack)
             }
             let viewHistoryData = try? JSONEncoder().encode(historySnapshot)
-            UserDefaults.standard.set(viewHistoryData, forKey: "ViewStateHistory")
+            StateStore.set(viewHistoryData, for: .viewStateHistory)
         }
     }
 
@@ -642,11 +755,11 @@ final class TidalSwiftAppModel {
         if async {
             Task.detached(priority: .utility) {
                 let viewCacheData = try? JSONEncoder().encode(cacheSnapshot)
-                UserDefaults.standard.set(viewCacheData, forKey: "ViewCache")
+                StateStore.set(viewCacheData, for: .viewCache)
             }
         } else {
             let viewCacheData = try? JSONEncoder().encode(cacheSnapshot)
-            UserDefaults.standard.set(viewCacheData, forKey: "ViewCache")
+            StateStore.set(viewCacheData, for: .viewCache)
         }
     }
 
@@ -761,6 +874,68 @@ final class TidalSwiftAppModel {
 
     func togglePlay() {
         player.togglePlay()
+    }
+
+    /// Shows the player's state in the Play/Pause control and follows what the controls send
+    private func connectWidgets() {
+        let playbackInfo = player.playbackInfo
+        logger.debug("Connecting widgets through \(WidgetBridge.appGroup ?? "no app group", privacy: .public)")
+        playbackInfo.onPlayingChange = WidgetBridge.publish(isPlaying:)
+        WidgetBridge.publish(isPlaying: playbackInfo.playing)
+        // Picks up what changed in the widget with this version, like where tapping it goes
+        WidgetBridge.reloadWidgets()
+        WidgetBridge.observeControls { [weak self] command in
+            self?.perform(command)
+        }
+    }
+
+    private func perform(_ command: WidgetBridge.ControlCommand) {
+        logger.debug("Control command: \(command.rawValue, privacy: .public)")
+        switch command {
+            case .play:
+                if !player.playbackInfo.playing {
+                    player.play()
+                }
+            case .pause:
+                if player.playbackInfo.playing {
+                    player.pause()
+                }
+            case .next:
+                player.next()
+            case .playAlbum:
+                if let id = WidgetBridge.takePlayAlbumRequest() {
+                    playAlbum(id: id)
+                }
+        }
+    }
+
+    /// Plays the album and opens it, as a double click on it does
+    private func playAlbum(id: Int) {
+        Task {
+            guard let album = await session.album(albumId: id) else {
+                logger.error("Couldn't load album \(id) to play")
+                return
+            }
+            player.add(album: album, .now)
+            viewState.navigate(
+                to: [.album(id: album.id, album: album)],
+                openFirstTrackAsNowPlaying: true
+            )
+        }
+    }
+
+    /// A `tondal://` link, as from the random album widget, or a Play/Pause control that launched the app
+    func open(_ url: URL) {
+        switch WidgetBridge.Link(url: url) {
+            case .tidal(let link):
+                viewState.open(link)
+            case .playAlbum(let id):
+                playAlbum(id: id)
+            case .command(let command):
+                perform(command)
+            case nil:
+                logger.error("Can't open \(url, privacy: .public)")
+        }
     }
 
     func stop() {
@@ -904,6 +1079,7 @@ final class TidalSwiftAppModel {
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
+        StateStore.removeAll()
         viewState.clearEverything()
         ArtworkCache.shared.clearCache()
         loginInfo.loginKinds = []
@@ -1012,12 +1188,7 @@ private struct TidalSwiftCommands: Commands {
             }
             .disabled(!appModel.hasCurrentTrack)
 
-            if appModel.trackIsFavorite {
-                Button("Remove from Library") {
-                    appModel.removeCurrentTrackFromFavorites()
-                }
-                .disabled(!appModel.hasCurrentTrack)
-            } else {
+            if !appModel.trackIsFavorite {
                 Button("Add to Library") {
                     appModel.addCurrentTrackToFavorites()
                 }
@@ -1029,12 +1200,7 @@ private struct TidalSwiftCommands: Commands {
             }
             .disabled(!appModel.hasCurrentTrack)
 
-            if appModel.albumIsFavorite {
-                Button("Remove Album from Library") {
-                    appModel.removeCurrentAlbumFromFavorites()
-                }
-                .disabled(!appModel.hasCurrentTrack)
-            } else {
+            if !appModel.albumIsFavorite {
                 Button("Add Album to Library") {
                     appModel.addCurrentAlbumToFavorites()
                 }
@@ -1045,6 +1211,23 @@ private struct TidalSwiftCommands: Commands {
                 appModel.addQueueToPlaylist()
             }
             .disabled(appModel.player.queueInfo.queue.isEmpty)
+
+            // Removing comes last, in a section of its own
+            if appModel.trackIsFavorite || appModel.albumIsFavorite {
+                Divider()
+                if appModel.trackIsFavorite {
+                    Button("Remove from Library", role: .destructive) {
+                        appModel.removeCurrentTrackFromFavorites()
+                    }
+                    .disabled(!appModel.hasCurrentTrack)
+                }
+                if appModel.albumIsFavorite {
+                    Button("Remove Album from Library", role: .destructive) {
+                        appModel.removeCurrentAlbumFromFavorites()
+                    }
+                    .disabled(!appModel.hasCurrentTrack)
+                }
+            }
         }
 
         CommandMenu("Control") {
@@ -1117,11 +1300,6 @@ private struct TidalSwiftCommands: Commands {
                 )
             )
 
-            Button("Clear Queue") {
-                appModel.clearQueue()
-            }
-            .disabled(appModel.player.queueInfo.queue.isEmpty)
-
             Divider()
 
             Menu("Audio Quality") {
@@ -1171,6 +1349,14 @@ private struct TidalSwiftCommands: Commands {
                     )
                 )
             }
+
+            // Clearing comes last, in a section of its own
+            Divider()
+
+            Button("Clear Queue", role: .destructive) {
+                appModel.clearQueue()
+            }
+            .disabled(appModel.player.queueInfo.queue.isEmpty)
         }
 
         #if canImport(AppKit)
@@ -1206,11 +1392,15 @@ private struct TidalSwiftCommands: Commands {
                     appModel.addLogin(kind.other)
                 }
             }
-            Button("Logout…") {
-                appModel.confirmsLogout = true
-            }
-            Button("Remove All Downloads…") {
+
+            // Removing comes last, in a section of its own
+            Divider()
+
+            Button("Remove All Downloads…", role: .destructive) {
                 appModel.confirmsOfflineRemoval = true
+            }
+            Button("Logout…", role: .destructive) {
+                appModel.confirmsLogout = true
             }
         }
 

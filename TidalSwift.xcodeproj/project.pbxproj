@@ -7,19 +7,54 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B016929330CB3CB200E71A02 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B016929230CB3CB200E71A02 /* WidgetKit.framework */; };
+		B016929530CB3CB200E71A02 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B016929430CB3CB200E71A02 /* SwiftUI.framework */; };
+		B01692A430CB3CB300E71A02 /* TidalWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B016929030CB3CB200E71A02 /* TidalWidgetExtension.appex */; platformFilters = (macos, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */; };
 		B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B0A1B2C32F4AB00200000002 /* GRDB */; };
 		B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		B01692A230CB3CB300E71A02 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B07C899E2F49F7B800078B50 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B016928F30CB3CB200E71A02;
+			remoteInfo = TidalWidgetExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B01692A930CB3CB300E71A02 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B01692A430CB3CB300E71A02 /* TidalWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		B016929030CB3CB200E71A02 /* TidalWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TidalWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B016929230CB3CB200E71A02 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WidgetKit.framework; path = System/Library/Frameworks/WidgetKit.framework; sourceTree = SDKROOT; };
+		B016929430CB3CB200E71A02 /* SwiftUI.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SwiftUI.framework; path = System/Library/Frameworks/SwiftUI.framework; sourceTree = SDKROOT; };
 		B07C89A62F49F7B800078B50 /* Tondal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tondal.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		B086897A2F49F81000514D0E /* AGENTS.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = AGENTS.md; sourceTree = "<group>"; };
-		B086897B2F49F81000514D0E /* CLAUDE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = CLAUDE.md; sourceTree = "<group>"; };
 		B086897C2F49F81800514D0E /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		B01692A830CB3CB300E71A02 /* Exceptions for "TidalWidget" folder in "TidalWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = B016928F30CB3CB200E71A02 /* TidalWidgetExtension */;
+		};
 		B0C6B9CD2F4AA39400C2BF60 /* Exceptions for "TidalSwift" folder in "Tondal" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -27,13 +62,29 @@
 			);
 			target = B07C89A52F49F7B800078B50 /* Tondal */;
 		};
+		B0FA11CE00000000000000A1 /* Exceptions for "TidalSwift" folder in "TidalWidgetExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Utilities/SerifFont.swift,
+			);
+			target = B016928F30CB3CB200E71A02 /* TidalWidgetExtension */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		B016929630CB3CB200E71A02 /* TidalWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				B01692A830CB3CB300E71A02 /* Exceptions for "TidalWidget" folder in "TidalWidgetExtension" target */,
+			);
+			path = TidalWidget;
+			sourceTree = "<group>";
+		};
 		B07C89A82F49F7B800078B50 /* TidalSwift */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				B0C6B9CD2F4AA39400C2BF60 /* Exceptions for "TidalSwift" folder in "Tondal" target */,
+				B0FA11CE00000000000000A1 /* Exceptions for "TidalSwift" folder in "TidalWidgetExtension" target */,
 			);
 			path = TidalSwift;
 			sourceTree = "<group>";
@@ -46,6 +97,15 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		B016928D30CB3CB200E71A02 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B016929530CB3CB200E71A02 /* SwiftUI.framework in Frameworks */,
+				B016929330CB3CB200E71A02 /* WidgetKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B07C89A32F49F7B800078B50 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -59,14 +119,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		B016929130CB3CB200E71A02 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				B016929230CB3CB200E71A02 /* WidgetKit.framework */,
+				B016929430CB3CB200E71A02 /* SwiftUI.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 		B07C899D2F49F7B800078B50 = {
 			isa = PBXGroup;
 			children = (
 				B07C89A82F49F7B800078B50 /* TidalSwift */,
 				B086898F2F49F82700514D0E /* README.assets */,
 				B086897C2F49F81800514D0E /* README.md */,
-				B086897A2F49F81000514D0E /* AGENTS.md */,
-				B086897B2F49F81000514D0E /* CLAUDE.md */,
+				B016929630CB3CB200E71A02 /* TidalWidget */,
+				B016929130CB3CB200E71A02 /* Frameworks */,
 				B07C89A72F49F7B800078B50 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -75,6 +144,7 @@
 			isa = PBXGroup;
 			children = (
 				B07C89A62F49F7B800078B50 /* Tondal.app */,
+				B016929030CB3CB200E71A02 /* TidalWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -82,6 +152,28 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		B016928F30CB3CB200E71A02 /* TidalWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B01692A530CB3CB300E71A02 /* Build configuration list for PBXNativeTarget "TidalWidgetExtension" */;
+			buildPhases = (
+				B016928C30CB3CB200E71A02 /* Sources */,
+				B016928D30CB3CB200E71A02 /* Frameworks */,
+				B016928E30CB3CB200E71A02 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B016929630CB3CB200E71A02 /* TidalWidget */,
+			);
+			name = TidalWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = TidalWidgetExtension;
+			productReference = B016929030CB3CB200E71A02 /* TidalWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		B07C89A52F49F7B800078B50 /* Tondal */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = B07C89B12F49F7B900078B50 /* Build configuration list for PBXNativeTarget "Tondal" */;
@@ -89,10 +181,12 @@
 				B07C89A22F49F7B800078B50 /* Sources */,
 				B07C89A32F49F7B800078B50 /* Frameworks */,
 				B07C89A42F49F7B800078B50 /* Resources */,
+				B01692A930CB3CB300E71A02 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B01692A330CB3CB300E71A02 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				B07C89A82F49F7B800078B50 /* TidalSwift */,
@@ -114,9 +208,12 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 2630;
+				LastSwiftUpdateCheck = 2720;
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
+					B016928F30CB3CB200E71A02 = {
+						CreatedOnToolsVersion = 27.2;
+					};
 					B07C89A52F49F7B800078B50 = {
 						CreatedOnToolsVersion = 26.3;
 					};
@@ -141,11 +238,19 @@
 			projectRoot = "";
 			targets = (
 				B07C89A52F49F7B800078B50 /* Tondal */,
+				B016928F30CB3CB200E71A02 /* TidalWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		B016928E30CB3CB200E71A02 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B07C89A42F49F7B800078B50 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -156,6 +261,13 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		B016928C30CB3CB200E71A02 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		B07C89A22F49F7B800078B50 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -165,7 +277,86 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		B01692A330CB3CB300E71A02 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (
+				macos,
+			);
+			target = B016928F30CB3CB200E71A02 /* TidalWidgetExtension */;
+			targetProxy = B01692A230CB3CB300E71A02 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		B01692A630CB3CB300E71A02 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = TidalWidget/TidalWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 84;
+				DEVELOPMENT_TEAM = T57PLMJKEL;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TidalWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Tondal;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15;
+				MARKETING_VERSION = 1.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.rcex.TidalSwift.TidalWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B01692A730CB3CB300E71A02 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = TidalWidget/TidalWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 84;
+				DEVELOPMENT_TEAM = T57PLMJKEL;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TidalWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Tondal;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 15;
+				MARKETING_VERSION = 1.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.rcex.TidalSwift.TidalWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 		B07C89AF2F49F7B900078B50 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -296,8 +487,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = Tondal;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = TidalSwift/TidalSwift.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 83;
+				CURRENT_PROJECT_VERSION = 84;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = T57PLMJKEL;
 				ENABLE_APP_SANDBOX = YES;
@@ -340,10 +532,11 @@
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 				XROS_DEPLOYMENT_TARGET = "$(RECOMMENDED_XROS_DEPLOYMENT_TARGET)";
 			};
 			name = Debug;
@@ -352,8 +545,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = Tondal;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = TidalSwift/TidalSwift.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 83;
+				CURRENT_PROJECT_VERSION = 84;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = T57PLMJKEL;
 				ENABLE_APP_SANDBOX = YES;
@@ -396,10 +590,11 @@
 				REGISTER_APP_GROUPS = YES;
 				SDKROOT = auto;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx xros xrsimulator";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				TARGETED_DEVICE_FAMILY = "1,2,7";
+				TARGETED_DEVICE_FAMILY = "1,2";
 				XROS_DEPLOYMENT_TARGET = "$(RECOMMENDED_XROS_DEPLOYMENT_TARGET)";
 			};
 			name = Release;
@@ -407,6 +602,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		B01692A530CB3CB300E71A02 /* Build configuration list for PBXNativeTarget "TidalWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B01692A630CB3CB300E71A02 /* Debug */,
+				B01692A730CB3CB300E71A02 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		B07C89A12F49F7B800078B50 /* Build configuration list for PBXProject "TidalSwift" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

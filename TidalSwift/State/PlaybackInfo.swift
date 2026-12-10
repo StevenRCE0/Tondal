@@ -14,7 +14,13 @@ final class PlaybackInfo {
 	var fraction: CGFloat = 0.0
 	var playbackTimeInfo: String = "0:00 / 0:00"
 	var activeLyricsLine: Int? // Only kept up to date while lyrics following is enabled
-	var playing: Bool = false
+	var playing: Bool = false {
+		didSet {
+			if playing != oldValue {
+				onPlayingChange?(playing)
+			}
+		}
+	}
 	var loading = false // Fetching the stream or buffering
 	var seekable = false // Only once the current track's duration is known
 	var volume: Float = 1.0 {
@@ -37,6 +43,7 @@ final class PlaybackInfo {
 	@ObservationIgnored var hasUnsavedChanges = false
 	
 	@ObservationIgnored var onVolumeChange: ((Float) -> Void)?
+	@ObservationIgnored var onPlayingChange: ((Bool) -> Void)?
 	@ObservationIgnored private var isAdoptingDeviceVolume = false
 	
 	/// Shows a volume the output device changed to by itself, like with the keyboard's volume keys, without setting it again
