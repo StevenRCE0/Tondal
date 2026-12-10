@@ -985,7 +985,7 @@ private struct TidalSwiftCommands: Commands {
     var body: some Commands {
         CommandGroup(after: .appInfo) {
             Divider()
-            Button("Check for update online...") {
+            Button("Check for Update Online…") {
                 if let url = appModel.checkUpdateURL {
                     openURL(url)
                 }
