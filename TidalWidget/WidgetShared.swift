@@ -20,7 +20,7 @@ nonisolated enum WidgetShared {
 	
 	static let randomAlbumKind = "org.rcex.TidalSwift.RandomAlbum"
 	static let playPauseKind = "org.rcex.TidalSwift.PlayPause"
-	static let nextKind = "org.rcex.TidalSwift.Next"
+	static let randomAlbumControlKind = "org.rcex.TidalSwift.RandomAlbumControl"
 	static let isPlayingKey = "IsPlaying"
 	private static let albumsFileName = "LibraryAlbums.json"
 	/// The album a widget's Play button asks for, as a Darwin notification carries no data

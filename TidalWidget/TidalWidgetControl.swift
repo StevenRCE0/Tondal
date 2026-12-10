@@ -23,17 +23,17 @@ struct TidalWidgetControl: ControlWidget {
 	}
 }
 
-/// Skips to the next song in Tondal
+/// Plays a random album from the library in Tondal, like the Random Album widget's Play button
 @available(macOS 26.0, *)
-struct NextTrackControl: ControlWidget {
+struct RandomAlbumControl: ControlWidget {
 	var body: some ControlWidgetConfiguration {
-		StaticControlConfiguration(kind: WidgetShared.nextKind) {
-			ControlWidgetButton(action: NextTrackIntent()) {
-				Label("Next", systemImage: "forward.fill")
+		StaticControlConfiguration(kind: WidgetShared.randomAlbumControlKind) {
+			ControlWidgetButton(action: PlayRandomAlbumIntent()) {
+				Label("Random Album", systemImage: "shuffle")
 			}
 		}
-		.displayName("Next Song")
-		.description("Skips to the next song in Tondal.")
+		.displayName("Play Random Album")
+		.description("Plays a random album from your library in Tondal.")
 	}
 }
 
@@ -61,11 +61,14 @@ struct SetPlayingIntent: SetValueIntent {
 	}
 }
 
-struct NextTrackIntent: AppIntent {
-	static let title: LocalizedStringResource = "Next Song in Tondal"
+/// A fresh pick on every press, as a control has no interval of its own
+struct PlayRandomAlbumIntent: AppIntent {
+	static let title: LocalizedStringResource = "Play Random Album in Tondal"
 	
 	func perform() async throws -> some IntentResult {
-		WidgetShared.send(.next)
+		if let album = WidgetShared.albums.randomElement() {
+			WidgetShared.play(albumId: album.id)
+		}
 		return .result()
 	}
 }

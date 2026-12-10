@@ -15,7 +15,7 @@ struct TidalWidgetBundle: WidgetBundle {
 		// Controls came with macOS 26, the album widget runs from the app's macOS 15 on
 		if #available(macOS 26.0, *) {
 			TidalWidgetControl()
-			NextTrackControl()
+			RandomAlbumControl()
 		}
 	}
 }
