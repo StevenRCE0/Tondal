@@ -30,17 +30,19 @@ struct TrackBatchMenu: View {
 		Divider()
 		LibraryButtons(
 			adding: tracks.filter { !favoritesState.contains(track: $0) },
-			removing: tracks.filter { favoritesState.contains(track: $0) },
-			add: favoritesState.add(track:),
-			remove: favoritesState.remove(track:)
+			add: favoritesState.add(track:)
 		)
 		let streamable = tracks.filter(\.streamReady)
 		if !streamable.isEmpty {
-			Button("Add to Playlist …") {
+			Button("Add to Playlist…") {
 				playlistEditingValues.set(tracks: streamable)
 				playlistEditingValues.showAddTracksModal = true
 			}
 		}
+		RemovalButtons(
+			removeFromLibrary: tracks.filter { favoritesState.contains(track: $0) }
+				.action(favoritesState.remove(track:))
+		)
 	}
 }
 
@@ -67,12 +69,10 @@ struct AlbumBatchMenu: View {
 		Divider()
 		LibraryButtons(
 			adding: albums.filter { !favoritesState.contains(album: $0) },
-			removing: albums.filter { favoritesState.contains(album: $0) },
-			add: { favoritesState.add(album: $0) },
-			remove: favoritesState.remove(album:)
+			add: { favoritesState.add(album: $0) }
 		)
 		if !available.isEmpty {
-			Button("Add to Playlist …") {
+			Button("Add to Playlist…") {
 				Task {
 					var tracks: [Track] = []
 					for album in available {
@@ -83,15 +83,17 @@ struct AlbumBatchMenu: View {
 					playlistEditingValues.showAddTracksModal = true
 				}
 			}
-			Divider()
 			DownloadButtons(
 				adding: available.filter { !offline.isAlbumOffline(album: $0) },
-				removing: available.filter { offline.isAlbumOffline(album: $0) },
-				add: { await offline.add(album: $0) },
-				remove: { await offline.remove(album: $0) },
-				afterRemoving: viewState.refreshCurrentView
+				add: { await offline.add(album: $0) }
 			)
 		}
+		RemovalButtons(
+			removeDownloads: available.filter { offline.isAlbumOffline(album: $0) }
+				.action({ await offline.remove(album: $0) }, then: viewState.refreshCurrentView),
+			removeFromLibrary: albums.filter { favoritesState.contains(album: $0) }
+				.action(favoritesState.remove(album:))
+		)
 	}
 }
 
@@ -114,11 +116,9 @@ struct PlaylistBatchMenu: View {
 		let others = playlists.filter { $0.creator.id != session.userId }
 		LibraryButtons(
 			adding: others.filter { !favoritesState.contains(playlist: $0) },
-			removing: others.filter { favoritesState.contains(playlist: $0) },
-			add: favoritesState.add(playlist:),
-			remove: favoritesState.remove(playlist:)
+			add: favoritesState.add(playlist:)
 		)
-		Button("Add to Playlist …") {
+		Button("Add to Playlist…") {
 			Task {
 				var items: [PlaylistItem] = []
 				for playlist in playlists {
@@ -129,13 +129,15 @@ struct PlaylistBatchMenu: View {
 				playlistEditingValues.showAddTracksModal = true
 			}
 		}
-		Divider()
 		DownloadButtons(
 			adding: playlists.filter { !offline.isPlaylistOffline(playlist: $0) },
-			removing: playlists.filter { offline.isPlaylistOffline(playlist: $0) },
-			add: { await offline.add(playlist: $0) },
-			remove: { await offline.remove(playlist: $0) },
-			afterRemoving: viewState.refreshCurrentView
+			add: { await offline.add(playlist: $0) }
+		)
+		RemovalButtons(
+			removeDownloads: playlists.filter { offline.isPlaylistOffline(playlist: $0) }
+				.action({ await offline.remove(playlist: $0) }, then: viewState.refreshCurrentView),
+			removeFromLibrary: others.filter { favoritesState.contains(playlist: $0) }
+				.action(favoritesState.remove(playlist:))
 		)
 	}
 }
@@ -153,9 +155,11 @@ struct ArtistBatchMenu: View {
 		Divider()
 		LibraryButtons(
 			adding: artists.filter { !favoritesState.contains(artist: $0) },
-			removing: artists.filter { favoritesState.contains(artist: $0) },
-			add: favoritesState.add(artist:),
-			remove: favoritesState.remove(artist:)
+			add: favoritesState.add(artist:)
+		)
+		RemovalButtons(
+			removeFromLibrary: artists.filter { favoritesState.contains(artist: $0) }
+				.action(favoritesState.remove(artist:))
 		)
 	}
 }
@@ -172,7 +176,7 @@ struct MixBatchMenu: View {
 			QueueButtons { player.add(mixes: mixes, $0) }
 		}
 		Divider()
-		Button("Add to Playlist …") {
+		Button("Add to Playlist…") {
 			Task {
 				var tracks: [Track] = []
 				for mix in mixes {
@@ -203,12 +207,10 @@ private struct QueueButtons: View {
 	}
 }
 
-/// Adds the items not in the library yet and removes those in it, each shown only when there are any
+/// Adds the items not in the library yet, shown only when there are any. Removing is in `RemovalButtons`.
 private struct LibraryButtons<Item>: View {
 	let adding: [Item]
-	let removing: [Item]
 	let add: (Item) -> Void
-	let remove: (Item) -> Void
 	
 	var body: some View {
 		if !adding.isEmpty {
@@ -216,24 +218,18 @@ private struct LibraryButtons<Item>: View {
 				adding.forEach(add)
 			}
 		}
-		if !removing.isEmpty {
-			Button("Remove from Library") {
-				removing.forEach(remove)
-			}
-		}
 	}
 }
 
-/// Downloads the items not downloaded yet and removes the downloads of the others, each shown only when there are any
+/// Downloads the items not downloaded yet, in a section of its own, shown only when there are any.
+/// Removing downloads is in `RemovalButtons`.
 private struct DownloadButtons<Item>: View {
 	let adding: [Item]
-	let removing: [Item]
 	let add: (Item) async -> Void
-	let remove: (Item) async -> Void
-	let afterRemoving: () -> Void
 	
 	var body: some View {
 		if !adding.isEmpty {
+			Divider()
 			Button("Download") {
 				Task {
 					for item in adding {
@@ -242,15 +238,48 @@ private struct DownloadButtons<Item>: View {
 				}
 			}
 		}
-		if !removing.isEmpty {
-			Button("Remove Download") {
-				Task {
-					for item in removing {
-						await remove(item)
+	}
+}
+
+/// Removing downloads and removing from the library, which come last, in a section of their own.
+/// Each is shown only when it has something to remove.
+private struct RemovalButtons: View {
+	var removeDownloads: (() async -> Void)? = nil
+	var removeFromLibrary: (() -> Void)? = nil
+	
+	var body: some View {
+		if removeDownloads != nil || removeFromLibrary != nil {
+			Divider()
+			if let removeDownloads {
+				Button("Remove Download", role: .destructive) {
+					Task {
+						await removeDownloads()
 					}
-					afterRemoving()
 				}
 			}
+			if let removeFromLibrary {
+				Button("Remove from Library", role: .destructive, action: removeFromLibrary)
+			}
+		}
+	}
+}
+
+extension Array {
+	/// Does `each` for all the items, or nil when there are none
+	fileprivate func action(_ each: @escaping (Element) -> Void) -> (() -> Void)? {
+		isEmpty ? nil : { forEach(each) }
+	}
+	
+	/// Does `each` for all the items in turn and then `then`, or nil when there are none
+	fileprivate func action(
+		_ each: @escaping (Element) async -> Void,
+		then: @escaping () -> Void
+	) -> (() async -> Void)? {
+		isEmpty ? nil : {
+			for item in self {
+				await each(item)
+			}
+			then()
 		}
 	}
 }

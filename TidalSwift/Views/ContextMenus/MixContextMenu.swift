@@ -69,7 +69,7 @@ struct MixContextMenu: View {
 					}
 				}
 			} label: {
-				Text("Add to Playlist …")
+				Text("Add to Playlist…")
 			}
 			#if canImport(AppKit)
 			Divider()

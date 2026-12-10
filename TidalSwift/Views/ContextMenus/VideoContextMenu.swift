@@ -62,14 +62,7 @@ struct VideoContextMenu: View {
 				Divider()
 			}
 			Group {
-				if favoritesState.contains(video: video) {
-					Button {
-						logger.debug("Remove from Favorites")
-						favoritesState.remove(video: video)
-					} label: {
-						Text("Remove from Library")
-					}
-				} else {
+				if !favoritesState.contains(video: video) {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(video: video)
@@ -83,38 +76,17 @@ struct VideoContextMenu: View {
 						playlistEditingValues.items = [.video(video)]
 						playlistEditingValues.showAddTracksModal = true
 					} label: {
-						Text("Add to Playlist …")
+						Text("Add to Playlist…")
 					}
 				}
-				if let indexInPlaylist, let playlist {
-					Button {
-						logger.debug("Remove \(video.title) from Playlist")
-						playlistEditingValues.items = [.video(video)]
-						playlistEditingValues.indexToRemove = indexInPlaylist
-						playlistEditingValues.playlist = playlist
-						playlistEditingValues.showRemoveTracksModal = true
-					} label: {
-						Text("Remove from Playlist …")
-					}
-				}
-				if video.streamReady {
+				// The videos of offline playlists stay offline with their playlist
+				if video.streamReady && !isOffline {
 					Divider()
-					// The videos of offline playlists stay offline with their playlist
-					if offline.isVideoOfflineOnItsOwn(video: video) {
-						Button {
-							logger.debug("Remove from Offline")
-							offline.remove(video: video)
-							viewState.refreshCurrentView()
-						} label: {
-							Text("Remove Download")
-						}
-					} else if !isOffline {
-						Button {
-							logger.debug("Add to Offline")
-							offline.add(video: video)
-						} label: {
-							Text("Download")
-						}
+					Button {
+						logger.debug("Add to Offline")
+						offline.add(video: video)
+					} label: {
+						Text("Download")
 					}
 				}
 				#if canImport(AppKit)
@@ -135,6 +107,41 @@ struct VideoContextMenu: View {
 					}
 				}
 				#endif
+			}
+			// Removing comes last, in a section of its own
+			let removesFromPlaylist = indexInPlaylist != nil && playlist != nil
+			let removesDownload = video.streamReady && offline.isVideoOfflineOnItsOwn(video: video)
+			let removesFromLibrary = favoritesState.contains(video: video)
+			if removesFromPlaylist || removesDownload || removesFromLibrary {
+				Divider()
+				if let indexInPlaylist, let playlist {
+					Button(role: .destructive) {
+						logger.debug("Remove \(video.title) from Playlist")
+						playlistEditingValues.items = [.video(video)]
+						playlistEditingValues.indexToRemove = indexInPlaylist
+						playlistEditingValues.playlist = playlist
+						playlistEditingValues.showRemoveTracksModal = true
+					} label: {
+						Text("Remove from Playlist…")
+					}
+				}
+				if removesDownload {
+					Button(role: .destructive) {
+						logger.debug("Remove from Offline")
+						offline.remove(video: video)
+						viewState.refreshCurrentView()
+					} label: {
+						Text("Remove Download")
+					}
+				}
+				if removesFromLibrary {
+					Button(role: .destructive) {
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(video: video)
+					} label: {
+						Text("Remove from Library")
+					}
+				}
 			}
 		}
 	}

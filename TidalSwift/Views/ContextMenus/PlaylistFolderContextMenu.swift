@@ -18,14 +18,14 @@ struct PlaylistFolderContextMenu: View {
 		Button {
 			playlistEditingValues.folderSheet = .rename(folder)
 		} label: {
-			Text("Rename Folder …")
+			Text("Rename Folder…")
 		}
 		MoveToFolderMenu(item: .folder(folder))
 		Divider()
-		Button {
-			playlistEditingValues.folderSheet = .delete(folder)
+		Button(role: .destructive) {
+			playlistEditingValues.folderToDelete = folder
 		} label: {
-			Text("Delete Folder …")
+			Text("Delete Folder…")
 		}
 	}
 }
@@ -61,7 +61,7 @@ struct MoveToFolderMenu: View {
 				Button {
 					playlistEditingValues.folderSheet = .newFolder(parentId: nil, moving: item)
 				} label: {
-					Text("New Folder …")
+					Text("New Folder…")
 				}
 			} label: {
 				Text("Move to Folder")

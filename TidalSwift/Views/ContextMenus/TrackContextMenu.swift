@@ -97,14 +97,7 @@ struct TrackContextMenu: View {
 			}
 			Divider()
 			Group {
-				if favoritesState.contains(track: track) {
-					Button {
-						logger.debug("Remove from Favorites")
-						favoritesState.remove(track: track)
-					} label: {
-						Text("Remove from Library")
-					}
-				} else {
+				if !favoritesState.contains(track: track) {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(track: track)
@@ -118,18 +111,7 @@ struct TrackContextMenu: View {
 						playlistEditingValues.set(tracks: [track])
 						playlistEditingValues.showAddTracksModal = true
 					} label: {
-						Text("Add to Playlist …")
-					}
-				}
-				if indexInPlaylist != nil {
-					Button {
-						logger.debug("Remove \(track.title) from Playlist")
-						playlistEditingValues.set(tracks: [track])
-						playlistEditingValues.indexToRemove = indexInPlaylist
-						playlistEditingValues.playlist = playlist
-						playlistEditingValues.showRemoveTracksModal = true
-					} label: {
-						Text("Remove from Playlist …")
+						Text("Add to Playlist…")
 					}
 				}
 				Divider()
@@ -165,6 +147,29 @@ struct TrackContextMenu: View {
 						Pasteboard.copy(string: track.url.tidalShareUrl.absoluteString)
 					} label: {
 						Text("Copy URL")
+					}
+				}
+			}
+			// Removing comes last, in a section of its own
+			if indexInPlaylist != nil || favoritesState.contains(track: track) {
+				Divider()
+				if indexInPlaylist != nil {
+					Button(role: .destructive) {
+						logger.debug("Remove \(track.title) from Playlist")
+						playlistEditingValues.set(tracks: [track])
+						playlistEditingValues.indexToRemove = indexInPlaylist
+						playlistEditingValues.playlist = playlist
+						playlistEditingValues.showRemoveTracksModal = true
+					} label: {
+						Text("Remove from Playlist…")
+					}
+				}
+				if favoritesState.contains(track: track) {
+					Button(role: .destructive) {
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(track: track)
+					} label: {
+						Text("Remove from Library")
 					}
 				}
 			}

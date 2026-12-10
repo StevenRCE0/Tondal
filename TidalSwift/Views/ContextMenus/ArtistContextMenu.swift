@@ -50,24 +50,15 @@ struct ArtistContextMenu: View {
 				Text("Add Last")
 			}
 			Divider()
-			Group {
-				if favoritesState.contains(artist: artist) {
-					Button {
-						logger.debug("Remove from Favorites")
-						favoritesState.remove(artist: artist)
-					} label: {
-						Text("Remove from Library")
-					}
-				} else {
-					Button {
-						logger.debug("Add to Favorites")
-						favoritesState.add(artist: artist)
-					} label: {
-						Text("Add to Library")
-					}
+			if !favoritesState.contains(artist: artist) {
+				Button {
+					logger.debug("Add to Favorites")
+					favoritesState.add(artist: artist)
+				} label: {
+					Text("Add to Library")
 				}
+				Divider()
 			}
-			Divider()
 			Button {
 				Task {
 					logger.debug("Download all Albums of \(artist.name)")
@@ -124,6 +115,16 @@ struct ArtistContextMenu: View {
 					} label: {
 						Text("Copy URL")
 					}
+				}
+			}
+			// Removing comes last, in a section of its own
+			if favoritesState.contains(artist: artist) {
+				Divider()
+				Button(role: .destructive) {
+					logger.debug("Remove from Favorites")
+					favoritesState.remove(artist: artist)
+				} label: {
+					Text("Remove from Library")
 				}
 			}
 		}

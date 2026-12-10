@@ -36,12 +36,7 @@ struct ContentView: View {
 			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showAddTracksModal) {
 				AddToPlaylistView(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState)
 			})
-			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showRemoveTracksModal) {
-				RemoveFromPlaylistView(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState)
-			})
-			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showDeleteModal) {
-				DeletePlaylistView(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState)
-			})
+			.modifier(PlaylistConfirmations(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState))
 			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showEditModal) {
 				EditPlaylistView(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState)
 			})

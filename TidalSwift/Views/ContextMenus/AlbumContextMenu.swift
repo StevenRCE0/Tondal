@@ -77,14 +77,7 @@ struct AlbumContextMenu: View {
 				Divider()
 			}
 			Group {
-				if favoritesState.contains(album: album) {
-					Button {
-						logger.debug("Remove from Favorites")
-						favoritesState.remove(album: album)
-					} label: {
-						Text("Remove from Library")
-					}
-				} else {
+				if !favoritesState.contains(album: album) {
 					Button {
 						logger.debug("Add to Favorites")
 						favoritesState.add(album: album)
@@ -102,29 +95,17 @@ struct AlbumContextMenu: View {
 							}
 						}
 					} label: {
-						Text("Add to Playlist …")
+						Text("Add to Playlist…")
 					}
-					Divider()
-					Group {
-						if isOffline {
-							Button {
-								Task {
-									logger.debug("Remove from Offline")
-									await offline.remove(album: album)
-									viewState.refreshCurrentView()
-								}
-							} label: {
-								Text("Remove Download")
+					if !isOffline {
+						Divider()
+						Button {
+							Task {
+								logger.debug("Add to Offline")
+								await offline.add(album: album)
 							}
-						} else {
-							Button {
-								Task {
-									logger.debug("Add to Offline")
-									await offline.add(album: album)
-								}
-							} label: {
-								Text("Download")
-							}
+						} label: {
+							Text("Download")
 						}
 					}
 					Divider()
@@ -150,6 +131,31 @@ struct AlbumContextMenu: View {
 						} label: {
 							Text("Copy URL")
 						}
+					}
+				}
+			}
+			// Removing comes last, in a section of its own
+			let removesDownload = (album.streamReady ?? false) && isOffline
+			let removesFromLibrary = favoritesState.contains(album: album)
+			if removesDownload || removesFromLibrary {
+				Divider()
+				if removesDownload {
+					Button(role: .destructive) {
+						Task {
+							logger.debug("Remove from Offline")
+							await offline.remove(album: album)
+							viewState.refreshCurrentView()
+						}
+					} label: {
+						Text("Remove Download")
+					}
+				}
+				if removesFromLibrary {
+					Button(role: .destructive) {
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(album: album)
+					} label: {
+						Text("Remove from Library")
 					}
 				}
 			}

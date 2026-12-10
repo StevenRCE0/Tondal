@@ -12,7 +12,8 @@ import OSLog
 
 private let logger = Logger(category: "PlaylistFolderSheetView")
 
-/// Creating, renaming or deleting a folder, or creating a playlist in one. Stays open if Tidal rejects the change.
+/// Creating or renaming a folder, or creating a playlist in one. Stays open if Tidal rejects the change.
+/// Deleting a folder asks in a confirmation dialog instead, see `PlaylistConfirmations`.
 struct PlaylistFolderSheetView: View {
 	let sheet: PlaylistFolderSheet
 	let playlistEditingValues: PlaylistEditingValues
@@ -40,10 +41,6 @@ struct PlaylistFolderSheetView: View {
 					.onAppear {
 						name = folder.name
 					}
-			case let .delete(folder):
-				Text("Delete \(folder.name)?")
-				Text("Its playlists and folders move to the top level.")
-					.foregroundStyle(.secondary)
 			}
 			if failed {
 				Text("Tidal didn't accept the change.")
@@ -64,22 +61,17 @@ struct PlaylistFolderSheetView: View {
 					Text(actionTitle)
 				}
 				.keyboardShortcut(.defaultAction)
-				.disabled(isWorking || (needsName && name.trimmingCharacters(in: .whitespaces).isEmpty))
+				.disabled(isWorking || name.trimmingCharacters(in: .whitespaces).isEmpty)
 			}
 		}
 		.padding()
 		.frame(minWidth: 300)
 	}
 	
-	private var needsName: Bool {
-		if case .delete = sheet { false } else { true }
-	}
-	
 	private var actionTitle: String {
 		switch sheet {
 		case .newFolder, .newPlaylist: "Create"
 		case .rename: "Rename"
-		case .delete: "Delete"
 		}
 	}
 	
@@ -105,11 +97,6 @@ struct PlaylistFolderSheetView: View {
 			} != nil
 		case let .rename(folder):
 			success = await viewState.renameFolder(folder, to: trimmedName)
-		case let .delete(folder):
-			success = await viewState.deleteFolder(folder)
-			if success {
-				leave(folder)
-			}
 		}
 		isWorking = false
 		if success {
@@ -117,18 +104,6 @@ struct PlaylistFolderSheetView: View {
 		} else {
 			logger.error("Tidal rejected the change to the folders")
 			failed = true
-		}
-	}
-	
-	/// Goes to the top level if the deleted folder or one in it is open
-	private func leave(_ folder: PlaylistFolder) {
-		guard viewState.stack.last?.viewType == .playlistFolder else {
-			return
-		}
-		// The folder is gone from the cache already, so check the folders opened on the way
-		let openFolders = viewState.stack.compactMap { $0.viewType == .playlistFolder ? $0.folder?.id : nil }
-		if openFolders.contains(folder.id) {
-			viewState.show(folder: nil)
 		}
 	}
 }

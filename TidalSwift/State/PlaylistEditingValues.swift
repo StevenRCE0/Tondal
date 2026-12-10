@@ -27,8 +27,13 @@ final class PlaylistEditingValues {
 	var showEditModal: Bool = false
 	var playlist: Playlist?
 	
-	/// Creating, renaming or deleting a folder of the favorite playlists
+	/// Creating or renaming a folder of the favorite playlists
 	var folderSheet: PlaylistFolderSheet?
+	/// A folder of the favorite playlists to delete, once confirmed
+	var folderToDelete: PlaylistFolder?
+	
+	/// What Tidal refused, told in an alert, as the confirmation dialog has closed by then
+	var failedChange: String?
 }
 
 enum PlaylistFolderSheet: Identifiable {
@@ -37,14 +42,12 @@ enum PlaylistFolderSheet: Identifiable {
 	/// A new playlist in a folder, or at the root for nil
 	case newPlaylist(folderId: String?)
 	case rename(PlaylistFolder)
-	case delete(PlaylistFolder)
 	
 	var id: String {
 		switch self {
 		case let .newFolder(parentId, _): "newFolder \(parentId ?? "")"
 		case let .newPlaylist(folderId): "newPlaylist \(folderId ?? "")"
 		case let .rename(folder): "rename \(folder.id)"
-		case let .delete(folder): "delete \(folder.id)"
 		}
 	}
 }

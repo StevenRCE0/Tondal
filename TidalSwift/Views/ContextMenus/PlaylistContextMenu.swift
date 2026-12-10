@@ -65,30 +65,14 @@ struct PlaylistContextMenu: View {
 						playlistEditingValues.playlist = playlist
 						playlistEditingValues.showEditModal = true
 					} label: {
-						Text("Edit Playlist …")
+						Text("Edit Playlist…")
 					}
+				} else if !favoritesState.contains(playlist: playlist) {
 					Button {
-						logger.debug("Delete Playlist")
-						playlistEditingValues.playlist = playlist
-						playlistEditingValues.showDeleteModal = true
+						logger.debug("Add to Favorites")
+						favoritesState.add(playlist: playlist)
 					} label: {
-						Text("Delete Playlist …")
-					}
-				} else {
-					if favoritesState.contains(playlist: playlist) {
-						Button {
-							logger.debug("Remove from Favorites")
-							favoritesState.remove(playlist: playlist)
-						} label: {
-							Text("Remove from Library")
-						}
-					} else {
-						Button {
-							logger.debug("Add to Favorites")
-							favoritesState.add(playlist: playlist)
-						} label: {
-							Text("Add to Library")
-						}
+						Text("Add to Library")
 					}
 				}
 				Button {
@@ -100,32 +84,20 @@ struct PlaylistContextMenu: View {
 						}
 					}
 				} label: {
-					Text("Add to Playlist …")
+					Text("Add to Playlist…")
 				}
 				MoveToFolderMenu(item: .playlist(playlist, folderId: nil, addedAt: nil))
 			}
-			Divider()
-			Group {
-				if isOffline {
-					Button {
-						Task {
-							logger.debug("Remove from Offline")
-							await offline.remove(playlist: playlist)
-							viewState.refreshCurrentView()
-						}
-					} label: {
-						Text("Remove Download")
+			if !isOffline {
+				Divider()
+				Button {
+					Task {
+						logger.debug("Add to Offline")
+						await offline.add(playlist: playlist)
+						viewState.refreshCurrentView()
 					}
-				} else {
-					Button {
-						Task {
-							logger.debug("Add to Offline")
-							await offline.add(playlist: playlist)
-							viewState.refreshCurrentView()
-						}
-					} label: {
-						Text("Download")
-					}
+				} label: {
+					Text("Download")
 				}
 			}
 			Divider()
@@ -150,6 +122,40 @@ struct PlaylistContextMenu: View {
 					Pasteboard.copy(string: playlist.url.tidalShareUrl.absoluteString)
 				} label: {
 					Text("Copy URL")
+				}
+			}
+			// Removing and deleting come last, in a section of their own
+			let isMine = playlist.creator.id == session.userId
+			let removesFromLibrary = !isMine && favoritesState.contains(playlist: playlist)
+			if isOffline || isMine || removesFromLibrary {
+				Divider()
+				if isOffline {
+					Button(role: .destructive) {
+						Task {
+							logger.debug("Remove from Offline")
+							await offline.remove(playlist: playlist)
+							viewState.refreshCurrentView()
+						}
+					} label: {
+						Text("Remove Download")
+					}
+				}
+				if isMine {
+					Button(role: .destructive) {
+						logger.debug("Delete Playlist")
+						playlistEditingValues.playlist = playlist
+						playlistEditingValues.showDeleteModal = true
+					} label: {
+						Text("Delete Playlist…")
+					}
+				}
+				if removesFromLibrary {
+					Button(role: .destructive) {
+						logger.debug("Remove from Favorites")
+						favoritesState.remove(playlist: playlist)
+					} label: {
+						Text("Remove from Library")
+					}
 				}
 			}
 		}
