@@ -79,6 +79,7 @@ struct PlaylistView: View {
 												favoritesState.add(playlist: playlist)
 											} label: {
 												Image(systemName: "plus")
+													.foregroundStyle(Color.accentColor)
 													.accessibilityLabel("Add to Library")
 											}
 											.buttonStyle(.plain)

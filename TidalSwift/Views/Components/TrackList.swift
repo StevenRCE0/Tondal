@@ -125,7 +125,8 @@ struct TrackList: View {
             keys: keys,
             values: items.map(\.track),
             openKey: items.indices.first { index in
-                items[index].track.map { inspectedTrackIds.contains($0.id) } ?? false
+                items[index].track.map { inspectedTrackIds.contains($0.id) }
+                    ?? false
             }.flatMap { keys[$0] },
             open: { index in
                 guard let track = items[index].track else { return }
@@ -170,7 +171,7 @@ struct TrackList: View {
                         .background {
                             if selection.contains(key) {
                                 Rectangle()
-                                    .fill(Color.primary.opacity(0.07))
+                                    .fill(Color.accentColor.opacity(0.12))
                             }
                         }
                         .contentShape(.rect)
@@ -185,7 +186,9 @@ struct TrackList: View {
                         .onTapGesture(count: 1) {
                             // Opens in place with Shift, which selects a range, or Option, and not at all with Command,
                             // which adds it to the selection or removes it
-                            if case .open(let scrollsToTarget) = selection.click(key) {
+                            if case .open(let scrollsToTarget) =
+                                selection.click(key)
+                            {
                                 viewState.navigate(
                                     to: [.track(track, isNowPlaying: false)],
                                     from: columnID,
@@ -411,7 +414,10 @@ private struct VideoRow: View {
                     Text(video.artists.formArtistString())
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.trailing, 5)
-                        .frame(width: rowWidth * widths.artist, alignment: .leading)
+                        .frame(
+                            width: rowWidth * widths.artist,
+                            alignment: .leading
+                        )
                         .help(video.artists.formArtistString())
                 }
                 if showAlbum {
@@ -432,6 +438,7 @@ private struct VideoRow: View {
                     favoritesState.add(video: video)
                 } label: {
                     Image(systemName: "plus")
+                        .foregroundStyle(Color.accentColor)
                         .accessibilityLabel("Add to Library")
                 }
                 .buttonStyle(.plain)
@@ -521,13 +528,19 @@ private struct TrackRow: View {
                     Text(track.artists.formArtistString())
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.trailing, 5)
-                        .frame(width: rowWidth * widths.artist, alignment: .leading)
+                        .frame(
+                            width: rowWidth * widths.artist,
+                            alignment: .leading
+                        )
                 }
                 if showAlbum {
                     Text(track.album.title)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.trailing, 5)
-                        .frame(width: rowWidth * widths.album, alignment: .leading)
+                        .frame(
+                            width: rowWidth * widths.album,
+                            alignment: .leading
+                        )
                 }
             }
             Group {
@@ -544,6 +557,7 @@ private struct TrackRow: View {
                     favoritesState.add(track: track)
                 } label: {
                     Image(systemName: "plus")
+                        .foregroundStyle(Color.accentColor)
                         .accessibilityLabel("Add to Library")
                 }
                 .buttonStyle(.plain)

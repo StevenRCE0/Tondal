@@ -224,7 +224,7 @@ struct TrackInspectorColumnView: View {
 		if isNowPlayingPane && isCurrentlyPlayingTrack {
 			Image(systemName: "waveform.mid")
 				.font(.system(size: 13, weight: .medium))
-				.foregroundStyle(Color.accentColor)
+				.foregroundStyle(.secondary)
                 .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous))
 				.fixedSize(horizontal: true, vertical: false)
 				.help("Now Playing")
@@ -262,7 +262,8 @@ struct TrackInspectorColumnView: View {
 		Picker("Track Inspector", selection: tabSelection) {
 			tabOptions
 		}
-		.pickerStyle(.segmented)
+        .pickerStyle(.segmented)
+        .tint(.secondary)
 		.labelsHidden()
 		.controlSize(.small)
 		.fixedSize()
