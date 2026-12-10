@@ -28,8 +28,8 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 	/// Where the magnifying glass is centred, in window coordinates, to line it up with other icons
 	var iconCenterX: CGFloat? = nil
 	
-	func makeCoordinator() -> Coordinator {
-		Coordinator(parent: self)
+	func makeCoordinator() -> NativeSearchFieldCoordinator {
+		NativeSearchFieldCoordinator(callbacks: makeCallbacks())
 	}
 	
 	func makeNSView(context: Context) -> FlatSearchFieldView {
@@ -40,7 +40,7 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 		field.delegate = context.coordinator
 		field.suggestionsDelegate = context.coordinator
 		field.target = context.coordinator
-		field.action = #selector(Coordinator.searchFieldAction(_:))
+		field.action = #selector(NativeSearchFieldCoordinator.searchFieldAction(_:))
 		(field.cell as? FlatSearchFieldCell)?.onClear = { [weak coordinator = context.coordinator] in
 			coordinator?.cleared()
 		}
@@ -48,13 +48,13 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 			coordinator?.reportFocus(isFocused)
 		}
 		context.coordinator.view = view
-        field.controlSize = .large
+		field.controlSize = .large
 
 		return view
 	}
 	
 	func updateNSView(_ view: FlatSearchFieldView, context: Context) {
-		context.coordinator.parent = self
+		context.coordinator.callbacks = makeCallbacks()
 		view.iconCenterX = iconCenterX
 		let field = view.field
 		field.placeholderString = prompt
@@ -82,152 +82,196 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 		CGSize(width: proposal.width ?? 200, height: view.intrinsicContentSize.height)
 	}
 	
-	static func dismantleNSView(_ view: FlatSearchFieldView, coordinator: Coordinator) {
+	static func dismantleNSView(_ view: FlatSearchFieldView, coordinator: NativeSearchFieldCoordinator) {
 		coordinator.stopWatchingWhileFocused()
 	}
 	
-	final class Coordinator: NSObject, NSSearchFieldDelegate, NSTextSuggestionsDelegate {
-		typealias SuggestionItemType = Value
-		
-		var parent: NativeSearchField
-		weak var view: FlatSearchFieldView?
-		/// The focus last set from SwiftUI or reported to it
-		var appliedFocus = false
-		/// A focus change reported to SwiftUI that it doesn't show yet
-		var pendingFocusReport: Bool?
-		/// Choosing a suggestion with Return can also submit the field, so one key press acts once
-		private var handledEventTimestamp: TimeInterval?
-		private var clickMonitor: Any?
-		
-		init(parent: NativeSearchField) {
-			self.parent = parent
-		}
-		
-		func reportFocus(_ isFocused: Bool) {
-			if isFocused {
-				startWatchingWhileFocused()
-			} else {
-				stopWatchingWhileFocused()
-			}
-			guard appliedFocus != isFocused else { return }
-			appliedFocus = isFocused
-			pendingFocusReport = isFocused
-			// Focus can change while SwiftUI updates the view
-			Task { @MainActor in
-				if self.parent.isFocused != isFocused {
-					self.parent.isFocused = isFocused
-				}
-				if self.pendingFocusReport == isFocused {
-					self.pendingFocusReport = nil
-				}
-			}
-		}
-		
-		/// Gives up focus once a search is committed, so Space can control playback again.
-		/// Clicking the field brings the suggestions back.
-		private func endEditing() {
-			guard let field = view?.field, field.hasFocus else { return }
-			field.window?.makeFirstResponder(nil)
-		}
-		
-		/// Whether the current event wasn't handled yet, marking it handled
-		private func takeCurrentEvent() -> Bool {
-			guard let timestamp = NSApp.currentEvent?.timestamp else { return true }
-			guard timestamp != handledEventTimestamp else { return false }
-			handledEventTimestamp = timestamp
-			return true
-		}
-		
-		// MARK: Text
-		
-		func controlTextDidChange(_ notification: Notification) {
-			guard let field = notification.object as? NSSearchField else { return }
-			parent.text = field.stringValue
-		}
-		
-		/// After the clear button emptied the field
-		func cleared() {
-			parent.text = ""
-			parent.onClear()
-		}
-		
-		/// Sent while typing
-		@objc func searchFieldAction(_ field: NSSearchField) {
-			if parent.text != field.stringValue {
-				parent.text = field.stringValue
-			}
-		}
-		
-		func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-			switch commandSelector {
-			case #selector(NSResponder.insertNewline(_:)):
-				if takeCurrentEvent() {
-					parent.onSubmit()
-					endEditing()
-				}
-				return true
-			case #selector(NSResponder.cancelOperation(_:)):
-				// Esc gives up focus instead of clearing the field, so Space can control playback again
-				control.window?.makeFirstResponder(nil)
-				return true
-			default:
-				return false
-			}
-		}
-		
-		// MARK: Suggestions
-		
-		func textField(_ textField: NSTextField, provideUpdatedSuggestions responseHandler: @escaping (ItemResponse) -> Void) {
-			var response = ItemResponse(itemSections: parent.suggestions(textField.stringValue))
-			response.preferredHighlight = .firstSelectableItem
-			response.phase = .final
-			responseHandler(response)
-		}
-		
-		/// Highlighting a suggestion leaves the typed text alone
-		func textField(_ textField: NSTextField, textCompletionFor item: Item) -> String? {
-			nil
-		}
-		
-		func textField(_ textField: NSTextField, didSelect item: Item) {
-			if takeCurrentEvent() {
-				parent.onSelect(item.representedValue)
-				// Once the suggestions have finished with the click, so it can't reach what's below them
-				DispatchQueue.main.async { [weak self] in
-					self?.endEditing()
-				}
-			}
-		}
-		
-		// MARK: While Focused
-		
-		/// Clicks elsewhere end editing
-		private func startWatchingWhileFocused() {
-			if clickMonitor == nil {
-				// Most views don't take focus when clicked, which would end editing
-				clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
-					MainActor.assumeIsolated {
-						self?.endEditingIfOutside(event)
+	private func makeCallbacks() -> NativeSearchFieldCallbacks {
+		NativeSearchFieldCallbacks(
+			getText: { text },
+			setText: { text = $0 },
+			getIsFocused: { isFocused },
+			setIsFocused: { isFocused = $0 },
+			suggestions: { query in
+				suggestions(query).map { section in
+					let items = section.items.map { item in
+						var erased = NSSuggestionItem<AnyHashable>(
+							representedValue: AnyHashable(item.representedValue),
+							title: item.title
+						)
+						erased.attributedTitle = item.attributedTitle
+						erased.secondaryTitle = item.secondaryTitle
+						erased.attributedSecondaryTitle = item.attributedSecondaryTitle
+						erased.image = item.image
+						erased.toolTip = item.toolTip
+						return erased
 					}
-					return event
+					return NSSuggestionItemSection(title: section.title, items: items)
 				}
+			},
+			onSelect: { value in
+				if let typed = value.base as? Value {
+					onSelect(typed)
+				}
+			},
+			onSubmit: onSubmit,
+			onClear: onClear
+		)
+	}
+}
+
+private struct NativeSearchFieldCallbacks {
+	var getText: () -> String
+	var setText: (String) -> Void
+	var getIsFocused: () -> Bool
+	var setIsFocused: (Bool) -> Void
+	var suggestions: (String) -> [NSSuggestionItemSection<AnyHashable>]
+	var onSelect: (AnyHashable) -> Void
+	var onSubmit: () -> Void
+	var onClear: () -> Void
+}
+
+final class NativeSearchFieldCoordinator: NSObject, NSSearchFieldDelegate, NSTextSuggestionsDelegate {
+	typealias SuggestionItemType = AnyHashable
+	
+	fileprivate var callbacks: NativeSearchFieldCallbacks
+	weak var view: FlatSearchFieldView?
+	/// The focus last set from SwiftUI or reported to it
+	var appliedFocus = false
+	/// A focus change reported to SwiftUI that it doesn't show yet
+	var pendingFocusReport: Bool?
+	/// Choosing a suggestion with Return can also submit the field, so one key press acts once
+	private var handledEventTimestamp: TimeInterval?
+	private var clickMonitor: Any?
+	
+	fileprivate init(callbacks: NativeSearchFieldCallbacks) {
+		self.callbacks = callbacks
+	}
+	
+	func reportFocus(_ isFocused: Bool) {
+		if isFocused {
+			startWatchingWhileFocused()
+		} else {
+			stopWatchingWhileFocused()
+		}
+		guard appliedFocus != isFocused else { return }
+		appliedFocus = isFocused
+		pendingFocusReport = isFocused
+		// Focus can change while SwiftUI updates the view
+		Task { @MainActor in
+			if self.callbacks.getIsFocused() != isFocused {
+				self.callbacks.setIsFocused(isFocused)
+			}
+			if self.pendingFocusReport == isFocused {
+				self.pendingFocusReport = nil
 			}
 		}
-		
-		func stopWatchingWhileFocused() {
-			if let clickMonitor {
-				NSEvent.removeMonitor(clickMonitor)
-				self.clickMonitor = nil
-			}
+	}
+	
+	/// Gives up focus once a search is committed, so Space can control playback again.
+	/// Clicking the field brings the suggestions back.
+	private func endEditing() {
+		guard let field = view?.field, field.hasFocus else { return }
+		field.window?.makeFirstResponder(nil)
+	}
+	
+	/// Whether the current event wasn't handled yet, marking it handled
+	private func takeCurrentEvent() -> Bool {
+		guard let timestamp = NSApp.currentEvent?.timestamp else { return true }
+		guard timestamp != handledEventTimestamp else { return false }
+		handledEventTimestamp = timestamp
+		return true
+	}
+	
+	// MARK: Text
+	
+	func controlTextDidChange(_ notification: Notification) {
+		guard let field = notification.object as? NSSearchField else { return }
+		callbacks.setText(field.stringValue)
+	}
+	
+	/// After the clear button emptied the field
+	func cleared() {
+		callbacks.setText("")
+		callbacks.onClear()
+	}
+	
+	/// Sent while typing
+	@objc func searchFieldAction(_ field: NSSearchField) {
+		if callbacks.getText() != field.stringValue {
+			callbacks.setText(field.stringValue)
 		}
-		
-		private func endEditingIfOutside(_ event: NSEvent) {
-			// Clicks in the suggestions window come with that window
-			guard let view, event.window === view.window else { return }
-			let location = view.convert(event.locationInWindow, from: nil)
-			if !view.bounds.contains(location) {
+	}
+	
+	func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+		switch commandSelector {
+		case #selector(NSResponder.insertNewline(_:)):
+			if takeCurrentEvent() {
+				callbacks.onSubmit()
 				endEditing()
 			}
+			return true
+		case #selector(NSResponder.cancelOperation(_:)):
+			// Esc gives up focus instead of clearing the field, so Space can control playback again
+			control.window?.makeFirstResponder(nil)
+			return true
+		default:
+			return false
+		}
+	}
+	
+	// MARK: Suggestions
+	
+	func textField(_ textField: NSTextField, provideUpdatedSuggestions responseHandler: @escaping (ItemResponse) -> Void) {
+		var response = ItemResponse(itemSections: callbacks.suggestions(textField.stringValue))
+		response.preferredHighlight = .firstSelectableItem
+		response.phase = .final
+		responseHandler(response)
+	}
+	
+	/// Highlighting a suggestion leaves the typed text alone
+	func textField(_ textField: NSTextField, textCompletionFor item: Item) -> String? {
+		nil
+	}
+	
+	func textField(_ textField: NSTextField, didSelect item: Item) {
+		if takeCurrentEvent() {
+			callbacks.onSelect(item.representedValue)
+			// Once the suggestions have finished with the click, so it can't reach what's below them
+			DispatchQueue.main.async { [weak self] in
+				self?.endEditing()
+			}
+		}
+	}
+	
+	// MARK: While Focused
+	
+	/// Clicks elsewhere end editing
+	private func startWatchingWhileFocused() {
+		if clickMonitor == nil {
+			// Most views don't take focus when clicked, which would end editing
+			clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+				MainActor.assumeIsolated {
+					self?.endEditingIfOutside(event)
+				}
+				return event
+			}
+		}
+	}
+	
+	func stopWatchingWhileFocused() {
+		if let clickMonitor {
+			NSEvent.removeMonitor(clickMonitor)
+			self.clickMonitor = nil
+		}
+	}
+	
+	private func endEditingIfOutside(_ event: NSEvent) {
+		// Clicks in the suggestions window come with that window
+		guard let view, event.window === view.window else { return }
+		let location = view.convert(event.locationInWindow, from: nil)
+		if !view.bounds.contains(location) {
+			endEditing()
 		}
 	}
 }

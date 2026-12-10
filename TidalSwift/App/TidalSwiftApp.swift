@@ -397,6 +397,7 @@ final class TidalSwiftAppModel {
         }
 
         private func registerCloseLastWindowBehavior() {
+            #if compiler(>=6.4)
             if #available(macOS 27, *) {
                 _ = NotificationCenter.default.addObserver(
                     of: NSWindow.self,
@@ -404,17 +405,18 @@ final class TidalSwiftAppModel {
                 ) { [weak self] message in
                     self?.quitIfLastWindow(closing: message.window)
                 }
-            } else {
-                _ = NotificationCenter.default.addObserver(
-                    forName: NSWindow.willCloseNotification,
-                    object: nil,
-                    queue: .main
-                ) { [weak self] notification in
-                    let closingWindow = notification.object as? NSWindow
-                    // Safe because the observer asks for delivery on the main queue
-                    MainActor.assumeIsolated {
-                        self?.quitIfLastWindow(closing: closingWindow)
-                    }
+                return
+            }
+            #endif
+            _ = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] notification in
+                let closingWindow = notification.object as? NSWindow
+                // Safe because the observer asks for delivery on the main queue
+                MainActor.assumeIsolated {
+                    self?.quitIfLastWindow(closing: closingWindow)
                 }
             }
         }

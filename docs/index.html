@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Tondal — Native macOS Music Software</title>
+		<meta
+			name="description"
+			content="Native music software for macOS — built for serious listening and free expedition across streaming services."
+		/>
+		<link rel="icon" href="assets/icon.png" type="image/png" />
+		<link rel="apple-touch-icon" href="assets/icon.png" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Raleway:wght@300;400;500;600;700&family=JetBrains+Mono:wght@300;400&display=swap"
+			rel="stylesheet"
+		/>
+		<link rel="stylesheet" href="styles.css" />
+	</head>
+	<body>
+		<nav class="site-nav" aria-label="Primary">
+			<a class="brand-lockup" href="#top" aria-label="Tondal home">
+				<img class="brand-icon" src="assets/icon.png" alt="" width="24" height="24" />
+				<span class="brand serif">Tondal</span>
+			</a>
+
+			<ul class="nav-links">
+				<li><a class="nav-link mono" href="#expedition">Expedition</a></li>
+				<li><a class="nav-link mono" href="#screenshots">Screenshots</a></li>
+				<li><a class="nav-link mono" href="#audio">Audio</a></li>
+				<li><a class="nav-link mono" href="#source">Open Source</a></li>
+				<li>
+					<a
+						class="nav-link mono"
+						href="https://github.com/StevenRCE0/Tondal/releases/latest"
+						target="_blank"
+						rel="noreferrer"
+					>
+						Download
+					</a>
+				</li>
+			</ul>
+		</nav>
+
+		<main id="top">
+			<section class="hero">
+				<div class="hero-copy">
+					<div class="hero-icon-row">
+						<img class="hero-icon" src="assets/icon.png" alt="Tondal app icon" width="52" height="52" />
+						<span class="eyebrow mono">macOS 15+ &middot; Unofficial TIDAL Client &middot; GPL-3.0</span>
+					</div>
+
+					<h1 class="serif hero-title">Listen deeper, keep your place.</h1>
+
+					<p class="hero-tagline muted">
+						Native music software for macOS — built for serious listening and free expedition across
+						your library, credits, and hardware output.
+					</p>
+
+					<div class="hero-actions">
+						<a
+							class="btn-primary mono"
+							href="https://github.com/StevenRCE0/Tondal/releases/latest"
+							target="_blank"
+							rel="noreferrer"
+						>
+							Download .dmg &rarr;
+						</a>
+						<a class="text-cta mono" href="#expedition">How navigation works &rarr;</a>
+					</div>
+
+					<p class="hero-meta faint mono">
+						Signed &amp; notarized for macOS &middot; Requires a TIDAL subscription for playback
+					</p>
+				</div>
+
+				<figure class="hero-frame">
+					<img
+						src="screenshots/album.png"
+						alt="Tondal multi-column album view showing the library grid beside an album tracklist and credits."
+					/>
+					<figcaption class="mono">
+						Multi-column expedition: your collection stays open beside every album, track, and credit.
+					</figcaption>
+				</figure>
+			</section>
+
+			<hr class="section-rule" aria-hidden="true" />
+
+			<section class="split-section" id="expedition">
+				<div class="split-grid">
+					<div class="split-head">
+						<span class="eyebrow mono">The Navigation Model</span>
+						<h2 class="section-title serif">Four tiers,<br />never losing context</h2>
+						<p class="split-lead muted">
+							Inspired by Miller columns and Tonal, every artist, album, and track opens in a
+							resizable column beside where you came from.
+						</p>
+					</div>
+
+					<ul class="rule-list">
+						<li>
+							<span class="rule-name mono">01 &middot; Collections &amp; Search</span>
+							<span class="rule-body muted">
+								Search, New Releases, My Mixes, and your Favorites in a clean native grid with live
+								counts and instant multi-criteria filters.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">02 &middot; Artist</span>
+							<span class="rule-body muted">
+								Discography, top tracks, and biography placed beside your starting point so you can
+								follow a conductor or mastering engineer without losing your trail.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">03 &middot; Album / Playlist / Mix</span>
+							<span class="rule-body muted">
+								Tracklists, Hi-Res Lossless format metadata, release dates, total runtime, and
+								clickable label and artist credits all visible at once.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">04 &middot; Track Inspector</span>
+							<span class="rule-body muted">
+								Distraction-free time-synced lyrics in a dedicated serif reading view alongside
+								complete liner notes and production credits.
+							</span>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<hr class="section-rule" aria-hidden="true" />
+
+			<section class="shot-section" id="screenshots">
+				<header class="shot-head">
+					<div>
+						<span class="eyebrow mono">Interface</span>
+						<h2 class="section-title serif">Tondal, on your Mac</h2>
+					</div>
+
+					<div class="picker mono" role="tablist" aria-label="Screenshot view">
+						<button type="button" role="tab" data-shot="library" aria-selected="true">Library</button>
+						<button type="button" role="tab" data-shot="album" aria-selected="false">Multi-Column</button>
+						<button type="button" role="tab" data-shot="lyrics" aria-selected="false">Lyrics &amp; Credits</button>
+						<button type="button" role="tab" data-shot="device" aria-selected="false">Audio Device</button>
+					</div>
+				</header>
+
+				<div class="shot-band">
+					<figure class="shot-figure">
+						<img
+							id="shot-image"
+							src="screenshots/collections.png"
+							loading="lazy"
+							alt="Tondal favorite albums grid with live counts, sorting, and multi-criteria filters."
+						/>
+						<figcaption id="shot-caption" class="mono">
+							Library &amp; Expedition — browse saved albums, tracks, playlists, and artists with
+							instant sorting and multi-criteria filters.
+						</figcaption>
+					</figure>
+				</div>
+			</section>
+
+			<hr class="section-rule" aria-hidden="true" />
+
+			<section class="split-section" id="audio">
+				<div class="split-grid">
+					<div class="split-head">
+						<span class="eyebrow mono">Serious Listening</span>
+						<h2 class="section-title serif">Bit-perfect,<br />all the way<br />to hardware</h2>
+					</div>
+
+					<ul class="rule-list">
+						<li>
+							<span class="rule-name mono">Direct &amp; Exclusive Mode</span>
+							<span class="rule-body muted">
+								Built-in CoreAudio device manager with per-stream sample-rate and bit-depth matching,
+								Exclusive (Hog) Mode, and a live Audio Device Inspector.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">Hi-Res &amp; Spatial Audio</span>
+							<span class="rule-body muted">
+								Full support for Hi-Res Lossless (MAX) and Dolby Atmos playback, with transparent
+								signal-path inspection.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">Classical Music Aware</span>
+							<span class="rule-body muted">
+								Automatically parses composer, work, and movement from track titles, groups
+								multi-movement works together, and keeps movements intact during shuffle.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">SQLite Offline Library</span>
+							<span class="rule-body muted">
+								Favorites and offline media are stored in a local SQLite database via GRDB and
+								synced in the background, keeping large libraries instant.
+							</span>
+						</li>
+						<li>
+							<span class="rule-name mono">Multi-Provider Core</span>
+							<span class="rule-body muted">
+								Communicates through a provider-neutral StreamingService protocol — TIDAL is first,
+								with an architecture ready for additional services.
+							</span>
+						</li>
+					</ul>
+				</div>
+			</section>
+
+			<hr class="section-rule" aria-hidden="true" />
+
+			<section class="source-section" id="source">
+				<header class="split-head">
+					<span class="eyebrow mono">Open Source &middot; GPL-3.0</span>
+					<h2 class="section-title serif">Built in Swift,<br />for macOS</h2>
+				</header>
+
+				<div class="cards">
+					<div class="card">
+						<h3 class="card-name mono">Tondal</h3>
+						<p class="card-body muted">
+							Native SwiftUI and CoreAudio client standing on the shoulders of TidalSwift and
+							TidalSwiftLib, visually inspired by Tonal.
+						</p>
+						<ul class="card-specs mono">
+							<li>macOS 15+</li>
+							<li>&middot;</li>
+							<li>Signed &amp; Notarized</li>
+						</ul>
+						<div class="card-links mono">
+							<a
+								href="https://github.com/StevenRCE0/Tondal/releases/latest"
+								target="_blank"
+								rel="noreferrer"
+							>
+								releases &rarr;
+							</a>
+							<a href="https://github.com/StevenRCE0/Tondal" target="_blank" rel="noreferrer">
+								github &rarr;
+							</a>
+						</div>
+					</div>
+
+					<div class="card">
+						<h3 class="card-name mono">TidalSwiftLib &amp; GRDB</h3>
+						<p class="card-body muted">
+							Powered by Tondal's fork of TidalSwiftLib for unofficial TIDAL API access and
+							downloads, paired with GRDB.swift for local SQLite storage.
+						</p>
+						<ul class="card-specs mono">
+							<li>Swift Package Manager</li>
+						</ul>
+						<div class="card-links mono">
+							<a
+								href="https://github.com/StevenRCE0/TidalSwiftLib"
+								target="_blank"
+								rel="noreferrer"
+							>
+								tidalswiftlib &rarr;
+							</a>
+							<a href="https://github.com/groue/GRDB.swift" target="_blank" rel="noreferrer">
+								grdb.swift &rarr;
+							</a>
+						</div>
+					</div>
+				</div>
+			</section>
+		</main>
+
+		<hr class="section-rule" aria-hidden="true" />
+
+		<footer class="footer">
+			<div class="footer-row">
+				<a href="#top" class="serif footer-brand">Tondal</a>
+				<span class="muted mono">2026</span>
+			</div>
+
+			<nav class="footer-row footer-nav mono" aria-label="Footer">
+				<a href="https://github.com/StevenRCE0/Tondal/releases/latest" target="_blank" rel="noreferrer">
+					Releases
+				</a>
+				<a href="https://github.com/StevenRCE0/Tondal" target="_blank" rel="noreferrer">GitHub</a>
+				<a href="https://github.com/StevenRCE0/Tondal/blob/main/LICENSE" target="_blank" rel="noreferrer">
+					GPL-3.0 License
+				</a>
+			</nav>
+
+			<div class="footer-row muted footer-small">
+				<span>Unofficial client, not affiliated with TIDAL.</span>
+				<a href="https://ton.al" target="_blank" rel="noreferrer" class="legal-link">
+					Inspired by Tonal
+				</a>
+			</div>
+		</footer>
+
+		<script src="app.js"></script>
+	</body>
+</html>
