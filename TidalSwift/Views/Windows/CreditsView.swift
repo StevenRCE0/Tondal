@@ -19,22 +19,9 @@ struct CreditsView: View {
 	@State private var loadingState: LoadingState = .loading
 	@State private var width: CGFloat = 0
 	
-	/// From this width on, the credits are laid out like film credits: the role right-aligned in the left 40 %,
-	/// the names left-aligned in the right 60 %
-	private static let centeredMinimumWidth: CGFloat = 440
-	private static let centerGap: CGFloat = 16
-	private static let roleShare: CGFloat = 0.4
-	
+	/// Only sets how a wrapped role aligns: CreditRowLayout picks the arrangement from the width it gets itself
 	private var isCentered: Bool {
-		width >= Self.centeredMinimumWidth
-	}
-	
-	private var roleWidth: CGFloat {
-		((width - Self.centerGap) * Self.roleShare).rounded(.down)
-	}
-	
-	private var namesWidth: CGFloat {
-		width - Self.centerGap - roleWidth
+		width >= CreditRowLayout.centeredMinimumWidth
 	}
 	
 	var body: some View {
@@ -82,23 +69,11 @@ struct CreditsView: View {
 		VStack(alignment: .leading, spacing: 8) {
 			if let credits = credits, !credits.isEmpty {
 				ForEach(credits) { credit in
-					Group {
-						if isCentered {
-							HStack(alignment: .top, spacing: Self.centerGap) {
-								Text(credit.type)
-									.bold()
-									.multilineTextAlignment(.trailing)
-									.frame(width: roleWidth, alignment: .trailing)
-								contributors(of: credit)
-									.frame(width: namesWidth, alignment: .leading)
-							}
-						} else {
-							VStack(alignment: .leading, spacing: 2) {
-								Text(credit.type)
-									.bold()
-								contributors(of: credit)
-							}
-						}
+					CreditRowLayout {
+						Text(credit.type)
+							.bold()
+							.multilineTextAlignment(isCentered ? .trailing : .leading)
+						contributors(of: credit)
 					}
 					.padding(.bottom, embedded ? 4 : 8)
 				}
@@ -107,17 +82,20 @@ struct CreditsView: View {
 				}
 			} else if loadingState == .loading {
 				if embedded {
-					ProgressView()
-						.controlSize(.small)
-						.padding(.vertical, 4)
-						.frame(width: isCentered ? roleWidth : nil, alignment: .trailing)
+					CreditRowLayout {
+						ProgressView()
+							.controlSize(.small)
+							.padding(.vertical, 4)
+					}
 				} else {
 					FullscreenLoadingSpinner(.loading)
 				}
 			} else {
-				Text("No Credits available")
-					.foregroundStyle(.secondary)
-					.frame(width: isCentered ? roleWidth : nil, alignment: .trailing)
+				CreditRowLayout {
+					Text("No Credits available")
+						.foregroundStyle(.secondary)
+						.multilineTextAlignment(isCentered ? .trailing : .leading)
+				}
 				if !embedded {
 					Spacer(minLength: 0)
 				}
@@ -131,16 +109,95 @@ struct CreditsView: View {
 		}
 	}
 	
+	/// One contributor per line. Tidal lists the contributors it has no artist for as one name joined with commas or ampersands,
+	/// so those are split up too. Linked names stay whole, as they are a single artist (like "Earth, Wind & Fire").
 	private func contributors(of credit: Credit) -> some View {
-		FlowLayout {
-			ForEach(Array(credit.contributors.enumerated()), id: \.offset) { i, contributor in
-				HStack(spacing: 0) {
+		VStack(alignment: .leading, spacing: 2) {
+			ForEach(Array(lines(of: credit).enumerated()), id: \.offset) { _, line in
+				if let contributor = line.contributor {
 					ContributorLink(contributor: contributor)
-					if i < credit.contributors.count - 1 {
-						Text(i == credit.contributors.count - 2 ? " & " : ", ")
-					}
+				} else {
+					Text(line.name)
 				}
 			}
+		}
+		.multilineTextAlignment(.leading)
+	}
+	
+	private func lines(of credit: Credit) -> [(name: String, contributor: Contributor?)] {
+		credit.contributors.flatMap { contributor -> [(name: String, contributor: Contributor?)] in
+			if contributor.id != nil {
+				return [(contributor.name, contributor)]
+			}
+			return contributor.name
+				.replacingOccurrences(of: "&", with: ",")
+				.split(separator: ",")
+				.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+				.filter { !$0.isEmpty }
+				.map { ($0, nil) }
+		}
+	}
+}
+
+/// Lays out a credit like film credits once there's room: the role right-aligned in the left 40 %,
+/// the names left-aligned in the right 60 %. Narrower, the names go below the role.
+/// Both shares come from the width the layout is offered, so they shrink with the column.
+private struct CreditRowLayout: Layout {
+	static let centeredMinimumWidth: CGFloat = 440
+	private static let centerGap: CGFloat = 16
+	private static let roleShare: CGFloat = 0.4
+	private static let stackedSpacing: CGFloat = 2
+	
+	private struct Columns {
+		var centered: Bool
+		var roleWidth: CGFloat
+		var namesWidth: CGFloat
+	}
+	
+	private func columns(for width: CGFloat) -> Columns {
+		guard width >= Self.centeredMinimumWidth else {
+			return Columns(centered: false, roleWidth: width, namesWidth: width)
+		}
+		let roleWidth = ((width - Self.centerGap) * Self.roleShare).rounded(.down)
+		return Columns(centered: true, roleWidth: roleWidth, namesWidth: width - Self.centerGap - roleWidth)
+	}
+	
+	func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+		let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+		let columns = columns(for: width)
+		let role = subviews.first?.sizeThatFits(ProposedViewSize(width: columns.roleWidth, height: nil)) ?? .zero
+		let names = subviews.dropFirst().first?.sizeThatFits(ProposedViewSize(width: columns.namesWidth, height: nil))
+		guard let names else {
+			return CGSize(width: width, height: role.height)
+		}
+		if columns.centered {
+			return CGSize(width: width, height: max(role.height, names.height))
+		}
+		return CGSize(width: width, height: role.height + Self.stackedSpacing + names.height)
+	}
+	
+	func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+		let columns = columns(for: bounds.width)
+		guard let role = subviews.first else {
+			return
+		}
+		let roleProposal = ProposedViewSize(width: columns.roleWidth, height: nil)
+		let namesProposal = ProposedViewSize(width: columns.namesWidth, height: nil)
+		if columns.centered {
+			role.place(at: CGPoint(x: bounds.minX + columns.roleWidth, y: bounds.minY), anchor: .topTrailing, proposal: roleProposal)
+			subviews.dropFirst().first?.place(
+				at: CGPoint(x: bounds.maxX - columns.namesWidth, y: bounds.minY),
+				anchor: .topLeading,
+				proposal: namesProposal
+			)
+		} else {
+			role.place(at: bounds.origin, anchor: .topLeading, proposal: roleProposal)
+			let roleHeight = role.sizeThatFits(roleProposal).height
+			subviews.dropFirst().first?.place(
+				at: CGPoint(x: bounds.minX, y: bounds.minY + roleHeight + Self.stackedSpacing),
+				anchor: .topLeading,
+				proposal: namesProposal
+			)
 		}
 	}
 }
