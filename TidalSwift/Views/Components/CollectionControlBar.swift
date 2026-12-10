@@ -60,7 +60,7 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 						Divider()
 					}
 					.background(solidBackground)
-					.transition(.move(edge: .top))
+                    .transition(.move(edge: .top))
 				}
 			}
 			// Pushed down by the header and its divider, so the panel's top sits on the header's bottom.
@@ -110,7 +110,7 @@ struct CollectionControlBar<TitleContent: View, TrailingContent: View, FilterCol
 	
 	private var expandButton: some View {
 		Button {
-			withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .snappy) {
 				isExpanded.toggle()
 			}
 		} label: {

@@ -40,6 +40,10 @@ struct PlayerInfoView: View {
     private static let expansionPanelHeight: CGFloat = 300
     private static let barHeight: CGFloat = 56
 
+    private var expansionAnimation: Animation? {
+        reduceMotion ? nil : .snappy
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             Divider()
@@ -76,9 +80,7 @@ struct PlayerInfoView: View {
                         DownloadIndicator(
                             isExpanded: expandedPanel == .downloads
                         ) {
-                            withAnimation(
-                                reduceMotion ? nil : .easeInOut(duration: 0.2)
-                            ) {
+                            withAnimation(expansionAnimation) {
                                 expandedPanel =
                                     expandedPanel == .downloads
                                     ? nil : .downloads
@@ -87,7 +89,7 @@ struct PlayerInfoView: View {
                         .offset(x: 32)
                     }
 
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     #if canImport(AppKit)
                         deviceButton
                     #endif
@@ -132,7 +134,7 @@ struct PlayerInfoView: View {
         }
         .onChange(of: isDownloading) { _, isDownloading in
             if !isDownloading, expandedPanel == .downloads {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                withAnimation(expansionAnimation) {
                     expandedPanel = nil
                 }
             }
@@ -140,7 +142,7 @@ struct PlayerInfoView: View {
     }
 
     private func toggle(_ panel: PlayerExpansionPanel) {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+        withAnimation(expansionAnimation) {
             expandedPanel = expandedPanel == panel ? nil : panel
         }
     }
@@ -234,8 +236,9 @@ private struct PlayerControlModifier: ViewModifier {
                             isActive
                                 ? AnyShapeStyle(Color.accentColor)
                                 : AnyShapeStyle(
-                                    .tertiary
-                                )
+                                    Color.primary.opacity(0.12)
+                                ),
+                            lineWidth: 1
                         )
                         .padding(2)
                 }
@@ -717,7 +720,9 @@ private struct QueueExpansionPanelView: View {
                         ForEach(
                             Array(queueInfo.queue.enumerated()),
                             id: \.offset
-                        ) { index, track in
+                        ) {
+                            index,
+                            track in
                             let isCurrent = index == queueInfo.currentIndex
                             HStack(spacing: 10) {
                                 if isCurrent {
@@ -783,6 +788,10 @@ private struct QueueExpansionPanelView: View {
                                         ? Color.primary.opacity(0.06)
                                         : Color.clear
                                 )
+                            )
+                            .opacity(
+                                player.playbackInfo.repeatState == .single
+                                    && !isCurrent ? 0.5 : 1
                             )
                             .contentShape(.rect)
                             .onTapGesture(count: 2) {
