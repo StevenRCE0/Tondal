@@ -448,7 +448,6 @@ dd {
 	width: 18px;
 	height: 18px;
 	margin-top: 1px;
-	padding-top: 1px;
 	border: 1.5px solid var(--fg-secondary);
 	border-radius: 3px;
 	display: inline-flex;
