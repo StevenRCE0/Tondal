@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg width="100%" height="100%" viewBox="0 0 1000 1000" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:space="preserve" xmlns:affinity="https://www.affinity.studio/" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;">
+    <g transform="matrix(1,0,0,1,-565,-1075)">
+        <g id="Artboard1" transform="matrix(1,0,0,1,565,1075)">
+            <rect x="0" y="0" width="1000" height="1000" style="fill:none;"/>
+            <clipPath id="_clip1">
+                <rect x="0" y="0" width="1000" height="1000"/>
+            </clipPath>
+            <g clip-path="url(#_clip1)">
+                <g transform="matrix(1.321534,-0.714312,0.714312,1.321534,-437.551436,61.199442)">
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,528.315494,858.21856)">
+                        <rect x="244" y="113" width="256" height="256" style="fill:white;"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,528.315494,677.199224)">
+                        <rect x="244" y="113" width="256" height="256" style="fill:white;"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,709.33483,677.199224)">
+                        <rect x="244" y="113" width="256" height="256" style="fill:white;"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,347.296158,677.199224)">
+                        <rect x="244" y="113" width="256" height="256" style="fill:white;"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,347.296158,1039.237896)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,709.33483,496.179888)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,166.276822,496.179888)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,347.296158,496.179888)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,528.315494,1039.237896)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,347.296158,858.21856)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,166.276822,677.199224)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,709.33483,1039.237896)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,166.276822,1039.237896)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,528.315494,496.179888)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,528.315494,1220.257232)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,-14.742514,858.21856)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                    <g transform="matrix(-0.353553,-0.353553,0.353553,-0.353553,890.354166,677.199224)">
+                        <rect x="244" y="113" width="256" height="256"/>
+                    </g>
+                </g>
+            </g>
+        </g>
+    </g>
+</svg>

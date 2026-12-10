@@ -1325,7 +1325,7 @@ class Player {
 	#endif
 	
 	func increaseVolume() {
-		var newVolume = playbackInfo.volume + 0.1
+		var newVolume = playbackInfo.volume + 0.02
 		if newVolume > 1 {
 			newVolume = 1
 		}
@@ -1333,7 +1333,7 @@ class Player {
 	}
 	
 	func decreaseVolume() {
-		var newVolume = playbackInfo.volume - 0.1
+		var newVolume = playbackInfo.volume - 0.02
 		if newVolume < 0 {
 			newVolume = 0
 		}
