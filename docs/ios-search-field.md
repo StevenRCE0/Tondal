@@ -12,7 +12,7 @@ The sidebar search field doesn't handle Esc or keyboard dismissal properly on iO
 
 On iPad, pressing Esc on a hardware keyboard (e.g. Magic Keyboard) does nothing. It's also unverified whether the virtual keyboard dismisses as expected after submitting.
 
-Deployment targets: macOS 15, iOS 17, visionOS 1.
+Deployment targets: macOS 15, iOS 18, visionOS 1.
 
 ## Option 1: `onKeyPress(.escape)` on iOS
 
