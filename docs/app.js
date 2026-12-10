@@ -172,3 +172,35 @@ document.querySelectorAll(".column-divider[data-resize-panel]").forEach((divider
 		panel.style.width = "";
 	});
 });
+
+// Keep DMG download links synced with the latest published GitHub release
+async function syncLatestDmgLink() {
+	const links = document.querySelectorAll("[data-dmg-link]");
+	if (links.length === 0) return;
+
+	try {
+		const res = await fetch("https://api.github.com/repos/StevenRCE0/Tondal/releases/latest", {
+			headers: { Accept: "application/vnd.github+json" }
+		});
+		if (!res.ok) return;
+		const release = await res.json();
+		const dmgAsset = Array.isArray(release.assets)
+			? release.assets.find((asset) => typeof asset.name === "string" && asset.name.endsWith(".dmg"))
+			: null;
+		if (!dmgAsset || !dmgAsset.browser_download_url) return;
+
+		links.forEach((link) => {
+			link.setAttribute("href", dmgAsset.browser_download_url);
+		});
+
+		if (release.tag_name) {
+			document.querySelectorAll("[data-dmg-label]").forEach((el) => {
+				el.textContent = `Download Tondal ${release.tag_name} (.dmg)`;
+			});
+		}
+	} catch {
+		// Keep the build-time DMG link if offline or rate-limited
+	}
+}
+
+syncLatestDmgLink();
