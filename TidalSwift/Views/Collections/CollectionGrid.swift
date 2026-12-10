@@ -18,11 +18,14 @@ extension EnvironmentValues {
 struct CollectionGrid<Content: View>: View {
 	var rowSpacing: CGFloat? = nil
 	var spacing: CGFloat = 6
+	/// The arrow keys move through the items and open them, and Shift and Command select several
+	var navigation: CollectionNavigation? = nil
 	@ViewBuilder let content: () -> Content
 	
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Including the items' padding past the edges
 	@State private var width: CGFloat = 0
+	@State private var selection = CollectionSelection()
 	
 	/// The padding the grid items have around their cover for their highlight
 	private static var itemPadding: CGFloat { 6 }
@@ -56,5 +59,6 @@ struct CollectionGrid<Content: View>: View {
 			width = newWidth
 		}
 		.padding(-Self.itemPadding)
+		.collectionNavigation(navigation, selection: selection, layout: .grid(columns: columnCount))
 	}
 }

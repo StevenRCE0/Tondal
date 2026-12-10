@@ -14,8 +14,11 @@ struct MixGrid: View {
 	let session: Session
 	let player: Player
 	
+	@Environment(ViewState.self) private var viewState
+	@Environment(\.columnID) private var columnID
+	
 	var body: some View {
-		CollectionGrid {
+		CollectionGrid(navigation: .mixes(mixes, in: viewState, from: columnID)) {
 			ForEach(mixes) { mix in
 				MixGridItem(mix: mix, session: session, player: player)
 			}

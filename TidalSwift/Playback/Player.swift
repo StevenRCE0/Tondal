@@ -521,6 +521,9 @@ class Player {
 		isFetchingStream = true
 		itemStatusObservation = nil
 		playbackInfo.seekable = false
+		// The previous track's position would otherwise stay up while the new one loads
+		playbackInfo.fraction = 0
+		playbackInfo.playbackTimeInfo = "0:00 / \(secondsToHoursMinutesSecondsString(seconds: track.duration))"
 		updateLoading()
 		Task {
 			await avSetItemAsync(from: track, loadID: loadID)
@@ -832,11 +835,31 @@ class Player {
 		next()
 	}
 	
-	private func add(playlists: [Playlist], _ when: When) {
-		playlists.forEach { playlist in
-			add(playlist: playlist, when)
+	/// Adds the tracks the lists load, in their order and at once, so Now plays the first and Next keeps their order
+	private func add(trackLists: [() async -> [Track]?], _ when: When) {
+		Task {
+			var tracks: [Track] = []
+			for trackList in trackLists {
+				tracks += await trackList() ?? []
+			}
+			if !tracks.isEmpty {
+				add(tracks: tracks, when)
+			}
 		}
 	}
+	
+	/// Adds the tracks of the playlists, in their order
+	func add(playlists: [Playlist], _ when: When) {
+		add(trackLists: playlists.map { playlist in
+			{
+				if let tracks = await self.session.playlistItems(playlistId: playlist.uuid)?.compactMap(\.track) {
+					return tracks
+				}
+				return await self.offline.getTracks(for: playlist)
+			}
+		}, when)
+	}
+	
 	
 	func add(playlist: Playlist, _ when: When) {
 		Task {
@@ -849,11 +872,32 @@ class Player {
 		}
 	}
 	
-	private func add(albums: [Album], _ when: When) {
-		albums.forEach { album in
-			add(album: album, when)
-		}
+	/// Adds the tracks of the albums, in their order
+	func add(albums: [Album], _ when: When) {
+		add(trackLists: albums.map { album in
+			{
+				if let tracks = await self.session.albumTracks(albumId: album.id) {
+					return tracks
+				}
+				return await self.offline.getTracks(for: album)
+			}
+		}, when)
 	}
+	
+	/// Adds the top tracks of the artists, in their order
+	func add(artists: [Artist], _ when: When) {
+		add(trackLists: artists.map { artist in
+			{ await self.session.artistTopTracks(artistId: artist.id) }
+		}, when)
+	}
+	
+	/// Adds the tracks of the mixes, in their order
+	func add(mixes: [MixesItem], _ when: When) {
+		add(trackLists: mixes.map { mix in
+			{ await self.session.mixPlaylistTracks(mixId: mix.id) }
+		}, when)
+	}
+	
 	
 	func add(album: Album, _ when: When) {
 		Task {

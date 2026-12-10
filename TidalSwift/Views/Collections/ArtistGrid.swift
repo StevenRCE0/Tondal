@@ -14,8 +14,11 @@ struct ArtistGrid: View {
 	let session: Session
 	let player: Player
 	
+	@Environment(ViewState.self) private var viewState
+	@Environment(\.columnID) private var columnID
+	
 	var body: some View {
-		CollectionGrid {
+		CollectionGrid(navigation: .artists(artists, in: viewState, from: columnID)) {
 			ForEach(artists) { artist in
 				ArtistGridItem(artist: artist, session: session, player: player)
 			}

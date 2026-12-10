@@ -22,6 +22,7 @@ struct AlbumGridItem: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
 	@Environment(\.columnID) private var columnID
+	@Environment(\.collectionSelection) private var selection
 	@AppStorage("GridItemSize") private var gridItemSize: Double = 170
 	/// Set inside a grid, which grows its items to fill the width
 	@Environment(\.gridItemSize) private var gridFillSize
@@ -44,6 +45,11 @@ struct AlbumGridItem: View {
 	
 	private var isInHierarchy: Bool {
 		viewState.stack.contains { $0.viewType == .album && $0.album == album }
+	}
+	
+	/// Selected in its collection, or outside one open in the next column
+	private var isHighlighted: Bool {
+		selection.map { $0.contains(album.collectionKey) } ?? isInHierarchy
 	}
 	
 	var body: some View {
@@ -111,28 +117,44 @@ struct AlbumGridItem: View {
 		.padding(6)
 		.background(
 			RoundedRectangle(cornerRadius: 6, style: .continuous)
-				.fill(isInHierarchy ? Color.accentColor.opacity(0.12) : Color.clear)
+				.fill(isHighlighted ? Color.accentColor.opacity(0.12) : Color.clear)
 		)
 		.overlay(
 			RoundedRectangle(cornerRadius: 6, style: .continuous)
-				.strokeBorder(isInHierarchy ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1.5)
+				.strokeBorder(isHighlighted ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1.5)
 		)
 		.help(toolTipString)
+		.id(album.collectionKey)
 		.onTapGesture(count: 2, perform: play)
-		.onTapGesture(count: 1, perform: open)
+		.onTapGesture(count: 1, perform: click)
 		.accessibilityElement(children: .combine)
 		.accessibilityAddTraits(.isButton)
-		.accessibilityAction(.default, open)
+		.accessibilityAction(.default) {
+			open()
+		}
 		.accessibilityAction(named: "Play", play)
 		.contextMenu {
 			AlbumContextMenu(album: album, session: session, player: player)
 		}
 	}
 	
-	private func open() {
+	/// Selects it in its collection and opens it: in place with Shift, which selects a range, or Option,
+	/// and not at all with Command, which adds it to the selection or removes it
+	private func click() {
+		guard album.streamReady ?? false else { return }
+		switch selection?.click(album.collectionKey) ?? .open(scrollsToTarget: true) {
+		case .open(let scrollsToTarget):
+			open(scrollsToTarget: scrollsToTarget)
+		case .select:
+			break
+		}
+	}
+	
+	/// - Parameter scrollsToTarget: Without, the columns stay where they are
+	private func open(scrollsToTarget: Bool = true) {
 		logger.debug("First Click. \(album.title)")
 		if album.streamReady ?? false {
-			viewState.navigate(to: [.album(id: album.id, album: album)], from: columnID)
+			viewState.navigate(to: [.album(id: album.id, album: album)], from: columnID, scrollsToTarget: scrollsToTarget)
 		}
 	}
 	

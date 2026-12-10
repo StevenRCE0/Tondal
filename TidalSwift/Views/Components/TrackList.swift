@@ -39,6 +39,7 @@ struct TrackList: View {
     @Environment(FavoritesState.self) private var favoritesState
     @Environment(\.columnID) private var columnID
     @State private var listWidth: CGFloat = 700
+    @State private var selection = CollectionSelection()
 
     /// - Parameter groupsWorks: Groups the movements of classical works under a header with the work's title
     init(
@@ -116,13 +117,32 @@ struct TrackList: View {
         let currentTrackId: Int? =
             !queueInfo.queue.isEmpty
             ? queueInfo.queue[queueInfo.currentIndex].id : nil
+        // Videos open in a window of their own, so the arrow keys pass over them
+        let keys = items.indices.map { index in
+            items[index].track.map { Self.key(for: $0, at: index) }
+        }
+        let navigation = CollectionNavigation(
+            keys: keys,
+            values: items.map(\.track),
+            openKey: items.indices.first { index in
+                items[index].track.map { inspectedTrackIds.contains($0.id) } ?? false
+            }.flatMap { keys[$0] },
+            open: { index in
+                guard let track = items[index].track else { return }
+                viewState.navigate(
+                    to: [.track(track, isNowPlaying: false)],
+                    from: columnID,
+                    scrollsToTarget: false
+                )
+            }
+        )
         LazyVStack(spacing: 0) {
             ForEach(items.indices, id: \.self) { index in
                 let item = items[index]
                 Group {
                     switch item {
                     case .track(let track):
-                        let isInspected = inspectedTrackIds.contains(track.id)
+                        let key = Self.key(for: track, at: index)
                         if let group = worksByStart[index],
                             let work = group.work
                         {
@@ -148,12 +168,13 @@ struct TrackList: View {
                             movementTitles[index] != nil ? 12 : 0
                         )
                         .background {
-                            if isInspected {
+                            if selection.contains(key) {
                                 Rectangle()
                                     .fill(Color.primary.opacity(0.07))
                             }
                         }
                         .contentShape(.rect)
+                        .id(key)
                         .onTapGesture(count: 2) {
                             play(track, at: index)
                             viewState.navigate(
@@ -162,10 +183,15 @@ struct TrackList: View {
                             )
                         }
                         .onTapGesture(count: 1) {
-                            viewState.navigate(
-                                to: [.track(track, isNowPlaying: false)],
-                                from: columnID
-                            )
+                            // Opens in place with Shift, which selects a range, or Option, and not at all with Command,
+                            // which adds it to the selection or removes it
+                            if case .open(let scrollsToTarget) = selection.click(key) {
+                                viewState.navigate(
+                                    to: [.track(track, isNowPlaying: false)],
+                                    from: columnID,
+                                    scrollsToTarget: scrollsToTarget
+                                )
+                            }
                         }
                         .accessibilityAction {
                             play(track, at: index)
@@ -175,6 +201,7 @@ struct TrackList: View {
                                 track: track,
                                 indexInPlaylist: playlist != nil ? index : nil,
                                 playlist: playlist,
+                                collectionKey: key,
                                 session: session,
                                 player: player
                             )
@@ -218,6 +245,12 @@ struct TrackList: View {
                 listWidth = newWidth
             }
         }
+        .collectionNavigation(navigation, selection: selection, layout: .list)
+    }
+
+    /// A track's row in the collection, by its position, as a playlist can have a track twice
+    private static func key(for track: Track, at index: Int) -> String {
+        "track-\(track.id)-\(index)"
     }
 
     private func workHeader(work: String, group: WorkGroup) -> some View {

@@ -16,8 +16,11 @@ struct PlaylistGrid: View {
 	let session: Session
 	let player: Player
 	
+	@Environment(ViewState.self) private var viewState
+	@Environment(\.columnID) private var columnID
+	
 	var body: some View {
-		CollectionGrid {
+		CollectionGrid(navigation: .playlists(playlists, after: folders.count, in: viewState, from: columnID)) {
 			ForEach(folders) { folder in
 				PlaylistFolderGridItem(folder: folder)
 			}

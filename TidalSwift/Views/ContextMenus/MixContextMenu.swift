@@ -18,8 +18,19 @@ struct MixContextMenu: View {
 	let player: Player
 	
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
+	@Environment(\.collectionSelection) private var selection
 	
 	var body: some View {
+		// When it's one of several selected, the menu acts on all of them
+		if let batch = selection?.batch(of: MixesItem.self, including: mix.collectionKey) {
+			MixBatchMenu(mixes: batch, session: session, player: player)
+		} else {
+			itemMenu
+		}
+	}
+	
+	@ViewBuilder
+	private var itemMenu: some View {
 		Group {
 			Button {
 				Task {

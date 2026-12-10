@@ -119,6 +119,10 @@ private struct SearchViewArtists: View {
     let session: Session
     let player: Player
 
+    @Environment(ViewState.self) private var viewState
+    @Environment(\.columnID) private var columnID
+    @State private var selection = CollectionSelection()
+
     var body: some View {
         VStack(alignment: .leading) {
             Text("Artists")
@@ -136,6 +140,11 @@ private struct SearchViewArtists: View {
                     }
                 }
                 .padding(10)
+                .collectionNavigation(
+                    .artists(artists, in: viewState, from: columnID),
+                    selection: selection,
+                    layout: .row
+                )
             }
         }
     }
@@ -145,6 +154,10 @@ private struct SearchViewAlbums: View {
     let albums: [Album]
     let session: Session
     let player: Player
+
+    @Environment(ViewState.self) private var viewState
+    @Environment(\.columnID) private var columnID
+    @State private var selection = CollectionSelection()
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -164,6 +177,11 @@ private struct SearchViewAlbums: View {
                     }
                 }
                 .padding(10)
+                .collectionNavigation(
+                    .albums(albums, in: viewState, from: columnID),
+                    selection: selection,
+                    layout: .row
+                )
             }
         }
     }
@@ -173,6 +191,10 @@ private struct SearchViewPlaylists: View {
     let playlists: [Playlist]
     let session: Session
     let player: Player
+
+    @Environment(ViewState.self) private var viewState
+    @Environment(\.columnID) private var columnID
+    @State private var selection = CollectionSelection()
 
     var body: some View {
         VStack(alignment: .leading) {
@@ -191,6 +213,11 @@ private struct SearchViewPlaylists: View {
                     }
                 }
                 .padding(10)
+                .collectionNavigation(
+                    .playlists(playlists, in: viewState, from: columnID),
+                    selection: selection,
+                    layout: .row
+                )
             }
         }
     }

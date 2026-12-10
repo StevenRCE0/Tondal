@@ -21,6 +21,7 @@ struct PlaylistContextMenu: View {
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
+	@Environment(\.collectionSelection) private var selection
 	
 	/// Read when the menu is built, which a value loaded in .task would be too late for
 	private var isOffline: Bool {
@@ -28,6 +29,16 @@ struct PlaylistContextMenu: View {
 	}
 	
 	var body: some View {
+		// When it's one of several selected, the menu acts on all of them
+		if let batch = selection?.batch(of: Playlist.self, including: playlist.collectionKey) {
+			PlaylistBatchMenu(playlists: batch, session: session, player: player)
+		} else {
+			itemMenu
+		}
+	}
+	
+	@ViewBuilder
+	private var itemMenu: some View {
 		Group {
 			Group{
 				Button {

@@ -16,6 +16,8 @@ struct TrackContextMenu: View {
 	let track: Track
 	let indexInPlaylist: Int? // This having a value implies TrackList is User Playlist
 	let playlist: Playlist?
+	/// Its row's key in its track list, whose selection the menu acts on when the row is one of several selected
+	let collectionKey: String?
 	let session: Session
 	let player: Player
 	
@@ -23,9 +25,18 @@ struct TrackContextMenu: View {
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(FavoritesState.self) private var favoritesState
 	@Environment(\.columnID) private var columnID
+	@Environment(\.collectionSelection) private var selection
 	
-	init(track: Track, indexInPlaylist: Int? = nil, playlist: Playlist? = nil, session: Session, player: Player) {
+	init(
+		track: Track,
+		indexInPlaylist: Int? = nil,
+		playlist: Playlist? = nil,
+		collectionKey: String? = nil,
+		session: Session,
+		player: Player
+	) {
 		self.track = track
+		self.collectionKey = collectionKey
 		self.session = session
 		self.player = player
 		self.indexInPlaylist = indexInPlaylist
@@ -33,6 +44,16 @@ struct TrackContextMenu: View {
 	}
 	
 	var body: some View {
+		// When it's one of several selected, the menu acts on all of them
+		if let collectionKey, let batch = selection?.batch(of: Track.self, including: collectionKey) {
+			TrackBatchMenu(tracks: batch, player: player)
+		} else {
+			itemMenu
+		}
+	}
+	
+	@ViewBuilder
+	private var itemMenu: some View {
 		Group {
 			Group {
 				if track.isPlayable {

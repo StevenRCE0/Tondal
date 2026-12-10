@@ -16,6 +16,9 @@ struct AlbumGrid: View {
 	let session: Session
 	let player: Player
 	
+	@Environment(ViewState.self) private var viewState
+	@Environment(\.columnID) private var columnID
+	
 	private var rowHeight: CGFloat = 190
 	
 	init(albums: [Album], showArtists: Bool, showReleaseDate: Bool = false, session: Session, player: Player) {
@@ -35,7 +38,7 @@ struct AlbumGrid: View {
 	}
 	
 	var body: some View {
-		CollectionGrid(rowSpacing: 28) {
+		CollectionGrid(rowSpacing: 28, navigation: .albums(albums, in: viewState, from: columnID)) {
 			ForEach(albums) { album in
 				AlbumGridItem(album: album, showArtists: showArtists, showReleaseDate: showReleaseDate, session: session, player: player)
 			}

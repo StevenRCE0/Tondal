@@ -22,6 +22,7 @@ struct AlbumContextMenu: View {
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
 	@Environment(\.columnID) private var columnID
+	@Environment(\.collectionSelection) private var selection
 	
 	/// Read when the menu is built, which a value loaded in .task would be too late for
 	private var isOffline: Bool {
@@ -29,6 +30,16 @@ struct AlbumContextMenu: View {
 	}
 	
 	var body: some View {
+		// When it's one of several selected, the menu acts on all of them
+		if let batch = selection?.batch(of: Album.self, including: album.collectionKey) {
+			AlbumBatchMenu(albums: batch, session: session, player: player)
+		} else {
+			itemMenu
+		}
+	}
+	
+	@ViewBuilder
+	private var itemMenu: some View {
 		Group {
 			Group {
 				if album.streamReady ?? false {

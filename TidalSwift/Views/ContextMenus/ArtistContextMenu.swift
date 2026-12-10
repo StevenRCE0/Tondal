@@ -20,8 +20,19 @@ struct ArtistContextMenu: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(Offline.self) private var offline
 	@Environment(FavoritesState.self) private var favoritesState
+	@Environment(\.collectionSelection) private var selection
 	
 	var body: some View {
+		// When it's one of several selected, the menu acts on all of them
+		if let batch = selection?.batch(of: Artist.self, including: artist.collectionKey) {
+			ArtistBatchMenu(artists: batch, player: player)
+		} else {
+			itemMenu
+		}
+	}
+	
+	@ViewBuilder
+	private var itemMenu: some View {
 		Group {
 			Button {
 				player.add(artist: artist, .now)
