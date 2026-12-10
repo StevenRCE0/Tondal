@@ -447,7 +447,10 @@ final class ViewState {
 	/// A browsing column that shows the current track,
 	/// for example after its Play button or a single click on the playing row, becomes a Now Playing one.
 	/// Browsing columns of other tracks are left untouched.
-	func syncNowPlaying(with currentTrack: Track?) {
+	/// - Parameter followsTrack: Whether a Now Playing column of another track switches to the current one.
+	///   Not when the column itself changed: a navigation may have opened a track as playing that the player is still
+	///   loading, and switching it back would also cancel the navigation's scroll to it. The player switching follows.
+	func syncNowPlaying(with currentTrack: Track?, followsTrack: Bool = true) {
 		guard let currentTrack, let idx = stack.lastIndex(where: { $0.viewType == .track }) else {
 			return
 		}
@@ -456,7 +459,7 @@ final class ViewState {
 			if !view.isNowPlaying {
 				stack[idx].isNowPlaying = true
 			}
-		} else if view.isNowPlaying {
+		} else if followsTrack, view.isNowPlaying {
 			var trackView = TidalSwiftView(viewType: .track, track: currentTrack)
 			trackView.loadingState = .successful
 			trackView.isNowPlaying = true

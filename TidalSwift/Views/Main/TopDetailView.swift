@@ -95,7 +95,7 @@ struct TopDetailView: View {
         .onChange(
             of: viewState.stack.last(where: { $0.viewType == .track })?.track
         ) { _, _ in
-            viewState.syncNowPlaying(with: queueInfo.currentItem)
+            viewState.syncNowPlaying(with: queueInfo.currentItem, followsTrack: false)
         }
         #if canImport(AppKit)
             .background {
