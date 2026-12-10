@@ -228,17 +228,25 @@ struct ColumnHeaderBar<TitleContent: View, SubtitleContent: View, TrailingConten
 
 /// Compact overflow menu button used in header bars when horizontal space is constrained.
 struct HeaderMoreMenu<Content: View>: View {
+	/// Without, only its title shows
+	var showsIcon = true
 	@ViewBuilder let content: () -> Content
 	
 	var body: some View {
 		Menu {
 			content()
 		} label: {
-			Label("More", systemImage: "ellipsis.circle")
-				.font(.system(size: 12))
-				.foregroundStyle(.secondary)
-				.lineLimit(1)
-				.fixedSize(horizontal: true, vertical: false)
+			Group {
+				if showsIcon {
+					Label("More", systemImage: "ellipsis.circle")
+				} else {
+					Text("More")
+				}
+			}
+			.font(.system(size: 12))
+			.foregroundStyle(.secondary)
+			.lineLimit(1)
+			.fixedSize(horizontal: true, vertical: false)
 		}
 		// The borderless button style draws a native pop-up button, which ignores the label's secondary colour
 		.menuStyle(.button)

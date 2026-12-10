@@ -75,10 +75,6 @@ struct TrackInspectorColumnView: View {
 		}
 	}
 	
-	private var isNowPlayingPane: Bool {
-		viewState.view(id: columnID)?.isNowPlaying ?? false
-	}
-	
 	/// What the player needs to highlight the sung line: set while the current track's synced lyrics are visible
 	private var lyricsFollowing: LyricsFollowing? {
 		guard selectedTab == .lyrics, let track, isCurrentlyPlayingTrack,
@@ -114,40 +110,15 @@ struct TrackInspectorColumnView: View {
 					.font(.system(size: 12))
 					.lineLimit(1)
 				} trailingContent: {
-					ViewThatFits(in: .horizontal) {
-						HStack(spacing: 12) {
-							playButton(for: track)
-							favoriteButton(for: track)
-							tabPicker
+					HStack(spacing: 12) {
+						addButton(for: track)
+						HeaderMoreMenu(showsIcon: false) {
+							TrackContextMenu(track: track, session: session, player: player)
 						}
-						.fixedSize(horizontal: true, vertical: false)
-						
-						HStack(spacing: 12) {
+						// Only the tabs fit themselves to the width, as segments or else as a menu
+						ViewThatFits(in: .horizontal) {
 							tabPicker
-							HeaderMoreMenu {
-								playButton(for: track)
-								favoriteButton(for: track)
-							}
-						}
-						.fixedSize(horizontal: true, vertical: false)
-						
-						HStack(spacing: 12) {
 							tabMenuPicker
-							HeaderMoreMenu {
-								playButton(for: track)
-								favoriteButton(for: track)
-							}
-						}
-						.fixedSize(horizontal: true, vertical: false)
-						
-						HeaderMoreMenu {
-							playButton(for: track)
-							favoriteButton(for: track)
-							Divider()
-							Picker("Track Inspector", selection: tabSelection) {
-								tabOptions
-							}
-							.pickerStyle(.inline)
 						}
 					}
 				}
@@ -219,33 +190,21 @@ struct TrackInspectorColumnView: View {
 		.columnContentPadding()
 	}
 	
-	@ViewBuilder
-	private func playButton(for track: Track) -> some View {
-		if isNowPlayingPane && isCurrentlyPlayingTrack {
-			Image(systemName: "waveform.mid")
-				.font(.system(size: 13, weight: .medium))
-				.foregroundStyle(.secondary)
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, options: .repeat(.continuous))
-				.fixedSize(horizontal: true, vertical: false)
-				.help("Now Playing")
-				.accessibilityLabel("Now Playing")
-		} else {
-			HeaderPlayButton {
-				player.add(tracks: [track], .now)
-				viewState.navigate(to: [.track(track, isNowPlaying: true)])
-			}
-			.disabled(!track.isPlayable)
+	/// Kept in place once added, so the More menu and the tabs stay put. Removing is in the More menu.
+	private func addButton(for track: Track) -> some View {
+		let isFavorite = favoritesState.contains(track: track)
+		return Button {
+			favoritesState.add(track: track)
+		} label: {
+			Image(systemName: "plus")
+				.font(.system(size: 12))
 		}
-	}
-	
-	private func favoriteButton(for track: Track) -> some View {
-		HeaderFavoriteButton(isFavorite: favoritesState.contains(track: track), allowsRemoving: true) {
-			if favoritesState.contains(track: track) {
-				favoritesState.remove(track: track)
-			} else {
-				favoritesState.add(track: track)
-			}
-		}
+		.buttonStyle(.plain)
+		.help("Add to Library")
+		.accessibilityLabel("Add to Library")
+		.opacity(isFavorite ? 0 : 1)
+		.disabled(isFavorite)
+		.accessibilityHidden(isFavorite)
 	}
 	
 	@ViewBuilder
