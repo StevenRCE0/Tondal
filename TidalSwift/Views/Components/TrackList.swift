@@ -177,10 +177,6 @@ struct TrackList: View {
                         .id(key)
                         .onTapGesture(count: 2) {
                             play(track, at: index)
-                            viewState.navigate(
-                                to: [.track(track, isNowPlaying: true)],
-                                from: columnID
-                            )
                         }
                         .onTapGesture(count: 1) {
                             // Opens in place with Shift, which selects a range, or Option, and not at all with Command,
@@ -265,10 +261,6 @@ struct TrackList: View {
         .onTapGesture(count: 2) {
             let first = group.range.lowerBound
             play(tracks[first], at: first)
-            viewState.navigate(
-                to: [.track(tracks[first], isNowPlaying: true)],
-                from: columnID
-            )
         }
         .accessibilityAction {
             play(tracks[group.range.lowerBound], at: group.range.lowerBound)

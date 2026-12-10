@@ -300,9 +300,6 @@ struct AlbumView: View {
     private func playButton(tracks: [Track]) -> some View {
         HeaderPlayButton {
             player.add(tracks: tracks, .now, playAt: 0)
-            if let firstTrack = tracks.first {
-                viewState.navigate(to: [.track(firstTrack, isNowPlaying: true)])
-            }
         }
     }
 

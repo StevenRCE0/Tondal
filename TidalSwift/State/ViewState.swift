@@ -309,27 +309,13 @@ final class ViewState {
 	/// When all targets have a higher level (smaller tier) than the source column (leaf -> higher-level navigation),
 	/// nothing is closed, and the targets are inserted or replaced in the path to it.
 	/// The columns placed new load together, and the stack changes once they have.
-	/// - Parameters:
-	///   - openFirstTrackAsNowPlaying: Also opens the last target's first track as playing
-	///   - scrollsToTarget: Without, the columns stay where they are, as when the arrow keys open the next item in place
+	/// - Parameter scrollsToTarget: Without, the columns stay where they are, as when the arrow keys open the next item in place
 	func navigate(
 		to targets: [NavigationTarget],
-		openFirstTrackAsNowPlaying: Bool = false,
 		from sourceColumnID: String? = nil,
 		scrollsToTarget: Bool = true
 	) {
-		guard let lastTarget = targets.last else { return }
-		
-		var targets = targets
-		// The first track is known once the last target has loaded, unless it's shown already
-		var opensFirstTrackAfterLoading = false
-		if openFirstTrackAsNowPlaying, lastTarget.tier < 3 {
-			if let firstTrack = stack.last(where: lastTarget.matches)?.tracks?.first {
-				targets.append(.track(firstTrack, isNowPlaying: true))
-			} else {
-				opensFirstTrackAfterLoading = true
-			}
-		}
+		guard !targets.isEmpty else { return }
 		
 		let sourceTier = index(ofColumn: sourceColumnID).map { stack[$0].viewType.tier }
 		let isLeafToHigherLevel = sourceTier.map { sourceTier in targets.allSatisfy { $0.tier < sourceTier } } ?? false
@@ -348,16 +334,13 @@ final class ViewState {
 				savesBrowseStack = snapsBack(minTier)
 				newStack.removeAll { $0.viewType.tier >= 1 }
 			}
-			// The first track opened after loading replaces the track column instead
-			if !openFirstTrackAsNowPlaying {
-				newStack.removeAll { $0.viewType.tier > maxTier }
-			}
+			newStack.removeAll { $0.viewType.tier > maxTier }
 		}
 		
 		var targetIndex = 0
 		var newNodes: [PlacedNode] = []
 		var placedColumnIDs: Set<String> = []
-		for (index, target) in targets.enumerated() {
+		for target in targets {
 			if let existingIndex = newStack.lastIndex(where: target.matches) {
 				if case .track(_, let isNowPlaying) = target, isNowPlaying {
 					newStack[existingIndex].isNowPlaying = true
@@ -376,10 +359,7 @@ final class ViewState {
 			}
 			// A track's column is ready once placed
 			if target.tier < 3 {
-				newNodes.append(PlacedNode(
-					target: target,
-					opensFirstTrack: opensFirstTrackAfterLoading && index == targets.count - 1
-				))
+				newNodes.append(PlacedNode(target: target))
 			}
 			targetIndex = placement.index
 		}
@@ -411,21 +391,10 @@ final class ViewState {
 		return (index, false)
 	}
 	
-	/// Shows the track as playing in its column, opening the column if needed
-	/// - Returns: Where the column is
-	private static func openAsNowPlaying(_ track: Track, in stack: inout [TidalSwiftView]) -> Int {
-		let target = NavigationTarget.track(track, isNowPlaying: true)
-		if let index = stack.lastIndex(where: target.matches) {
-			stack[index].isNowPlaying = true
-			return index
-		}
-		return place(target.makeView(), in: &stack).index
-	}
-	
 	/// A navigation's target column
 	private struct ScrollTarget {
 		/// In the navigation's stack
-		var index: Int
+		let index: Int
 		/// Whether the columns scroll to it
 		let scrolls: Bool
 	}
@@ -466,8 +435,6 @@ final class ViewState {
 	/// A column a navigation placed new, which loads before it's shown
 	private struct PlacedNode {
 		let target: NavigationTarget
-		/// Opens its first track as playing once it has loaded
-		let opensFirstTrack: Bool
 	}
 	
 	/// A column's loaded content, written to it once all columns of the navigation have loaded
@@ -490,7 +457,7 @@ final class ViewState {
 	/// - Parameters:
 	///   - newStack: The stack the navigation worked out, with the new columns not loaded yet
 	///   - placedColumnIDs: Of the columns the navigation placed in `newStack`
-	///   - target: The column to scroll to, unless a first track opens
+	///   - target: The column to scroll to
 	private func load(
 		_ nodes: [PlacedNode],
 		into newStack: [TidalSwiftView],
@@ -516,14 +483,10 @@ final class ViewState {
 			
 			var updatedStack = newStack
 			var newColumnIDs = placedColumnIDs
-			var firstTrack: Track?
-			for (node, loadedNode) in zip(nodes, loaded.nodes) {
+			for loadedNode in loaded.nodes {
 				guard let loadedNode, let index = updatedStack.lastIndex(where: loadedNode.matches) else { continue }
 				loadedNode.apply(&updatedStack[index])
 				newColumnIDs.insert(updatedStack[index].id)
-				if node.opensFirstTrack {
-					firstTrack = updatedStack[index].tracks?.first
-				}
 			}
 			// The columns kept from before may have loaded meanwhile,
 			// and a Now Playing column may have followed the player to another track
@@ -537,12 +500,6 @@ final class ViewState {
 					updatedStack[index] = nowPlayingColumn
 				}
 			}
-			// In the same change of the stack, so the columns scroll once, to it
-			var target = target
-			if let firstTrack {
-				target.index = Self.openAsNowPlaying(firstTrack, in: &updatedStack)
-			}
-			
 			show(updatedStack, scrollingTo: target, savingBrowseStack: savingBrowseStack)
 			for node in nodes {
 				// Shown below the rest, so it fills in once the column is there

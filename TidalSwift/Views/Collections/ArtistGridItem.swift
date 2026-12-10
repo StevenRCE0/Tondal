@@ -108,6 +108,5 @@ struct ArtistGridItem: View {
 	private func play() {
 		logger.debug("\(artist.name)")
 		player.add(artist: artist, .now)
-		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

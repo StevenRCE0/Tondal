@@ -161,7 +161,6 @@ struct AlbumGridItem: View {
 	private func play() {
 		logger.debug("Second Click. \(album.title)")
 		player.add(album: album, .now)
-		viewState.navigate(to: [.album(id: album.id, album: album)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 	
 	private var toolTipString: String {
