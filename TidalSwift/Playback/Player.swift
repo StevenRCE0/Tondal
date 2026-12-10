@@ -100,7 +100,7 @@ class Player {
 			}
 		}
 		
-		playbackInfo.onVolumeChange = { [weak self] in self?.setVolume(to: $0) }
+		playbackInfo.onVolumeChange = { [weak self] in self?.setVolume(to: $0, unmutingDevice: true) }
 		playbackInfo.onShuffleChange = { [weak self] in self?.shuffle(enabled: $0) }
 		
 		#if os(macOS)
@@ -274,6 +274,7 @@ class Player {
 								error: nil
 							)
 							self.startExclusiveTimePolling()
+							self.unmuteDeviceForExclusivePlayback()
 						} else if self.audioDeviceManager.shouldUseExclusiveHAL && !self.currentIsDolbyAtmos {
 							guard resumeLoadID == self.itemLoadID else { return }
 							self.isUsingExclusiveEngine = false
@@ -1111,13 +1112,19 @@ class Player {
 		return "\(currentTimeString) / \(totalTimeString)"
 	}
 	
-	private func setVolume(to volume: Float) {
+	/// - Parameter unmutingDevice: In Direct Mode, a volume above zero also clears the device's mute, as the keyboard's
+	///   volume keys do. Only for the user's own changes, not when the volume follows the device.
+	private func setVolume(to volume: Float, unmutingDevice: Bool) {
 		if audioDeviceManager.usesBitPerfectVolume {
 			// Any software gain below 1.0 rewrites every sample, so leave AVPlayer at unity
 			// and control loudness on the device itself (no-op on fixed-volume devices)
 			avPlayer.volume = 1.0
 			if audioDeviceManager.setHardwareVolume(volume) {
 				lastHardwareVolumeWrite = .now
+			}
+			// macOS can't unmute a device Tondal holds in exclusive (hog) mode, so the slider has to
+			if unmutingDevice && volume > 0 {
+				audioDeviceManager.unmuteHardware()
 			}
 		} else {
 			avPlayer.volume = volume
@@ -1128,13 +1135,10 @@ class Player {
 	/// In Direct Mode the slider adopts the device's current hardware level so loudness doesn't jump.
 	func syncVolumeRouting() {
 		if audioDeviceManager.usesBitPerfectVolume, let hardwareVolume = audioDeviceManager.hardwareVolume() {
-			if abs(playbackInfo.volume - hardwareVolume) > 0.001 {
-				playbackInfo.volume = hardwareVolume
-			} else {
-				setVolume(to: hardwareVolume)
-			}
+			playbackInfo.adoptDeviceVolume(hardwareVolume)
+			setVolume(to: hardwareVolume, unmutingDevice: false)
 		} else {
-			setVolume(to: playbackInfo.volume)
+			setVolume(to: playbackInfo.volume, unmutingDevice: false)
 		}
 	}
 	
@@ -1254,6 +1258,7 @@ class Player {
 			let enginePlaying = exclusiveEngine.isPlaying
 			if enginePlaying {
 				startExclusiveTimePolling()
+				unmuteDeviceForExclusivePlayback()
 			} else {
 				stopExclusiveTimePolling()
 			}
@@ -1456,6 +1461,13 @@ class Player {
 			playbackInfo.playing = false
 		}
 		nowPlaying.update(playing: shouldPlay, elapsed: seconds)
+	}
+	
+	/// macOS can't unmute a device Tondal holds in exclusive (hog) mode, so playing does, unless Tondal's own volume is down
+	private func unmuteDeviceForExclusivePlayback() {
+		if playbackInfo.volume > 0 {
+			audioDeviceManager.unmuteHardware()
+		}
 	}
 	
 	private func startExclusiveTimePolling() {

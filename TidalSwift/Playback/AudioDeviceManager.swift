@@ -305,6 +305,37 @@ final class AudioDeviceManager {
 		#endif
 	}
 	
+	/// Clears the active device's output mute, where it has a settable one.
+	func unmuteHardware() {
+		#if canImport(AppKit)
+		guard let device = activeDevice else { return }
+		for element in [kAudioObjectPropertyElementMain, 1, 2] {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioDevicePropertyMute,
+				mScope: kAudioDevicePropertyScopeOutput,
+				mElement: element
+			)
+			guard AudioObjectHasProperty(device.id, &address) else {
+				continue
+			}
+			var muted: UInt32 = 0
+			var size = UInt32(MemoryLayout<UInt32>.size)
+			var settable: DarwinBoolean = false
+			guard AudioObjectGetPropertyData(device.id, &address, 0, nil, &size, &muted) == noErr, muted != 0,
+				  AudioObjectIsPropertySettable(device.id, &address, &settable) == noErr, settable.boolValue else {
+				continue
+			}
+			var unmuted: UInt32 = 0
+			let status = AudioObjectSetPropertyData(device.id, &address, 0, nil, size, &unmuted)
+			if status == noErr {
+				logger.info("Unmuted device \(device.id) (element \(element))")
+			} else {
+				logger.warning("Could not unmute device \(device.id) (element \(element)): \(status)")
+			}
+		}
+		#endif
+	}
+	
 	func releaseHogMode() {
 		#if canImport(AppKit)
 		if let deviceID = hoggedDeviceID {
