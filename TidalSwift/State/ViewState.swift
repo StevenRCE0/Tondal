@@ -412,7 +412,8 @@ final class ViewState {
 	
 	/// Keeps the song info column's "Now Playing" mode in step with the player.
 	///
-	/// A Now Playing column follows the current track. A browsing column that shows the current track,
+	/// A Now Playing column follows the current track in place, without scrolling the columns to it.
+	/// A browsing column that shows the current track,
 	/// for example after its Play button or a single click on the playing row, becomes a Now Playing one.
 	/// Browsing columns of other tracks are left untouched.
 	func syncNowPlaying(with currentTrack: Track?) {
@@ -429,6 +430,8 @@ final class ViewState {
 			trackView.loadingState = .successful
 			trackView.isNowPlaying = true
 			stack[idx] = trackView
+			// Its ID changes with the track, which would scroll the columns to it as a new column
+			scrollRequest = ColumnScrollRequest(columnID: trackView.id, scrolls: false)
 		}
 	}
 	
