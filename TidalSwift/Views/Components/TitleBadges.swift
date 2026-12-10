@@ -33,15 +33,14 @@ extension Track {
 		if explicit {
 			symbols.append("e.square")
 		}
-		// The album's badge, as `rsea.square` isn't a symbol and took up a tall blank line
 		if hasHiRes {
-			symbols.append("m.square.fill")
+			symbols.append("r.circle")
 		}
 		if audioModes?.contains(.sony360RealityAudio) ?? false {
-			symbols.append("person.and.background.dotted")
+			symbols.append("0.circle")
 		}
 		if audioModes?.contains(.dolbyAtmos) ?? false {
-			symbols.append("app.background.dotted")
+			symbols.append("d.circle")
 		}
 		if isOffline {
 			symbols.append("arrow.down.circle.fill")
@@ -57,11 +56,11 @@ extension Album {
 			symbols.append("e.square")
 		}
 		if hasHiRes {
-			symbols.append("m.square.fill")
+			symbols.append("r.circle")
 		} else if audioModes?.contains(.sony360RealityAudio) ?? false {
-			symbols.append("headphones")
+			symbols.append("0.circle")
 		} else if audioModes?.contains(.dolbyAtmos) ?? false {
-			symbols.append("hifispeaker.fill")
+			symbols.append("d.circle")
 		}
 		if isOffline {
 			symbols.append("arrow.down.circle.fill")

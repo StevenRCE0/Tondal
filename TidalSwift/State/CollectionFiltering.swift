@@ -108,9 +108,9 @@ enum AudioFormatFilter: String, CaseIterable, Identifiable, Hashable {
 	
 	var systemImage: String {
 		switch self {
-		case .hiRes: return "m.square.fill"
-		case .dolbyAtmos: return "hifispeaker.fill"
-		case .sony360RA: return "headphones"
+		case .hiRes: return "r.circle"
+		case .dolbyAtmos: return "d.circle"
+		case .sony360RA: return "0.circle"
 		}
 	}
 	
