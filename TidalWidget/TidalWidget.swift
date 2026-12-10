@@ -291,8 +291,16 @@ struct RandomAlbumView: View {
     /// The cover next to the title and artist
     private func medium(_ album: WidgetShared.AlbumSnapshot) -> some View {
         HStack(spacing: 14) {
-            cover
-                .aspectRatio(1, contentMode: .fill)
+            // A square as tall as the widget, which the cover fills and is cut to. It's laid out first, so the
+            // width the text and the spacer share doesn't shrink it.
+            Color.clear
+                .aspectRatio(1, contentMode: .fit)
+                .frame(maxHeight: .infinity)
+                .overlay {
+                    cover
+                }
+                .clipped()
+                .layoutPriority(1)
             VStack(alignment: .leading, spacing: 4) {
                 Text(album.title)
                     .font(.serifHeading(size: 17))
