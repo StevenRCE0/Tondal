@@ -60,7 +60,7 @@ A provider claims capabilities in its `StreamingProviderDescriptor`, and the UI 
 2. Add the provider's SDK as a Swift package (File › Add Package Dependencies), and import it only in that folder.
 3. Implement `StreamingService`. Split it by concern, as `TidalStreamingService+Catalog.swift` and its siblings do, and keep the SDK → `Media…` mapping in one file, like `TidalMediaMapping.swift`.
 4. Register it in `StreamingServiceRegistry.makeDefault(keychainService:)`. Store credentials in the keychain under the `keychainService` it gets, never in UserDefaults.
-5. Check that it still builds for macOS, iOS and visionOS, see `AGENTS.md`.
+5. Check that it still builds for macOS and iOS.
 
 The smallest service that compiles against the contract:
 

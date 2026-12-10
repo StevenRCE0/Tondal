@@ -87,7 +87,6 @@ Xcode resolves Swift Package Manager dependencies automatically, including Tonda
 
 ## Contributing
 
-- Read [AGENTS.md](AGENTS.md) for repository structure, coding style, and multi-platform build notes.
 - Browse [docs/](docs) for architecture notes on offline sync, audio loudness, and UI patterns.
 - To add a new streaming provider, start with [docs/streaming-services.md](docs/streaming-services.md).
 
