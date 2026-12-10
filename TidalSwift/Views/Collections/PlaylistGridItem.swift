@@ -120,5 +120,6 @@ struct PlaylistGridItem: View {
 	private func play() {
 		logger.debug("Second Click. \(playlist.title)")
 		player.add(playlist: playlist, .now)
+		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

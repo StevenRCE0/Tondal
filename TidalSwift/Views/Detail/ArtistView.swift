@@ -146,6 +146,9 @@ struct ArtistView: View {
 	private var playButton: some View {
 		HeaderPlayButton {
 			player.add(tracks: topTracks, .now, playAt: 0)
+			if let firstTrack = topTracks.first {
+				viewState.navigate(to: [.track(firstTrack, isNowPlaying: true)])
+			}
 		}
 		.disabled(topTracks.isEmpty)
 	}

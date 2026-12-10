@@ -232,6 +232,7 @@ struct TrackInspectorColumnView: View {
 		} else {
 			HeaderPlayButton {
 				player.add(tracks: [track], .now)
+				viewState.navigate(to: [.track(track, isNowPlaying: true)])
 			}
 			.disabled(!track.isPlayable)
 		}
