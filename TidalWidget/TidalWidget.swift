@@ -226,6 +226,7 @@ struct RandomAlbumView: View {
                     }
             }
         }
+        // Opens the album, only the Play button plays it
         .widgetURL(entry.album.flatMap { WidgetShared.url(forAlbum: $0.id) })
     }
 

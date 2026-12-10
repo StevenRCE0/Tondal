@@ -61,15 +61,15 @@ nonisolated enum WidgetShared {
 		defaults?.bool(forKey: isPlayingKey) ?? false
 	}
 	
-	/// Plays the album in the app and opens it
-	static func url(forAlbum id: Int) -> URL? {
-		URL(string: "tondal://album/\(id)?play")
+	/// Opens the album in the app, and plays it with `plays`
+	static func url(forAlbum id: Int, plays: Bool = false) -> URL? {
+		URL(string: "tondal://album/\(id)" + (plays ? "?play" : ""))
 	}
 	
 	/// Plays the album in the running app, without bringing it forward, or launches the app to play it
 	static func play(albumId: Int) {
 		guard isAppRunning else {
-			if let url = url(forAlbum: albumId) {
+			if let url = url(forAlbum: albumId, plays: true) {
 				NSWorkspace.shared.open(url)
 			}
 			return
