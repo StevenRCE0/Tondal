@@ -128,7 +128,7 @@ document.addEventListener("keydown", (event) => {
 	}
 });
 
-// Draggable Column Resize Dividers (double-click resets to 80vw)
+// Draggable Column Resize Dividers (double-click resets to the default width)
 document.querySelectorAll(".column-divider[data-resize-panel]").forEach((divider) => {
 	const panelId = divider.getAttribute("data-resize-panel");
 	const panel = panelId ? document.getElementById(panelId) : null;

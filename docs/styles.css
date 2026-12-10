@@ -402,6 +402,11 @@ dd {
 /* =========================================================
    PANEL 3: Features (AlbumView 2-Column Layout)
    ========================================================= */
+/* The info column is sized off the panel's width, as AlbumView sizes it off its column */
+#panel-features {
+	container: features / inline-size;
+}
+
 .album-split-body {
 	display: flex;
 	align-items: flex-start;
@@ -502,10 +507,12 @@ dd {
 	color: var(--accent);
 }
 
-/* Right Metadata Column (AlbumView rightColumn) */
+/* Right Metadata Column (AlbumView rightColumn)
+   Like AlbumView: a quarter of the panel, which is 20% of the window at the default
+   80% panel width (0.2 / 0.8), and never narrower than 240px. */
 .album-info-col {
-	flex: 0 0 clamp(220px, 24%, 270px);
-	width: clamp(220px, 24%, 270px);
+	flex: 0 0 max(240px, 25cqw);
+	width: max(240px, 25cqw);
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
@@ -591,8 +598,15 @@ a.blue-link:hover {
 }
 
 /* =========================================================
-   PANEL 4: Acknowledgements & Links (CreditsView film layout)
+   PANEL 4: Credits & Links (CreditsView film layout)
    ========================================================= */
+/* Sized like the track info column after an album: 80% of the window while the album
+   info column (20%) is at least 240px wide. Below that, it shrinks to keep 240px plus
+   two 16px insets of the window for the album info column on its left, down to 50%. */
+#panel-credits {
+	--panel-width: max(50vw, min(80vw, 100vw - 240px) - 32px);
+}
+
 .film-credits-list {
 	display: flex;
 	flex-direction: column;
@@ -646,15 +660,28 @@ a.blue-link:hover {
 	.outline-outer {
 		display: none;
 	}
+}
 
+/* Stack the info column only once the track list would get narrower than it,
+   with the cover and info on top */
+@container features (max-width: 540px) {
 	.album-split-body {
 		flex-direction: column;
 	}
 
 	.album-info-col {
+		order: -1;
 		flex: none;
 		width: 100%;
 		max-width: 340px;
+	}
+}
+
+/* Once the info column stacks, there's no info column to keep in view beside Credits.
+   The Features panel is 80vw, so it stacks at 540px / 0.8 = 675px windows. */
+@media (max-width: 675px) {
+	#panel-credits {
+		--panel-width: 80vw;
 	}
 }
 
