@@ -207,14 +207,15 @@ struct RandomAlbumView: View {
                     .padding()
             }
         }
-        .containerBackground(for: .widget) {
-            ZStack(alignment: .trailing) {
-                Color(nsColor: .windowBackgroundColor)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(alignment: .trailing) {
+            if family == .systemMedium {
                 logo
+                    .aspectRatio(1, contentMode: .fit)
                     .widgetAccentable()
                     .foregroundStyle(
                         Color.primary.opacity(
-                            renderMode == .fullColor ? 0.05 : 1
+                            renderMode == .fullColor ? 0.05 : 0.1
                         )
                     )
                     .mask {
@@ -225,6 +226,9 @@ struct RandomAlbumView: View {
                         )
                     }
             }
+        }
+        .containerBackground(for: .widget) {
+            Color(nsColor: .windowBackgroundColor)
         }
         // Opens the album, only the Play button plays it
         .widgetURL(entry.album.flatMap { WidgetShared.url(forAlbum: $0.id) })
