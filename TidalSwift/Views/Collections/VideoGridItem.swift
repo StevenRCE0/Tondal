@@ -58,10 +58,8 @@ struct VideoGridItem: View {
 			.lineLimit(1)
 			.frame(width: itemSize)
 			if showArtist {
-				Text(video.artists.formArtistString())
+				HeaderArtistsLink(artists: video.artists, isInGridItem: true)
 					.fontWeight(.light)
-					.foregroundStyle(Color.secondary)
-					.lineLimit(1)
 					.frame(width: itemSize)
 			}
 		}

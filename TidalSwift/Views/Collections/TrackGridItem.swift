@@ -51,10 +51,8 @@ struct TrackGridItem: View {
 			.lineLimit(1)
 			.frame(width: 160)
 			if showArtist {
-				Text(track.artists.formArtistString())
+				HeaderArtistsLink(artists: track.artists, isInGridItem: true)
 					.fontWeight(.light)
-					.foregroundStyle(Color.secondary)
-					.lineLimit(1)
 					.frame(width: 160)
 			}
 		}

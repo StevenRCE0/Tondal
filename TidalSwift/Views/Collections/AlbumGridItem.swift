@@ -100,16 +100,11 @@ struct AlbumGridItem: View {
                 .font(.system(size: 13))
                 .lineLimit(2)
                 if showArtists {
-                    if let artists = album.artists {  // Multiple Artists
-                        Text(artists.formArtistString())
+                    let artists =
+                        album.artists ?? (album.artist.map { [$0] } ?? [])
+                    if !artists.isEmpty {
+                        HeaderArtistsLink(artists: artists, isInGridItem: true)
                             .font(.system(size: 12))
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
-                    } else if let artist = album.artist {  // Single Artist
-                        Text(artist.name)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Color.secondary)
-                            .lineLimit(1)
                     } else {
                         Text("Unknown Artist")
                             .font(.system(size: 12))

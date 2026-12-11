@@ -50,9 +50,11 @@ struct HeaderFavoriteButton: View {
 	}
 }
 
-/// The artists in a header's subtitle. One opens the artist, several open a menu to pick one.
+/// The artists in a header's subtitle or under a grid item. One opens the artist, several open a menu to pick one.
 struct HeaderArtistsLink: View {
 	let artists: [Artist]
+	/// Under a grid item: in the secondary colour, and truncated to the item's width instead of keeping its full width
+	var isInGridItem = false
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(\.columnID) private var columnID
@@ -72,7 +74,7 @@ struct HeaderArtistsLink: View {
 			.menuStyle(.button)
 			.buttonStyle(.plain)
 			.menuIndicator(.hidden)
-			.fixedSize(horizontal: true, vertical: false)
+			.fixedSize(horizontal: !isInGridItem, vertical: false)
 			.help("Show an artist")
 		} else {
 			Button {
@@ -89,7 +91,9 @@ struct HeaderArtistsLink: View {
 	
 	private var label: some View {
 		Text(artists.formArtistString())
-			.foregroundStyle(.primary)
+			.foregroundStyle(isInGridItem ? .secondary : .primary)
+			.lineLimit(1)
+			.contentShape(.rect)
 	}
 	
 	private func open(_ artist: Artist) {
