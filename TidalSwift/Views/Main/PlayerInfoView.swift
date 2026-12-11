@@ -277,6 +277,22 @@ private struct NowPlayingCard: View {
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(ViewState.self) private var viewState
 
+    @State private var isCardHovered = false
+    @State private var isBarHovered = false
+    @State private var isCoverHovered = false
+
+    /// Whether the times show in place of the quality badge
+    @State private var isHovered = false
+
+    /// The progress bar's hot zone reaches below the card, where the card itself isn't hovered
+    private var isPointerOver: Bool {
+        isCardHovered || isBarHovered
+    }
+
+    private static let coverSize: CGFloat = 40
+    /// Keeps the times just above the progress bar
+    private static let timeBottomPadding: CGFloat = 5
+
     private var cardBackground: Color {
         #if canImport(AppKit)
             Color(nsColor: .controlBackgroundColor)
@@ -290,9 +306,14 @@ private struct NowPlayingCard: View {
             HStack(spacing: 0) {
                 if !queueInfo.queue.isEmpty {
                     let track = queueInfo.queue[queueInfo.currentIndex]
-                    coverView(for: track)
-
-                    Spacer(minLength: 8)
+                    // Both sides grow equally, which centres the song info in the card
+                    HStack(alignment: .bottom, spacing: 6) {
+                        coverView(for: track)
+                        PlaybackTimeLabel(end: .elapsed)
+                            .opacity(isHovered ? 1 : 0)
+                            .padding(.bottom, Self.timeBottomPadding)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     VStack(spacing: 1) {
                         HStack(spacing: 4) {
@@ -315,16 +336,25 @@ private struct NowPlayingCard: View {
                         .lineLimit(1)
                     }
                     .help(trackToolTipString(for: track))
+                    .padding(.horizontal, 8)
+                    .layoutPriority(1)
 
-                    Spacer(minLength: 8)
-
-                    Text(player.currentQualityString())
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.trailing, 10)
-                        .help(
-                            "Current Quality (Max: \(player.maxQualityString()))"
-                        )
+                    ZStack(alignment: .trailing) {
+                        Text(player.currentQualityString())
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .opacity(isHovered ? 0 : 1)
+                            .help(
+                                "Current Quality (Max: \(player.maxQualityString()))"
+                            )
+                        PlaybackTimeLabel(end: .total)
+                            .opacity(isHovered ? 1 : 0)
+                            .padding(.bottom, Self.timeBottomPadding)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                    .padding(.trailing, 8)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
                     Rectangle()
                         .fill(Color.primary.opacity(0.05))
@@ -343,52 +373,76 @@ private struct NowPlayingCard: View {
                 }
             }
             .frame(height: 40)
-
-            if !queueInfo.queue.isEmpty {
-                ProgressBar(player: player)
+        }
+        .onHover { isCardHovered = $0 }
+        .task(id: isPointerOver) {
+            if !isPointerOver {
+                // Moving between the card and the progress bar leaves one just before entering the other
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+            }
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isHovered = isPointerOver
             }
         }
         .background(cardBackground)
         .clipShape(.rect(cornerRadius: 4))
+        // Outside the clip, as its hot zone reaches below the card
+        .overlay(alignment: .bottom) {
+            if !queueInfo.queue.isEmpty {
+                // Starts after the cover, so it doesn't run across it
+                ProgressBar(player: player, isHovered: $isBarHovered)
+                    .padding(.leading, Self.coverSize)
+            }
+        }
         .overlay(
             RoundedRectangle(cornerRadius: 4)
                 .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+                // Lies over the progress bar's hot zone, and would leave a gap in it
+                .allowsHitTesting(false)
         )
     }
 
-    @ViewBuilder
     private func coverView(for track: Track) -> some View {
-        if let coverUrlSmall = track.getCoverUrl(
-            session: session,
-            resolution: 320
-        ) {
-            Button {
-                viewState.navigate(to: [
-                    .album(id: track.album.id, album: track.album),
-                    .track(track, isNowPlaying: true),
-                ])
-            } label: {
-                AsyncImage(url: coverUrlSmall, maxPixelSize: 120)
-                    .frame(width: 40, height: 40)
-                    .clipped()
-                    .accessibilityLabel("Show song in album")
-                    .help("Show song in album")
+        Button {
+            viewState.navigate(to: [
+                .album(id: track.album.id, album: track.album),
+                .track(track, isNowPlaying: true),
+            ])
+        } label: {
+            Group {
+                if let coverUrlSmall = track.getCoverUrl(
+                    session: session,
+                    resolution: 320
+                ) {
+                    AsyncImage(url: coverUrlSmall, maxPixelSize: 120)
+                } else {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.08))
+                }
             }
-            .buttonStyle(.plain)
-        } else {
-            Button {
-                viewState.navigate(to: [
-                    .album(id: track.album.id, album: track.album),
-                    .track(track, isNowPlaying: true),
-                ])
-            } label: {
-                Rectangle()
-                    .fill(Color.primary.opacity(0.08))
-                    .frame(width: 40, height: 40)
-                    .accessibilityLabel("Show song in album")
-                    .help("Show song in album")
+            .frame(width: Self.coverSize, height: Self.coverSize)
+            .overlay {
+                if isCoverHovered {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .transition(.opacity)
+                }
             }
-            .buttonStyle(.plain)
+            .clipped()
+            .contentShape(.rect)
+            .accessibilityLabel("Show song in album")
+            .help("Show song in album")
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeInOut(duration: 0.12)) {
+                isCoverHovered = hovering
+            }
         }
     }
 
@@ -399,6 +453,35 @@ private struct NowPlayingCard: View {
         }
         s += " – \(track.artists.formArtistString())"
         return s
+    }
+}
+
+/// One end of the playback times, shown at the card's bottom corners while it is hovered.
+private struct PlaybackTimeLabel: View {
+    enum End {
+        case elapsed
+        case total
+    }
+
+    let end: End
+
+    @Environment(PlaybackInfo.self) private var playbackInfo
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 9, weight: .medium).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    private var text: String {
+        // "elapsed / total", or empty while the duration is unknown
+        let parts = playbackInfo.playbackTimeInfo.components(
+            separatedBy: " / "
+        )
+        guard parts.count == 2 else { return "" }
+        return end == .elapsed ? parts[0] : parts[1]
     }
 }
 
@@ -497,7 +580,16 @@ private struct ProgressBar: View {
     @Environment(PlaybackInfo.self) private var playbackInfo
     @Environment(\.colorScheme) private var colorScheme: ColorScheme
 
+    @Binding var isHovered: Bool
+
     @State private var showsLoading = false
+
+    /// Taller than the bar itself, so it's easier to hover and grab
+    private static let hotZoneHeight: CGFloat = 8
+    /// How far the hot zone reaches below the card
+    private static let hotZoneOverhang: CGFloat = 4
+    private static let barHeight: CGFloat = 3
+    private static let hoveredBarHeight: CGFloat = 5
 
     var body: some View {
         let fraction = Binding(
@@ -525,7 +617,19 @@ private struct ProgressBar: View {
                     .transition(.opacity)
                 }
             }
+            .frame(
+                height: isHovered ? Self.hoveredBarHeight : Self.barHeight
+            )
+            // Follows the card's rounded corner
+            .clipShape(.rect(bottomTrailingRadius: 4))
+            .padding(.bottom, Self.hotZoneOverhang)
+            .frame(maxHeight: .infinity, alignment: .bottom)
             .contentShape(.rect)
+            .onHover { hovering in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    isHovered = hovering
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -539,7 +643,8 @@ private struct ProgressBar: View {
                     }
             )
         }
-        .frame(height: 3)
+        .frame(height: Self.hotZoneHeight + Self.hotZoneOverhang)
+        .offset(y: Self.hotZoneOverhang)
         .task(id: playbackInfo.loading) {
             if playbackInfo.loading {
                 // Short loads, like most seeks, would only make the indicator flash
