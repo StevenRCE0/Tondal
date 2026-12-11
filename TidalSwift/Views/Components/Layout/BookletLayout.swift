@@ -13,7 +13,7 @@ struct BookletLayout<Items: View, Info: View>: View {
 
 	var body: some View {
 		let infoWidth = max(240, contentWidth * (0.2 / 0.8))
-		let halfGap = Panel.contentSpacing / 2
+		let halfGap = Panel.contentSpacing // Intentional
 		HStack(alignment: .top, spacing: 0) {
 			items()
 				.contentMargins(.leading, Column.contentInset, for: .scrollContent)
