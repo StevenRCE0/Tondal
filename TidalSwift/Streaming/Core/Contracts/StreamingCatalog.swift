@@ -27,7 +27,7 @@ protocol StreamingCatalog: AnyObject {
 	func mixes() async throws -> [MediaMix]
 	/// ``StreamingCapabilities/mixes``
 	func mixTracks(_ id: MediaID) async throws -> [MediaTrack]
-	/// Recent releases of the user's favorite artists, ``StreamingCapabilities/newReleases``
+	/// Recent releases of the artists in the user's library, ``StreamingCapabilities/newReleases``
 	func newReleases(includeEPs: Bool) async throws -> [MediaAlbum]
 	/// Tracks similar to a track or artist, ``StreamingCapabilities/radio``
 	func radio(for id: MediaID) async throws -> [MediaTrack]

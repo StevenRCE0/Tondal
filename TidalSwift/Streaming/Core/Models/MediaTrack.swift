@@ -18,7 +18,7 @@ nonisolated struct MediaTrack: Identifiable, Hashable, Codable, Sendable {
 	/// In dB, for loudness normalization
 	var replayGain: Float?
 	var peak: Float?
-	/// When the track was added to the playlist or favorites it was loaded from
+	/// When the track was added to the playlist or library it was loaded from
 	var dateAdded: Date?
 	var webURL: URL?
 }

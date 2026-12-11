@@ -91,7 +91,7 @@ public final class Offline {
 		}
 	}
 	
-	/// The database once it's open, for the library of favorites that `FavoritesState` keeps in it
+	/// The database once it's open, for the library that `LibraryState` keeps in it
 	func libraryDatabase() async -> OfflineDatabase? {
 		await setupTask?.value
 		return database

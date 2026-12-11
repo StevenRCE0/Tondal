@@ -10,7 +10,7 @@ final class TidalStreamingService: StreamingService {
 	let descriptor = StreamingProviderDescriptor(
 		id: .tidal,
 		displayName: "Tidal",
-		capabilities: [.favorites, .playlistEditing, .videos, .mixes, .newReleases, .radio, .lyrics, .credits, .artistBios, .spatialAudio, .downloads],
+		capabilities: [.library, .playlistEditing, .videos, .mixes, .newReleases, .radio, .lyrics, .credits, .artistBios, .spatialAudio, .downloads],
 		qualities: AudioQualityTier.allCases,
 		loginMethods: [.deviceCode, .webRedirect]
 	)

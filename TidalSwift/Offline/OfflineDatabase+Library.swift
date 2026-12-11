@@ -9,8 +9,8 @@ import OSLog
 
 nonisolated private let logger = Logger(category: "OfflineDatabase+Library")
 
-/// The kinds of favorites in the local library. Each has its own table, so observing one isn't woken by changes to the others.
-nonisolated enum FavoriteKind: String, CaseIterable, Sendable {
+/// The kinds of items in the local library. Each has its own table, so observing one isn't woken by changes to the others.
+nonisolated enum LibraryKind: String, CaseIterable, Sendable {
 	case track
 	case album
 	case artist
@@ -20,11 +20,11 @@ nonisolated enum FavoriteKind: String, CaseIterable, Sendable {
 	var table: String { "library_\(rawValue)" }
 }
 
-/// A favorite in the local library
-nonisolated struct FavoriteRow: Sendable, Equatable {
+/// An item in the local library
+nonisolated struct LibraryRow: Sendable, Equatable {
 	/// Tidal's ID, as text for every kind
 	let id: String
-	/// When it became a favorite, in seconds since 1970
+	/// When it was added to the library, in seconds since 1970
 	let addedAt: Double
 	/// The encoded item. Nil for one known only in part, like the album of a track, which counts but isn't listed.
 	let payload: Data?
@@ -42,12 +42,12 @@ nonisolated struct FavoriteRow: Sendable, Equatable {
 	}
 }
 
-/// The local library: the favorites, which `FavoritesState` is the only one to write, as the gate into it.
+/// The local library, which `LibraryState` is the only one to write, as the gate into it.
 /// Loading from Tidal and editing write the rows, and their observation is what the app shows.
 /// Which of them are downloaded is decided apart from this, by the offline goal state.
 nonisolated extension OfflineDatabase {
 	static func createLibraryTables(_ db: Database) throws {
-		for kind in FavoriteKind.allCases {
+		for kind in LibraryKind.allCases {
 			try db.create(table: kind.table) { t in
 				t.primaryKey("id", .text)
 				t.column("added_at", .double).notNull()
@@ -56,7 +56,7 @@ nonisolated extension OfflineDatabase {
 		}
 	}
 	
-	/// The favorite tracks the offline library downloads are the library's, while they're saved offline.
+	/// The library tracks the offline library downloads are the library's, while they're saved offline.
 	/// So the old copy of them moves into the library, and the switch into the database, where the snapshot observes it.
 	static func moveFavoriteTracksIntoLibrary(_ db: Database) throws {
 		try db.create(table: "offline_setting") { t in
@@ -82,19 +82,19 @@ nonisolated extension OfflineDatabase {
 	
 	// MARK: - Library Observation
 	
-	/// The favorites of a kind, newest first
-	func libraryObservation(of kind: FavoriteKind) -> ValueObservation<ValueReducers.Fetch<[FavoriteRow]>> {
+	/// The library items of a kind, newest first
+	func libraryObservation(of kind: LibraryKind) -> ValueObservation<ValueReducers.Fetch<[LibraryRow]>> {
 		let sql = "SELECT id, added_at, payload FROM \(kind.table) ORDER BY added_at DESC"
 		return ValueObservation.tracking { db in
-			try Row.fetchAll(db, sql: sql).map(FavoriteRow.init(row:))
+			try Row.fetchAll(db, sql: sql).map(LibraryRow.init(row:))
 		}
 	}
 	
 	// MARK: - Library Writes
 	
-	/// Replaces the favorites of a kind with the ones loaded from Tidal, then applies the edits Tidal may not have had then
+	/// Replaces the library items of a kind with the ones loaded from Tidal, then applies the edits Tidal may not have had then
 	/// - Parameter edits: By ID, the row an edit put there, or nil for a removal
-	func replaceLibrary(_ kind: FavoriteKind, with rows: [FavoriteRow], applying edits: [String: FavoriteRow?]) async throws {
+	func replaceLibrary(_ kind: LibraryKind, with rows: [LibraryRow], applying edits: [String: LibraryRow?]) async throws {
 		try await dbPool.write { db in
 			try db.execute(sql: "DELETE FROM \(kind.table)")
 			for row in rows {
@@ -108,18 +108,18 @@ nonisolated extension OfflineDatabase {
 				}
 			}
 		}
-		logger.debug("Stored \(rows.count) favorite \(kind.rawValue, privacy: .public)s in the library")
+		logger.debug("Stored \(rows.count) library \(kind.rawValue, privacy: .public)s in the library")
 	}
 	
-	/// Puts a favorite into the library, or takes it out for a nil row
+	/// Puts an item into the library, or takes it out for a nil row
 	/// - Returns: The row there was before, to put back if Tidal refuses the change
-	func setLibrary(_ kind: FavoriteKind, id: String, to row: FavoriteRow?) async throws -> FavoriteRow? {
+	func setLibrary(_ kind: LibraryKind, id: String, to row: LibraryRow?) async throws -> LibraryRow? {
 		try await dbPool.write { db in
 			let previous = try Row.fetchOne(
 				db,
 				sql: "SELECT id, added_at, payload FROM \(kind.table) WHERE id = ?",
 				arguments: [id]
-			).map(FavoriteRow.init(row:))
+			).map(LibraryRow.init(row:))
 			if let row {
 				try Self.upsert(row, into: kind, db)
 			} else {
@@ -132,14 +132,14 @@ nonisolated extension OfflineDatabase {
 	/// After logging out
 	func clearLibrary() async throws {
 		try await dbPool.write { db in
-			for kind in FavoriteKind.allCases {
+			for kind in LibraryKind.allCases {
 				try db.execute(sql: "DELETE FROM \(kind.table)")
 			}
 		}
 	}
 	
-	/// A favorite that's there already keeps when it was added, and its item unless the new row has one
-	private static func upsert(_ row: FavoriteRow, into kind: FavoriteKind, _ db: Database) throws {
+	/// An item that's there already keeps when it was added, and its item unless the new row has one
+	private static func upsert(_ row: LibraryRow, into kind: LibraryKind, _ db: Database) throws {
 		try db.execute(
 			sql: """
 				INSERT INTO \(kind.table) (id, added_at, payload) VALUES (?, ?, ?)

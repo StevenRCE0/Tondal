@@ -9,7 +9,7 @@ nonisolated struct StreamingCapabilities: OptionSet, Hashable, Sendable {
 		self.rawValue = rawValue
 	}
 	
-	static let favorites = StreamingCapabilities(rawValue: 1 << 0)
+	static let library = StreamingCapabilities(rawValue: 1 << 0)
 	static let playlistEditing = StreamingCapabilities(rawValue: 1 << 1)
 	static let videos = StreamingCapabilities(rawValue: 1 << 2)
 	static let mixes = StreamingCapabilities(rawValue: 1 << 3)
@@ -25,7 +25,7 @@ nonisolated struct StreamingCapabilities: OptionSet, Hashable, Sendable {
 
 nonisolated extension StreamingCapabilities: CustomStringConvertible {
 	private static let names: [(StreamingCapabilities, String)] = [
-		(.favorites, "favorites"),
+		(.library, "library"),
 		(.playlistEditing, "playlist editing"),
 		(.videos, "videos"),
 		(.mixes, "mixes"),

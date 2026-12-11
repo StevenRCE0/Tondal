@@ -1,47 +1,47 @@
 import Foundation
 
-/// The user's favorites, ``StreamingCapabilities/favorites``
+/// The user's library, ``StreamingCapabilities/library``
 protocol StreamingLibrary: AnyObject {
-	func favoriteArtists() async throws -> [MediaArtist]
-	func favoriteAlbums() async throws -> [MediaAlbum]
-	func favoriteTracks() async throws -> [MediaTrack]
-	func favoriteVideos() async throws -> [MediaVideo]
-	func favoritePlaylists() async throws -> [MediaPlaylist]
-	func isFavorite(_ id: MediaID) async throws -> Bool
-	func addFavorite(_ id: MediaID) async throws
-	func removeFavorite(_ id: MediaID) async throws
+	func libraryArtists() async throws -> [MediaArtist]
+	func libraryAlbums() async throws -> [MediaAlbum]
+	func libraryTracks() async throws -> [MediaTrack]
+	func libraryVideos() async throws -> [MediaVideo]
+	func libraryPlaylists() async throws -> [MediaPlaylist]
+	func isInLibrary(_ id: MediaID) async throws -> Bool
+	func addToLibrary(_ id: MediaID) async throws
+	func removeFromLibrary(_ id: MediaID) async throws
 }
 
 extension StreamingLibrary {
-	func favoriteArtists() async throws -> [MediaArtist] {
-		throw StreamingServiceError.unsupported(.favorites)
+	func libraryArtists() async throws -> [MediaArtist] {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func favoriteAlbums() async throws -> [MediaAlbum] {
-		throw StreamingServiceError.unsupported(.favorites)
+	func libraryAlbums() async throws -> [MediaAlbum] {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func favoriteTracks() async throws -> [MediaTrack] {
-		throw StreamingServiceError.unsupported(.favorites)
+	func libraryTracks() async throws -> [MediaTrack] {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func favoriteVideos() async throws -> [MediaVideo] {
-		throw StreamingServiceError.unsupported(.favorites)
+	func libraryVideos() async throws -> [MediaVideo] {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func favoritePlaylists() async throws -> [MediaPlaylist] {
-		throw StreamingServiceError.unsupported(.favorites)
+	func libraryPlaylists() async throws -> [MediaPlaylist] {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func isFavorite(_ id: MediaID) async throws -> Bool {
-		throw StreamingServiceError.unsupported(.favorites)
+	func isInLibrary(_ id: MediaID) async throws -> Bool {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func addFavorite(_ id: MediaID) async throws {
-		throw StreamingServiceError.unsupported(.favorites)
+	func addToLibrary(_ id: MediaID) async throws {
+		throw StreamingServiceError.unsupported(.library)
 	}
 	
-	func removeFavorite(_ id: MediaID) async throws {
-		throw StreamingServiceError.unsupported(.favorites)
+	func removeFromLibrary(_ id: MediaID) async throws {
+		throw StreamingServiceError.unsupported(.library)
 	}
 }

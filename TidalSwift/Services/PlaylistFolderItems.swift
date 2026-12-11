@@ -9,7 +9,7 @@
 import Foundation
 import TidalSwiftLib
 
-/// Reading the tree of the favorite playlists and their folders
+/// Reading the tree of the library's playlists and their folders
 extension Array where Element == PlaylistFolderItem {
 	var playlists: [Playlist] {
 		compactMap { item in
@@ -38,7 +38,7 @@ extension Array where Element == PlaylistFolderItem {
 		folders.first { $0.id == id }
 	}
 	
-	/// The folder a playlist is in, `.some(nil)` at the root, nil if it isn't among the favorite playlists
+	/// The folder a playlist is in, `.some(nil)` at the root, nil if it isn't among the library's playlists
 	func folderId(ofPlaylist uuid: String) -> String?? {
 		for item in self {
 			if case let .playlist(playlist, folderId, _) = item, playlist.uuid == uuid {

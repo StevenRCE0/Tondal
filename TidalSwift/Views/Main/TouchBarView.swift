@@ -37,7 +37,7 @@ struct TouchBarView: View {
 			Text("Forward")
 		}
 		Slider(value: $playbackInfo.fraction) { down in
-			if !down { // Only apply on finger lift
+			if !down {
 				player.seek(to: Double(playbackInfo.fraction))
 			}
 		}

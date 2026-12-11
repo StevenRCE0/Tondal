@@ -10,7 +10,6 @@ import AppKit
 import SwiftUI
 import WidgetKit
 
-/// Suggests a random album from the library, another one every interval set under Edit Widget
 struct TidalWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
@@ -27,7 +26,6 @@ struct TidalWidget: Widget {
     }
 }
 
-/// The widget's Play button, which plays the album in Tondal without bringing it forward
 struct PlayAlbumIntent: AppIntent {
     static let title: LocalizedStringResource = "Play Album in Tondal"
     static let isDiscoverable = false
@@ -50,7 +48,6 @@ struct PlayAlbumIntent: AppIntent {
 struct RandomAlbumEntry: TimelineEntry {
     let date: Date
     let album: WidgetShared.AlbumSnapshot?
-    /// Loaded with the timeline, as a widget's view can't load images itself
     let cover: NSImage?
 
     static let placeholder = RandomAlbumEntry(
@@ -66,8 +63,6 @@ struct RandomAlbumEntry: TimelineEntry {
 }
 
 struct RandomAlbumProvider: AppIntentTimelineProvider {
-    /// A timeline holds the albums of a few hours at most, so a short interval doesn't load many covers at once,
-    /// and gets made anew after, a reload WidgetKit's daily budget easily allows
     private static let maxEntries = 12
     private static let timelineMinutes = 180
 
@@ -119,17 +114,10 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
         )
     }
 
-    // MARK: - Stable Picks
-
-    // Each interval of local time, cut down from the timestamp, has its album, picked from the slot's number. So the widget
-    // keeps it while the timeline is made anew, like when the app starts, and widgets with the same interval agree.
-
-    /// In the order of their IDs, which a new sort order in the app doesn't change
     private static var libraryAlbums: [WidgetShared.AlbumSnapshot] {
         WidgetShared.albums.sorted { $0.id < $1.id }
     }
 
-    /// The number of the interval the date falls in, counted in local time, so a day starts at midnight
     private static func slot(of date: Date, minutes: Int) -> Int {
         let localSeconds =
             date.timeIntervalSince1970
@@ -145,7 +133,6 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
         )
     }
 
-    /// The slot's album. One that would repeat the slot before's is the next one instead, as long as there are others.
     private static func album(
         inSlot slot: Int,
         minutes: Int,
@@ -161,7 +148,6 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
         return albums[index]
     }
 
-    /// SplitMix64 of the slot and interval, the same in every process, unlike Swift's `Hasher`
     private static func pick(slot: Int, minutes: Int, count: Int) -> Int {
         var z =
             UInt64(bitPattern: Int64(slot)) &* 31 &+ UInt64(minutes)
@@ -230,16 +216,12 @@ struct RandomAlbumView: View {
         .containerBackground(for: .widget) {
             Color(nsColor: .windowBackgroundColor)
         }
-        // Opens the album, only the Play button plays it
         .widgetURL(entry.album.flatMap { WidgetShared.url(forAlbum: $0.id) })
     }
 
-    /// The cover, with the logo faint over its middle and the title over its bottom
     private func small(_ album: WidgetShared.AlbumSnapshot) -> some View {
         cover
             .overlay(alignment: .topTrailing) {
-                // Blended with the cover, so neither step goes in a group of its own:
-                // first the exclusion inverts the cover under the button
                 ZStack {
                     Button(intent: PlayAlbumIntent(albumId: album.id)) {
                         smallPlayGlyph
@@ -248,7 +230,6 @@ struct RandomAlbumView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Play")
-                    // then a gray copy takes the colour out of the result, so the button is gray on any cover
                     smallPlayGlyph
                         .foregroundStyle(.gray)
                         .blendMode(.saturation)
@@ -293,11 +274,8 @@ struct RandomAlbumView: View {
             }
     }
 
-    /// The cover next to the title and artist
     private func medium(_ album: WidgetShared.AlbumSnapshot) -> some View {
         HStack(spacing: 14) {
-            // A square as tall as the widget, which the cover fills and is cut to. It's laid out first, so the
-            // width the text and the spacer share doesn't shrink it.
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxHeight: .infinity)

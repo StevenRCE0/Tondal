@@ -18,11 +18,11 @@ enum ViewType: String, Codable {
 	case newReleases = "New Releases"
 	case myMixes = "My Mixes"
 	
-	case favoriteArtists = "Favorite Artists"
-	case favoriteAlbums = "Favorite Albums"
-	case favoritePlaylists = "Favorite Playlists"
-	case favoriteTracks = "Favorite Tracks"
-	case favoriteVideos = "Favorite Videos"
+	case libraryArtists = "Favorite Artists"
+	case libraryAlbums = "Favorite Albums"
+	case libraryPlaylists = "Favorite Playlists"
+	case libraryTracks = "Favorite Tracks"
+	case libraryVideos = "Favorite Videos"
 	
 	case artist = "Artist"
 	case album = "Album"
@@ -48,11 +48,11 @@ enum ViewType: String, Codable {
 	/// The name shown for the view. The raw value stays as it was, as saved stacks are decoded with it.
 	var title: String {
 		switch self {
-		case .favoriteArtists: "Artists"
-		case .favoriteAlbums: "Albums"
-		case .favoritePlaylists: "Playlists"
-		case .favoriteTracks: "Tracks"
-		case .favoriteVideos: "Videos"
+		case .libraryArtists: "Artists"
+		case .libraryAlbums: "Albums"
+		case .libraryPlaylists: "Playlists"
+		case .libraryTracks: "Tracks"
+		case .libraryVideos: "Videos"
 		default: rawValue
 		}
 	}
@@ -103,7 +103,7 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 	var videos: [Video]?
 	/// Of a playlist, in their order, while `tracks` has only its tracks
 	var playlistItems: [PlaylistItem]?
-	/// The favorite playlists with their folders. Nil if they couldn't be loaded, then `playlists` has them without folders.
+	/// The library's playlists with their folders. Nil if they couldn't be loaded, then `playlists` has them without folders.
 	var folderItems: [PlaylistFolderItem]?
 	
 	static func == (lhs: TidalSwiftView, rhs: TidalSwiftView) -> Bool {
@@ -131,9 +131,9 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 	
 	func isBase() -> Bool {
 		viewType == .newReleases || viewType == .myMixes ||
-			viewType == .favoriteArtists || viewType == .favoriteAlbums ||
-			viewType == .favoritePlaylists || viewType == .favoriteTracks ||
-			viewType == .favoriteVideos
+			viewType == .libraryArtists || viewType == .libraryAlbums ||
+			viewType == .libraryPlaylists || viewType == .libraryTracks ||
+			viewType == .libraryVideos
 	}
 }
 
@@ -152,8 +152,8 @@ final class ViewState {
 	/// Plays videos opened by a link
 	@ObservationIgnored let player: Player
 	@ObservationIgnored var cache: ViewCache
-	/// Loads the favorites into the local library, whose observation then shows them
-	@ObservationIgnored weak var favoritesState: FavoritesState?
+	/// Loads the library into the database, whose observation then shows them
+	@ObservationIgnored weak var library: LibraryState?
 	
 	var searchTerm: String = ""
 	var collectionFilterText: String = ""
@@ -177,6 +177,19 @@ final class ViewState {
 	@ObservationIgnored var lastSearchTerm: String = ""
 	
 	@ObservationIgnored var hasUnsavedChanges = false
+	
+	/// Loads running anywhere in the app, which the player bar shows
+	private(set) var activeLoads = 0
+	
+	var isLoading: Bool {
+		activeLoads > 0
+	}
+	
+	func loading<T>(_ work: () async -> T) async -> T {
+		activeLoads += 1
+		defer { activeLoads -= 1 }
+		return await work()
+	}
 	
 	#if canImport(AppKit)
 	/// The main window showing this view state, so other windows can bring it forward
@@ -214,7 +227,7 @@ final class ViewState {
 	func startRefresh(of columnID: String, _ operation: @escaping @MainActor () async -> Void) {
 		refreshTasks[columnID]?.cancel()
 		refreshTasks[columnID] = Task {
-			await operation()
+			await loading(operation)
 		}
 	}
 	
@@ -514,8 +527,10 @@ final class ViewState {
 					loaded.nodes[index] = await loadedNode(for: nodes[index].target)
 				}
 			}
-			for load in loads {
-				await load.value
+			await loading {
+				for load in loads {
+					await load.value
+				}
 			}
 			// Another navigation, or other columns chosen meanwhile, replaced this one
 			guard pendingNavigation == navigation else { return }
@@ -554,7 +569,9 @@ final class ViewState {
 				// Shown below the rest, so it fills in once the column is there
 				if case .artist(let artistId, _) = node.target {
 					Task {
-						await loadArtistDetails(artistId: artistId)
+						await loading {
+							await loadArtistDetails(artistId: artistId)
+						}
 					}
 				}
 			}
@@ -677,13 +694,13 @@ final class ViewState {
 		stack.remove(at: index)
 	}
 	
-	/// Goes back to a folder of the favorite playlists, or to the root for nil, if it's on the stack, and opens it otherwise
+	/// Goes back to a folder of the library's playlists, or to the root for nil, if it's on the stack, and opens it otherwise
 	func show(folder: PlaylistFolder?) {
 		let index = stack.lastIndex { view in
 			if let folder {
 				view.viewType == .playlistFolder && view.folder?.id == folder.id
 			} else {
-				view.viewType == .favoritePlaylists
+				view.viewType == .libraryPlaylists
 			}
 		}
 		if let index {
@@ -693,7 +710,7 @@ final class ViewState {
 		} else if let folder {
 			push(view: TidalSwiftView(viewType: .playlistFolder, folder: folder))
 		} else {
-			push(view: TidalSwiftView(viewType: .favoritePlaylists))
+			push(view: TidalSwiftView(viewType: .libraryPlaylists))
 		}
 	}
 	

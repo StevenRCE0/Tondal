@@ -12,7 +12,7 @@ import OSLog
 
 private let logger = Logger(category: "PlaylistFolderEditing")
 
-/// Changes to the folders of the favorite playlists, which then show the result
+/// Changes to the folders of the library's playlists, which then show the result
 extension ViewState {
 	/// - Parameter parentId: Nil for the root
 	@discardableResult

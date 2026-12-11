@@ -2,15 +2,15 @@ import Foundation
 import TidalSwiftLib
 
 extension TidalStreamingService {
-	func favoriteArtists() async throws -> [MediaArtist] {
+	func libraryArtists() async throws -> [MediaArtist] {
 		try await favorites().artists().orThrow().map(\.item.media)
 	}
 	
-	func favoriteAlbums() async throws -> [MediaAlbum] {
+	func libraryAlbums() async throws -> [MediaAlbum] {
 		try await favorites().albums().orThrow().map(\.item.media)
 	}
 	
-	func favoriteTracks() async throws -> [MediaTrack] {
+	func libraryTracks() async throws -> [MediaTrack] {
 		try await favorites().tracks().orThrow().map { favorite in
 			var track = favorite.item.media
 			track.dateAdded = favorite.created
@@ -18,7 +18,7 @@ extension TidalStreamingService {
 		}
 	}
 	
-	func favoriteVideos() async throws -> [MediaVideo] {
+	func libraryVideos() async throws -> [MediaVideo] {
 		try await favorites().videos().orThrow().map { favorite in
 			var video = favorite.item.media
 			video.dateAdded = favorite.created
@@ -26,12 +26,12 @@ extension TidalStreamingService {
 		}
 	}
 	
-	func favoritePlaylists() async throws -> [MediaPlaylist] {
+	func libraryPlaylists() async throws -> [MediaPlaylist] {
 		let userId = session.userId
 		return try await favorites().playlists().orThrow().map { $0.playlist.media(userId: userId) }
 	}
 	
-	func isFavorite(_ id: MediaID) async throws -> Bool {
+	func isInLibrary(_ id: MediaID) async throws -> Bool {
 		let favorites = try favorites()
 		let contains: Bool? = switch id.kind {
 		case .artist: try await favorites.doFavoritesContainArtist(artistId: intValue(of: id, kind: .artist))
@@ -44,7 +44,7 @@ extension TidalStreamingService {
 		return try contains.orThrow()
 	}
 	
-	func addFavorite(_ id: MediaID) async throws {
+	func addToLibrary(_ id: MediaID) async throws {
 		let favorites = try favorites()
 		let succeeded = switch id.kind {
 		case .artist: try await favorites.addArtist(artistId: intValue(of: id, kind: .artist))
@@ -59,7 +59,7 @@ extension TidalStreamingService {
 		}
 	}
 	
-	func removeFavorite(_ id: MediaID) async throws {
+	func removeFromLibrary(_ id: MediaID) async throws {
 		let favorites = try favorites()
 		let succeeded = switch id.kind {
 		case .artist: try await favorites.removeArtist(artistId: intValue(of: id, kind: .artist))

@@ -12,13 +12,11 @@ import OSLog
 
 private let logger = Logger(category: "PlaylistFolderSheetView")
 
-/// Creating or renaming a folder, or creating a playlist in one. Stays open if Tidal rejects the change.
-/// Deleting a folder asks in a confirmation dialog instead, see `PlaylistConfirmations`.
 struct PlaylistFolderSheetView: View {
 	let sheet: PlaylistFolderSheet
 	let playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
-	@Environment(FavoritesState.self) private var favoritesState
+	@Environment(LibraryState.self) private var library
 	
 	@State private var name: String = ""
 	@State private var playlistDescription: String = ""
@@ -84,7 +82,6 @@ struct PlaylistFolderSheetView: View {
 		case let .newFolder(parentId, moving):
 			if let folder = await viewState.createFolder(name: trimmedName, in: parentId) {
 				if let moving {
-					// The folder exists anyway, so the sheet closes
 					await viewState.move(moving, to: folder.id)
 				}
 				success = true
@@ -93,7 +90,7 @@ struct PlaylistFolderSheetView: View {
 			}
 		case let .newPlaylist(folderId):
 			success = await viewState.createPlaylist(title: trimmedName, description: playlistDescription, in: folderId) { playlist in
-				favoritesState.playlistCreated(playlist, in: folderId)
+				library.playlistCreated(playlist, in: folderId)
 			} != nil
 		case let .rename(folder):
 			success = await viewState.renameFolder(folder, to: trimmedName)

@@ -11,23 +11,23 @@ import TidalSwiftLib
 
 @Observable
 final class SortingState {
-	// Favorites
-	var favoritePlaylistSorting: PlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
-	var favoritePlaylistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
+	// Library
+	var libraryPlaylistSorting: PlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryPlaylistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	/// Shows the playlists in their folders, instead of all in one grid
-	var favoritePlaylistShowsFolders: Bool = true { didSet { hasUnsavedChanges = true } }
+	var libraryPlaylistShowsFolders: Bool = true { didSet { hasUnsavedChanges = true } }
 	
-	var favoriteAlbumSorting: AlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
-	var favoriteAlbumReversed: Bool = false { didSet { hasUnsavedChanges = true } }
+	var libraryAlbumSorting: AlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryAlbumReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var favoriteTrackSorting: TrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
-	var favoriteTrackReversed: Bool = false { didSet { hasUnsavedChanges = true } }
+	var libraryTrackSorting: TrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryTrackReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var favoriteVideoSorting: VideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
-	var favoriteVideoReversed: Bool = false { didSet { hasUnsavedChanges = true } }
+	var libraryVideoSorting: VideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryVideoReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var favoriteArtistSorting: ArtistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
-	var favoriteArtistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
+	var libraryArtistSorting: ArtistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryArtistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
 	// Offline
 	var offlinePlaylistSorting: PlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
@@ -46,21 +46,21 @@ final class SortingState {
 }
 
 struct CodableSortingState: Codable {
-	// Favorites
-	var favoritePlaylistSorting: PlaylistSorting
-	var favoritePlaylistReversed: Bool
+	// Library
+	var libraryPlaylistSorting: PlaylistSorting
+	var libraryPlaylistReversed: Bool
 	
-	var favoriteAlbumSorting: AlbumSorting
-	var favoriteAlbumReversed: Bool
+	var libraryAlbumSorting: AlbumSorting
+	var libraryAlbumReversed: Bool
 	
-	var favoriteTrackSorting: TrackSorting
-	var favoriteTrackReversed: Bool
+	var libraryTrackSorting: TrackSorting
+	var libraryTrackReversed: Bool
 	
-	var favoriteVideoSorting: VideoSorting
-	var favoriteVideoReversed: Bool
+	var libraryVideoSorting: VideoSorting
+	var libraryVideoReversed: Bool
 	
-	var favoriteArtistSorting: ArtistSorting
-	var favoriteArtistReversed: Bool
+	var libraryArtistSorting: ArtistSorting
+	var libraryArtistReversed: Bool
 	
 	// Offline
 	var offlinePlaylistSorting: PlaylistSorting
@@ -77,5 +77,19 @@ struct CodableSortingState: Codable {
 	var offlineVideoReversed: Bool?
 	
 	// Optional, as states saved before playlist folders lack it
-	var favoritePlaylistShowsFolders: Bool?
+	var libraryPlaylistShowsFolders: Bool?
+	
+	/// Keys from before the rename to Library, so saved states decode
+	private enum CodingKeys: String, CodingKey {
+		case libraryPlaylistSorting = "favoritePlaylistSorting", libraryPlaylistReversed = "favoritePlaylistReversed"
+		case libraryAlbumSorting = "favoriteAlbumSorting", libraryAlbumReversed = "favoriteAlbumReversed"
+		case libraryTrackSorting = "favoriteTrackSorting", libraryTrackReversed = "favoriteTrackReversed"
+		case libraryVideoSorting = "favoriteVideoSorting", libraryVideoReversed = "favoriteVideoReversed"
+		case libraryArtistSorting = "favoriteArtistSorting", libraryArtistReversed = "favoriteArtistReversed"
+		case offlinePlaylistSorting, offlinePlaylistReversed
+		case offlineAlbumSorting, offlineAlbumReversed
+		case offlineTrackSorting, offlineTrackReversed
+		case offlineVideoSorting, offlineVideoReversed
+		case libraryPlaylistShowsFolders = "favoritePlaylistShowsFolders"
+	}
 }

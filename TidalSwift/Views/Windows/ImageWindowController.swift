@@ -18,6 +18,12 @@ class ImageWindowController: NSWindowController {
 		window.center()
 		self.init(window: window)
 	}
+	
+	static func show(imageUrl: URL, title: String) {
+		let controller = ImageWindowController(imageUrl: imageUrl, title: title)
+		controller.window?.title = title
+		controller.showWindow(nil)
+	}
 }
 #endif
 

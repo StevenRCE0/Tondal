@@ -91,7 +91,7 @@ enum ExplicitFilter: String, CaseIterable, Identifiable, Hashable {
 	}
 }
 
-enum AudioFormatFilter: String, CaseIterable, Identifiable, Hashable {
+enum AudioFormat: String, CaseIterable, Identifiable, Hashable {
 	case hiRes
 	case dolbyAtmos
 	case sony360RA
@@ -100,30 +100,45 @@ enum AudioFormatFilter: String, CaseIterable, Identifiable, Hashable {
 	
 	var title: String {
 		switch self {
-		case .hiRes: return "Hi-Res"
-		case .dolbyAtmos: return "Dolby Atmos"
-		case .sony360RA: return "360 RA"
+		case .hiRes: "Hi-Res"
+		case .dolbyAtmos: "Dolby Atmos"
+		case .sony360RA: "360 RA"
+		}
+	}
+	
+	var fullTitle: String {
+		switch self {
+		case .hiRes: "Hi-Res Lossless"
+		case .dolbyAtmos: "Dolby Atmos"
+		case .sony360RA: "360 Reality Audio"
 		}
 	}
 	
 	var systemImage: String {
 		switch self {
-		case .hiRes: return "r.circle"
-		case .dolbyAtmos: return "d.circle"
-		case .sony360RA: return "0.circle"
+		case .hiRes: "r.circle"
+		case .dolbyAtmos: "d.circle"
+		case .sony360RA: "0.circle"
 		}
 	}
 	
-	func matches(hasHiRes: Bool, audioModes: [AudioMode]?) -> Bool {
-		switch self {
-		case .hiRes:
-			return hasHiRes
-		case .dolbyAtmos:
-			return audioModes?.contains(.dolbyAtmos) ?? false
-		case .sony360RA:
-			return audioModes?.contains(.sony360RealityAudio) ?? false
+	static func of(hasHiRes: Bool, audioModes: [AudioMode]?) -> [AudioFormat] {
+		allCases.filter {
+			switch $0 {
+			case .hiRes: hasHiRes
+			case .dolbyAtmos: audioModes?.contains(.dolbyAtmos) ?? false
+			case .sony360RA: audioModes?.contains(.sony360RealityAudio) ?? false
+			}
 		}
 	}
+}
+
+extension Track {
+	var audioFormats: [AudioFormat] { AudioFormat.of(hasHiRes: hasHiRes, audioModes: audioModes) }
+}
+
+extension Album {
+	var audioFormats: [AudioFormat] { AudioFormat.of(hasHiRes: hasHiRes, audioModes: audioModes) }
 }
 
 enum AlbumReleaseTypeFilter: String, CaseIterable, Identifiable, Hashable {
@@ -269,7 +284,7 @@ enum PlaylistVisibilityFilter: String, CaseIterable, Identifiable, Hashable {
 struct AlbumFilter: Equatable {
 	var searchText = ""
 	var releaseEra: ReleaseEra = .all
-	var audioFormats: Set<AudioFormatFilter> = []
+	var audioFormats: Set<AudioFormat> = []
 	var releaseType: AlbumReleaseTypeFilter = .all
 	var explicit: ExplicitFilter = .all
 	var offlineOnly = false
@@ -314,10 +329,7 @@ struct AlbumFilter: Equatable {
 		}
 		guard releaseEra.matches(album.releaseDate) else { return false }
 		if !audioFormats.isEmpty {
-			let matchesAnyFormat = audioFormats.contains {
-				$0.matches(hasHiRes: album.hasHiRes, audioModes: album.audioModes)
-			}
-			guard matchesAnyFormat else { return false }
+			guard !audioFormats.isDisjoint(with: album.audioFormats) else { return false }
 		}
 		guard releaseType.matches(album.type) else { return false }
 		guard explicit.matches(album.explicit) else { return false }
@@ -329,7 +341,7 @@ struct AlbumFilter: Equatable {
 		var parts: [String] = []
 		if let era = releaseEra.summaryPhrase { parts.append(era) }
 		if !audioFormats.isEmpty {
-			let names = AudioFormatFilter.allCases.filter { audioFormats.contains($0) }.map(\.title)
+			let names = AudioFormat.allCases.filter { audioFormats.contains($0) }.map(\.title)
 			parts.append(names.joined(separator: " / "))
 		}
 		if let type = releaseType.summaryPhrase { parts.append(type) }
@@ -342,7 +354,7 @@ struct AlbumFilter: Equatable {
 struct TrackFilter: Equatable {
 	var searchText = ""
 	var releaseEra: ReleaseEra = .all
-	var audioFormats: Set<AudioFormatFilter> = []
+	var audioFormats: Set<AudioFormat> = []
 	var duration: TrackDurationFilter = .all
 	var explicit: ExplicitFilter = .all
 	var offlineOnly = false
@@ -388,10 +400,7 @@ struct TrackFilter: Equatable {
 		}
 		guard releaseEra.matches(track.album.releaseDate) else { return false }
 		if !audioFormats.isEmpty {
-			let matchesAnyFormat = audioFormats.contains {
-				$0.matches(hasHiRes: track.hasHiRes, audioModes: track.audioModes)
-			}
-			guard matchesAnyFormat else { return false }
+			guard !audioFormats.isDisjoint(with: track.audioFormats) else { return false }
 		}
 		guard duration.matches(duration: track.duration) else { return false }
 		guard explicit.matches(track.explicit) else { return false }
@@ -403,7 +412,7 @@ struct TrackFilter: Equatable {
 		var parts: [String] = []
 		if let era = releaseEra.summaryPhrase { parts.append(era) }
 		if !audioFormats.isEmpty {
-			let names = AudioFormatFilter.allCases.filter { audioFormats.contains($0) }.map(\.title)
+			let names = AudioFormat.allCases.filter { audioFormats.contains($0) }.map(\.title)
 			parts.append(names.joined(separator: " / "))
 		}
 		if let dur = duration.summaryPhrase { parts.append(dur) }

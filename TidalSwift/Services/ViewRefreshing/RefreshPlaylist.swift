@@ -30,6 +30,31 @@ extension ViewState {
 		}
 	}
 	
+	/// After a playlist changed, as edited or added to: loads the columns that show it again.
+	/// - Parameters:
+	///   - playlist: Its new details, like a new title or count, if known
+	///   - items: Its items as they're expected to be now, shown until the load finishes
+	func playlistChanged(uuid: String, playlist: Playlist? = nil, items: [PlaylistItem]? = nil) {
+		if let items {
+			cache.playlistItems[uuid] = items
+		}
+		for column in stack where column.viewType == .playlist && column.playlist?.uuid == uuid {
+			var view = column
+			if let playlist {
+				view.playlist = playlist
+			}
+			if let items {
+				view.setPlaylistItems(items)
+			}
+			view.loadingState = .loading
+			replaceColumn(with: view)
+			let columnID = view.id
+			startRefresh(of: columnID) { [self] in
+				await refreshPlaylist(columnID: columnID)
+			}
+		}
+	}
+
 	private func refreshPlaylist(columnID: String) async {
 		// Its own column, as others may have opened after it meanwhile
 		guard var view = self.view(id: columnID) else {

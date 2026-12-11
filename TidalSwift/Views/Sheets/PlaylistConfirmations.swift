@@ -12,15 +12,12 @@ import OSLog
 
 private let logger = Logger(category: "PlaylistConfirmations")
 
-/// Asks before deleting a playlist or a folder, or removing an item from a playlist, in the system's confirmation dialog,
-/// and before the removals the menus confirm with `RemovalButton`, in an alert.
-/// A change Tidal refuses is told in an alert, as the dialog has closed by then.
 struct PlaylistConfirmations: ViewModifier {
 	let session: Session
 	@Bindable var playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
 	
-	@Environment(FavoritesState.self) private var favoritesState
+	@Environment(LibraryState.self) private var library
 	@Environment(Offline.self) private var offline
 	
 	func body(content: Content) -> some View {
@@ -33,8 +30,7 @@ struct PlaylistConfirmations: ViewModifier {
 			) { playlist in
 				Button("Delete Playlist", role: .destructive) {
 					logger.debug("Delete \(playlist.title)")
-					// Leaves the favorites right away, and comes back if Tidal refuses
-					favoritesState.delete(playlist: playlist)
+					library.delete(playlist: playlist)
 				}
 				Button("Cancel", role: .cancel) {}
 			} message: { _ in
@@ -86,7 +82,6 @@ struct PlaylistConfirmations: ViewModifier {
 			}
 	}
 	
-	/// Whether the value is set, and setting it to nil when the dialog closes
 	private func isPresented<Value>(_ keyPath: ReferenceWritableKeyPath<PlaylistEditingValues, Value?>) -> Binding<Bool> {
 		Binding(
 			get: { playlistEditingValues[keyPath: keyPath] != nil },
@@ -119,12 +114,10 @@ struct PlaylistConfirmations: ViewModifier {
 		}
 	}
 	
-	/// Goes to the top level if the deleted folder or one in it is open
 	private func leave(_ folder: PlaylistFolder) {
 		guard viewState.stack.last?.viewType == .playlistFolder else {
 			return
 		}
-		// The folder is gone from the cache already, so check the folders opened on the way
 		let openFolders = viewState.stack.compactMap { $0.viewType == .playlistFolder ? $0.folder?.id : nil }
 		if openFolders.contains(folder.id) {
 			viewState.show(folder: nil)

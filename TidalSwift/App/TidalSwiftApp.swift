@@ -34,7 +34,7 @@ struct TidalSwiftApp: App {
             .environment(appModel)
             .environment(appModel.streaming)
             .environment(appModel.offline)
-            .environment(appModel.favoritesState)
+            .environment(appModel.library)
             .onAppear {
                 #if canImport(AppKit)
                     appDelegate.appModel = appModel
@@ -45,8 +45,7 @@ struct TidalSwiftApp: App {
                 if newValue == .active {
                     Task {
                         await appModel.refreshSessionIfNeeded()
-                        // Picks up favorites changed in other apps
-                        appModel.favoritesState.refresh()
+                        appModel.library.refresh()
                     }
                 } else {
                     appModel.saveState()
@@ -105,6 +104,20 @@ struct TidalSwiftApp: App {
         #if os(macOS)
             .windowStyle(.hiddenTitleBar)
         #endif
+
+        #if os(macOS)
+            Window("Add to Playlist", id: AddToPlaylistView.windowID) {
+                AddToPlaylistView(
+                    session: appModel.session,
+                    player: appModel.player
+                )
+                .appEnvironment(appModel)
+            }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 980, height: 620)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
+        #endif
     }
 }
 #if canImport(AppKit)
@@ -124,7 +137,6 @@ struct WindowAccessor: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-/// Holds a block-based observer's token on the main actor, so the block can remove its own observer
 private final class ObserverToken {
     var observer: NSObjectProtocol?
 }
@@ -137,14 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             openPendingURLs()
         }
     }
-    /// Links that launched the app, which wait for its window to hand over the app model
     private var pendingURLs: [URL] = []
     private var shouldRestoreFullScreen = false
 
-        /// AppKit restores a window into full screen before SwiftUI's views exist, and asks its delegate how then.
-        /// Watching all windows from the start puts the full screen delegate in place before that.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // The app has one main window, so the View menu shows no Show Tab Bar or Show All Tabs
         NSWindow.allowsAutomaticWindowTabbing = false
         for name in [
             NSWindow.didUpdateNotification,
@@ -186,7 +194,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 
     @MainActor
     func reenterFullScreenIfRestored(_ window: NSWindow) {
-            // Case 1: AppKit already restored the window straight into full screen before SwiftUI mounted
         if window.styleMask.contains(.fullScreen) {
             shouldRestoreFullScreen = false
             let exitObserver = ObserverToken()
@@ -206,17 +213,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
             return
         }
 
-            // Case 2: Decoded full-screen flag without entering full screen yet
         if shouldRestoreFullScreen {
             shouldRestoreFullScreen = false
             window.toggleFullScreen(nil)
         }
     }
 
-        // Copy and Paste reach the app delegate at the end of the responder chain,
-        // so they only land here when nothing focused, like a text field, handles them
-
-    /// Links from the widgets and controls. Handled here, SwiftUI doesn't open a new window for each of them.
     func application(_ application: NSApplication, open urls: [URL]) {
         pendingURLs += urls
         openPendingURLs()
@@ -252,9 +254,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         }
     }
 
-    // MARK: - Dock Menu
-
-    /// Quick actions in the Dock icon's menu, built anew each time it opens, so it shows the player as it is
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let appModel else { return nil }
         let playbackInfo = appModel.player.playbackInfo
@@ -299,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
         repeatItem.submenu = repeatMenu
         menu.addItem(repeatItem)
 
-        if hasTrack, !appModel.trackIsFavorite {
+        if hasTrack, !appModel.trackIsInLibrary {
             menu.addItem(.separator())
             menu.addItem(dockItem("Add to Library", action: #selector(dockAddToLibrary)))
         }
@@ -335,7 +334,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
     }
 
     @objc private func dockAddToLibrary() {
-        appModel?.addCurrentTrackToFavorites()
+        appModel?.addCurrentTrackToLibrary()
     }
 }
 #endif
@@ -343,10 +342,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 @Observable
 final class TidalSwiftAppModel {
     let streaming: StreamingServiceRegistry
-    /// For code that doesn't go through `streaming` yet
     let session: Session
     let offline: Offline
-    let favoritesState: FavoritesState
+    let library: LibraryState
     let player: Player
     var viewState: ViewState
     var sortingState: SortingState
@@ -359,24 +357,21 @@ final class TidalSwiftAppModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionRefreshTask: Task<Void, Never>?
 
-    var trackIsFavorite: Bool {
-        player.queueInfo.currentItem.map(favoritesState.contains(track:))
+    var trackIsInLibrary: Bool {
+        player.queueInfo.currentItem.map(library.contains(track:))
             ?? false
     }
 
-    var albumIsFavorite: Bool {
+    var albumIsInLibrary: Bool {
         player.queueInfo.currentItem.map {
-            favoritesState.contains(album: $0.album)
+            library.contains(album: $0.album)
         } ?? false
     }
 
-    /// The menu items ask first, as neither can be undone
     var confirmsLogout = false
     var confirmsOfflineRemoval = false
-    /// Why the downloads couldn't move to the folder the user picked
     var downloadFolderProblem: DownloadFolder.Problem?
 
-    // The offline settings are stored with AppStorage, which isn't observable, so the menus read these copies
     private(set) var offlineAudioQuality: AudioQuality
     private(set) var offlinePreferDolbyAtmos: Bool
 
@@ -394,7 +389,7 @@ final class TidalSwiftAppModel {
             session: session,
             downloadStatus: session.helpers.downloadStatus
         )
-        favoritesState = FavoritesState(session: session, streaming: streaming, offline: offline)
+        library = LibraryState(session: session, streaming: streaming, offline: offline)
 
         let preferDolbyAtmos = UserDefaults.standard.bool(
             forKey: "preferDolbyAtmos"
@@ -420,8 +415,8 @@ final class TidalSwiftAppModel {
 
         offlineAudioQuality = offline.audioQuality
         offlinePreferDolbyAtmos = offline.preferDolbyAtmos
-        favoritesState.viewState = viewState
-        viewState.favoritesState = favoritesState
+        library.viewState = viewState
+        viewState.library = library
     }
 
     func startupIfNeeded() {
@@ -471,10 +466,9 @@ final class TidalSwiftAppModel {
         }
 
         Task {
-            // Let initial UI settle before starting heavy TidalSwiftLib JSON-decoding workloads
             try? await Task.sleep(for: .seconds(1))
             if loggedIn {
-                favoritesState.refresh()
+                library.refresh()
             }
             try? await Task.sleep(for: .seconds(2))
             await offline.syncAllOfflinePlaylists()
@@ -497,13 +491,11 @@ final class TidalSwiftAppModel {
         }
 
         private func registerTerminationBehavior() {
-            // Not an async sequence: its elements arrive after the app has already terminated
             _ = NotificationCenter.default.addObserver(
                 forName: NSApplication.willTerminateNotification,
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                // Safe because the observer asks for delivery on the main queue
                 MainActor.assumeIsolated {
                     self?.prepareForTermination()
                 }
@@ -528,7 +520,6 @@ final class TidalSwiftAppModel {
                 queue: .main
             ) { [weak self] notification in
                 let closingWindow = notification.object as? NSWindow
-                // Safe because the observer asks for delivery on the main queue
                 MainActor.assumeIsolated {
                     self?.quitIfLastWindow(closing: closingWindow)
                 }
@@ -537,8 +528,6 @@ final class TidalSwiftAppModel {
 
         private func quitIfLastWindow(closing closingWindow: NSWindow?) {
             guard !isTerminating else { return }
-            // The closing window still counts as visible while the notification is
-            // being delivered, so ignore it and look for any other visible one
             let hasOtherVisibleWindow = NSApp.windows.contains {
                 $0.isVisible && $0 !== closingWindow
             }
@@ -548,15 +537,12 @@ final class TidalSwiftAppModel {
         }
     #endif
 
-    // MARK: Persisting
-
     private func restorePlaybackState() {
         if let data = StateStore.data(for: .playbackInfo) {
             if let codablePI = try? JSONDecoder().decode(
                 CodablePlaybackInfo.self,
                 from: data
             ) {
-                // In Direct Mode the device's hardware volume is the source of truth, so don't overwrite it at launch
                 if !player.audioDeviceManager.usesBitPerfectVolume {
                     player.playbackInfo.volume = codablePI.volume
                 }
@@ -582,26 +568,26 @@ final class TidalSwiftAppModel {
                 CodableSortingState.self,
                 from: data
             ) {
-                sortingState.favoritePlaylistSorting =
-                    codableSS.favoritePlaylistSorting
-                sortingState.favoritePlaylistReversed =
-                    codableSS.favoritePlaylistReversed
-                sortingState.favoriteAlbumSorting =
-                    codableSS.favoriteAlbumSorting
-                sortingState.favoriteAlbumReversed =
-                    codableSS.favoriteAlbumReversed
-                sortingState.favoriteTrackSorting =
-                    codableSS.favoriteTrackSorting
-                sortingState.favoriteTrackReversed =
-                    codableSS.favoriteTrackReversed
-                sortingState.favoriteVideoSorting =
-                    codableSS.favoriteVideoSorting
-                sortingState.favoriteVideoReversed =
-                    codableSS.favoriteVideoReversed
-                sortingState.favoriteArtistSorting =
-                    codableSS.favoriteArtistSorting
-                sortingState.favoriteArtistReversed =
-                    codableSS.favoriteArtistReversed
+                sortingState.libraryPlaylistSorting =
+                    codableSS.libraryPlaylistSorting
+                sortingState.libraryPlaylistReversed =
+                    codableSS.libraryPlaylistReversed
+                sortingState.libraryAlbumSorting =
+                    codableSS.libraryAlbumSorting
+                sortingState.libraryAlbumReversed =
+                    codableSS.libraryAlbumReversed
+                sortingState.libraryTrackSorting =
+                    codableSS.libraryTrackSorting
+                sortingState.libraryTrackReversed =
+                    codableSS.libraryTrackReversed
+                sortingState.libraryVideoSorting =
+                    codableSS.libraryVideoSorting
+                sortingState.libraryVideoReversed =
+                    codableSS.libraryVideoReversed
+                sortingState.libraryArtistSorting =
+                    codableSS.libraryArtistSorting
+                sortingState.libraryArtistReversed =
+                    codableSS.libraryArtistReversed
                 sortingState.offlinePlaylistSorting =
                     codableSS.offlinePlaylistSorting
                 sortingState.offlinePlaylistReversed =
@@ -616,8 +602,8 @@ final class TidalSwiftAppModel {
                     codableSS.offlineVideoSorting ?? .dateAdded
                 sortingState.offlineVideoReversed =
                     codableSS.offlineVideoReversed ?? false
-                sortingState.favoritePlaylistShowsFolders =
-                    codableSS.favoritePlaylistShowsFolders ?? true
+                sortingState.libraryPlaylistShowsFolders =
+                    codableSS.libraryPlaylistShowsFolders ?? true
             }
         }
     }
@@ -628,7 +614,6 @@ final class TidalSwiftAppModel {
                 [TidalSwiftView].self,
                 from: data
             ),
-                // Searches aren't restored, see `saveViewState`
                 tempStack.first?.viewType != .search
             {
                 viewState.stack = tempStack
@@ -701,7 +686,6 @@ final class TidalSwiftAppModel {
             viewState.maxHistoryItems,
             forKey: "ViewStateHistoryMaxItems"
         )
-        // A search isn't saved, so the app opens on the last collection page instead
         let stackSnapshot = viewState.stack.first?.viewType == .search ? nil : viewState.stack
         let historySnapshot = viewState.history
         if async {
@@ -723,18 +707,18 @@ final class TidalSwiftAppModel {
         }
     }
 
-    private func saveFavoritesSortingState() {
+    private func saveLibrarySortingState() {
         let codableSS = CodableSortingState(
-            favoritePlaylistSorting: sortingState.favoritePlaylistSorting,
-            favoritePlaylistReversed: sortingState.favoritePlaylistReversed,
-            favoriteAlbumSorting: sortingState.favoriteAlbumSorting,
-            favoriteAlbumReversed: sortingState.favoriteAlbumReversed,
-            favoriteTrackSorting: sortingState.favoriteTrackSorting,
-            favoriteTrackReversed: sortingState.favoriteTrackReversed,
-            favoriteVideoSorting: sortingState.favoriteVideoSorting,
-            favoriteVideoReversed: sortingState.favoriteVideoReversed,
-            favoriteArtistSorting: sortingState.favoriteArtistSorting,
-            favoriteArtistReversed: sortingState.favoriteArtistReversed,
+            libraryPlaylistSorting: sortingState.libraryPlaylistSorting,
+            libraryPlaylistReversed: sortingState.libraryPlaylistReversed,
+            libraryAlbumSorting: sortingState.libraryAlbumSorting,
+            libraryAlbumReversed: sortingState.libraryAlbumReversed,
+            libraryTrackSorting: sortingState.libraryTrackSorting,
+            libraryTrackReversed: sortingState.libraryTrackReversed,
+            libraryVideoSorting: sortingState.libraryVideoSorting,
+            libraryVideoReversed: sortingState.libraryVideoReversed,
+            libraryArtistSorting: sortingState.libraryArtistSorting,
+            libraryArtistReversed: sortingState.libraryArtistReversed,
             offlinePlaylistSorting: sortingState.offlinePlaylistSorting,
             offlinePlaylistReversed: sortingState.offlinePlaylistReversed,
             offlineAlbumSorting: sortingState.offlineAlbumSorting,
@@ -743,8 +727,8 @@ final class TidalSwiftAppModel {
             offlineTrackReversed: sortingState.offlineTrackReversed,
             offlineVideoSorting: sortingState.offlineVideoSorting,
             offlineVideoReversed: sortingState.offlineVideoReversed,
-            favoritePlaylistShowsFolders: sortingState
-                .favoritePlaylistShowsFolders
+            libraryPlaylistShowsFolders: sortingState
+                .libraryPlaylistShowsFolders
         )
         let codableSSData = try? JSONEncoder().encode(codableSS)
         UserDefaults.standard.set(codableSSData, forKey: "SortingState")
@@ -770,7 +754,7 @@ final class TidalSwiftAppModel {
         savePlaybackState(async: false)
         saveViewState(async: false)
         saveViewCache(async: false)
-        saveFavoritesSortingState()
+        saveLibrarySortingState()
     }
 
     private func closeModals() {
@@ -778,7 +762,6 @@ final class TidalSwiftAppModel {
         playlistEditingValues.showAddTracksModal = false
         playlistEditingValues.showRemoveTracksModal = false
         playlistEditingValues.showDeleteModal = false
-        playlistEditingValues.showEditModal = false
         playlistEditingValues.folderSheet = nil
     }
 
@@ -809,11 +792,9 @@ final class TidalSwiftAppModel {
         }
         if sortingState.hasUnsavedChanges {
             sortingState.hasUnsavedChanges = false
-            saveFavoritesSortingState()
+            saveLibrarySortingState()
         }
     }
-
-    // MARK: Menu Actions
 
     func goToAlbum() {
         guard hasCurrentTrack else { return }
@@ -830,16 +811,16 @@ final class TidalSwiftAppModel {
         ])
     }
 
-    func addCurrentTrackToFavorites() {
+    func addCurrentTrackToLibrary() {
         guard hasCurrentTrack else { return }
-        favoritesState.add(
+        library.add(
             track: player.queueInfo.queue[player.queueInfo.currentIndex]
         )
     }
 
-    func removeCurrentTrackFromFavorites() {
+    func removeCurrentTrackFromLibrary() {
         guard hasCurrentTrack else { return }
-        favoritesState.remove(
+        library.remove(
             track: player.queueInfo.queue[player.queueInfo.currentIndex]
         )
     }
@@ -847,42 +828,37 @@ final class TidalSwiftAppModel {
     func addCurrentTrackToPlaylist() {
         guard hasCurrentTrack else { return }
         let track = player.queueInfo.queue[player.queueInfo.currentIndex]
-        playlistEditingValues.set(tracks: [track])
-        playlistEditingValues.showAddTracksModal = true
+        playlistEditingValues.addToPlaylist(tracks: [track])
     }
 
-    func addCurrentAlbumToFavorites() {
+    func addCurrentAlbumToLibrary() {
         guard hasCurrentTrack else { return }
-        favoritesState.add(
+        library.add(
             album: player.queueInfo.queue[player.queueInfo.currentIndex].album,
             isPartial: true
         )
     }
 
-    func removeCurrentAlbumFromFavorites() {
+    func removeCurrentAlbumFromLibrary() {
         guard hasCurrentTrack else { return }
-        favoritesState.remove(
+        library.remove(
             album: player.queueInfo.queue[player.queueInfo.currentIndex].album
         )
     }
 
     func addQueueToPlaylist() {
-        let tracks = player.queueInfo.queue
-        playlistEditingValues.set(tracks: tracks)
-        playlistEditingValues.showAddTracksModal = true
+        playlistEditingValues.addToPlaylist(tracks: player.queueInfo.queue)
     }
 
     func togglePlay() {
         player.togglePlay()
     }
 
-    /// Shows the player's state in the Play/Pause control and follows what the controls send
     private func connectWidgets() {
         let playbackInfo = player.playbackInfo
         logger.debug("Connecting widgets through \(WidgetBridge.appGroup ?? "no app group", privacy: .public)")
         playbackInfo.onPlayingChange = WidgetBridge.publish(isPlaying:)
         WidgetBridge.publish(isPlaying: playbackInfo.playing)
-        // Picks up what changed in the widget with this version, like where tapping it goes
         WidgetBridge.reloadWidgets()
         WidgetBridge.observeControls { [weak self] command in
             self?.perform(command)
@@ -909,7 +885,6 @@ final class TidalSwiftAppModel {
         }
     }
 
-    /// Plays the album and opens it, as a double click on it does
     private func playAlbum(id: Int) {
         Task {
             guard let album = await session.album(albumId: id) else {
@@ -924,7 +899,6 @@ final class TidalSwiftAppModel {
         }
     }
 
-    /// A `tondal://` link, as from the random album widget, or a Play/Pause control that launched the app
     func open(_ url: URL) {
         switch WidgetBridge.Link(url: url) {
             case .tidal(let link):
@@ -1041,7 +1015,6 @@ final class TidalSwiftAppModel {
             session.saveConfig()
             loginInfo.loginKinds = session.loginKinds
         } catch SessionError.network(let underlying) {
-            // The stored credentials may still be valid — keep the session
             logger.error("Couldn't reach Tidal while refreshing session: \(underlying)")
         } catch SessionError.notLoggedIn, SessionError.invalidCredentials {
             loginInfo.loginKinds = session.loginKinds
@@ -1075,7 +1048,6 @@ final class TidalSwiftAppModel {
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: .distantPast
         ) {}
-        // The library only removes its own data, so this clears the app's settings, caches and offline database
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
@@ -1085,10 +1057,9 @@ final class TidalSwiftAppModel {
         loginInfo.loginKinds = []
         loginInfo.addingKind = nil
         loginInfo.showModal = true
-        favoritesState.clear()
+        library.clear()
     }
 
-    /// Logs in with the other kind as well, for both Hi-Res and Dolby Atmos
     func addLogin(_ kind: LoginKind) {
         loginInfo.addingKind = kind
         loginInfo.showModal = true
@@ -1145,7 +1116,6 @@ private struct TidalSwiftCommands: Commands {
     @Environment(\.openURL) private var openURL
     @FocusedValue(\.searchFieldFocus) private var searchFieldFocus
 
-    /// Only the Hi-Res login gets Max and the Low qualities, so without it they stay visible, but disabled
     @ViewBuilder
     private var audioQualityOptions: some View {
         let hasHiResLogin = appModel.loginInfo.loginKinds.contains(.pkce)
@@ -1190,9 +1160,9 @@ private struct TidalSwiftCommands: Commands {
             .labelStyle(.titleAndIcon)
             .disabled(!appModel.hasCurrentTrack)
 
-            if !appModel.trackIsFavorite {
+            if !appModel.trackIsInLibrary {
                 Button("Add to Library") {
-                    appModel.addCurrentTrackToFavorites()
+                    appModel.addCurrentTrackToLibrary()
                 }
                 .disabled(!appModel.hasCurrentTrack)
             }
@@ -1202,9 +1172,9 @@ private struct TidalSwiftCommands: Commands {
             }
             .disabled(!appModel.hasCurrentTrack)
 
-            if !appModel.albumIsFavorite {
+            if !appModel.albumIsInLibrary {
                 Button("Add Album to Library") {
-                    appModel.addCurrentAlbumToFavorites()
+                    appModel.addCurrentAlbumToLibrary()
                 }
                 .disabled(!appModel.hasCurrentTrack)
             }
@@ -1214,28 +1184,26 @@ private struct TidalSwiftCommands: Commands {
             }
             .disabled(appModel.player.queueInfo.queue.isEmpty)
 
-            // Removing comes last, in a section of its own
-            if appModel.trackIsFavorite || appModel.albumIsFavorite {
+            if appModel.trackIsInLibrary || appModel.albumIsInLibrary {
                 Divider()
-                // The menu bar can't colour them, but they ask first like the context menus
-                if appModel.trackIsFavorite {
+                if appModel.trackIsInLibrary {
                     Button("Remove from Library", role: .destructive) {
                         let title = appModel.player.queueInfo.currentItem?.title ?? ""
                         appModel.playlistEditingValues.removal = RemovalConfirmation(
                             title: "Remove “\(title)” from Your Library?",
                             actionTitle: "Remove from Library",
-                            action: appModel.removeCurrentTrackFromFavorites
+                            action: appModel.removeCurrentTrackFromLibrary
                         )
                     }
                     .disabled(!appModel.hasCurrentTrack)
                 }
-                if appModel.albumIsFavorite {
+                if appModel.albumIsInLibrary {
                     Button("Remove Album from Library", role: .destructive) {
                         let title = appModel.player.queueInfo.currentItem?.album.title ?? ""
                         appModel.playlistEditingValues.removal = RemovalConfirmation(
                             title: "Remove “\(title)” from Your Library?",
                             actionTitle: "Remove Album from Library",
-                            action: appModel.removeCurrentAlbumFromFavorites
+                            action: appModel.removeCurrentAlbumFromLibrary
                         )
                     }
                     .disabled(!appModel.hasCurrentTrack)
@@ -1247,7 +1215,7 @@ private struct TidalSwiftCommands: Commands {
             Button(appModel.player.playbackInfo.playing ? "Pause" : "Play") {
                 appModel.togglePlay()
             }
-            .keyboardShortcut(.space, modifiers: [])  // Explicit empty modifiers required because of implicit CMD modifier
+            .keyboardShortcut(.space, modifiers: [])
             .disabled(!appModel.hasCurrentTrack)
             Button("Stop") {
                 appModel.stop()
@@ -1396,7 +1364,6 @@ private struct TidalSwiftCommands: Commands {
             Button("Refresh Access Token") {
                 appModel.refreshAccessToken()
             }
-            // Only one login exists, so the other one can be added
             if appModel.loginInfo.loginKinds.count == 1,
                 let kind = appModel.loginInfo.loginKinds.first
             {
@@ -1405,7 +1372,6 @@ private struct TidalSwiftCommands: Commands {
                 }
             }
 
-            // Removing comes last, in a section of its own
             Divider()
 
             Button("Remove All Downloads…", role: .destructive) {

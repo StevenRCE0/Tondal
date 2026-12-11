@@ -1,0 +1,50 @@
+//
+//  AudioDevicePanelView.swift
+//  TidalSwift
+//
+//  Created by Antigravity on 08.12.26.
+//
+
+import SwiftUI
+
+struct AudioDevicePanelView: View {
+	let player: Player
+
+	private var panelBackground: Color {
+		#if canImport(AppKit)
+			Color(nsColor: .windowBackgroundColor)
+		#else
+			Color(.systemBackground)
+		#endif
+	}
+
+	var body: some View {
+		HStack(alignment: .top, spacing: 0) {
+			AudioDeviceList()
+				.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+			Divider()
+
+			AudioDeviceSpecification(player: player)
+				.frame(minWidth: 260, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+			Divider()
+
+			AudioDeviceOptions()
+				.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+		}
+		.frame(maxHeight: .infinity)
+		.background(panelBackground)
+	}
+}
+
+struct AudioDeviceColumnHeader: View {
+	let title: String
+
+	var body: some View {
+		Text(title)
+			.font(.system(size: 11, weight: .semibold))
+			.foregroundStyle(.secondary)
+			.textCase(.uppercase)
+	}
+}

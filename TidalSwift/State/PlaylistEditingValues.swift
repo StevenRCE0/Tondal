@@ -11,25 +11,59 @@ import TidalSwiftLib
 
 @Observable
 final class PlaylistEditingValues {
-	var showAddTracksModal: Bool = false
+	/// Opens the Add to Playlist window, with `items`
+	var showAddTracksModal: Bool = false {
+		didSet {
+			if showAddTracksModal {
+				itemsToAdd = items
+				addRequestCount += 1
+			}
+		}
+	}
 	/// The tracks and videos to add, or the one to remove
 	var items: [PlaylistItem] = []
+	/// What the Add to Playlist window adds, kept apart from `items`, which a removal sets while it's open
+	private(set) var itemsToAdd: [PlaylistItem] = []
+	/// Counts the requests, so the open window loads the playlists again
+	private(set) var addRequestCount = 0
+
+	/// An own playlist whose panel enters edit mode once it's open, by its UUID
+	var playlistToEdit: String?
 	
 	/// Sets the tracks to add, or the one to remove
 	func set(tracks: [Track]) {
 		items = tracks.map(PlaylistItem.track)
 	}
 	
+	/// Opens the Add to Playlist window with the tracks
+	func addToPlaylist(tracks: [Track]) {
+		set(tracks: tracks)
+		showAddTracksModal = true
+	}
+	
+	/// Opens the Add to Playlist window with the tracks and videos
+	func addToPlaylist(items: [PlaylistItem]) {
+		self.items = items
+		showAddTracksModal = true
+	}
+	
+	/// Asks to remove the item at `index` from one of the user's playlists
+	func removeFromPlaylist(_ item: PlaylistItem, at index: Int, of playlist: Playlist?) {
+		items = [item]
+		indexToRemove = index
+		self.playlist = playlist
+		showRemoveTracksModal = true
+	}
+	
 	var showRemoveTracksModal: Bool = false
 	var indexToRemove: Int?
 	
 	var showDeleteModal: Bool = false
-	var showEditModal: Bool = false
 	var playlist: Playlist?
 	
-	/// Creating or renaming a folder of the favorite playlists
+	/// Creating or renaming a folder of the library's playlists
 	var folderSheet: PlaylistFolderSheet?
-	/// A folder of the favorite playlists to delete, once confirmed
+	/// A folder of the library's playlists to delete, once confirmed
 	var folderToDelete: PlaylistFolder?
 	
 	/// What Tidal refused, told in an alert, as the confirmation dialog has closed by then

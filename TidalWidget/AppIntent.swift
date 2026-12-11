@@ -6,7 +6,6 @@
 import AppIntents
 import WidgetKit
 
-/// The random album widget's settings, under Edit Widget
 struct RandomAlbumConfiguration: WidgetConfigurationIntent {
 	static let title: LocalizedStringResource = "Random Album"
 	static let description = IntentDescription("Suggests an album from your library.")
@@ -15,8 +14,6 @@ struct RandomAlbumConfiguration: WidgetConfigurationIntent {
 	var refresh: RandomAlbumRefresh
 }
 
-/// How often the widget suggests another album. 10 minutes is about as often as WidgetKit keeps up with widgets
-/// reliably, a day the least often worth offering.
 enum RandomAlbumRefresh: Int, AppEnum {
 	case tenMinutes = 10
 	case thirtyMinutes = 30

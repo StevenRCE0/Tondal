@@ -24,16 +24,16 @@ extension ViewState {
 		case .myMixes:
 			myMixes()
 		
-		case .favoriteArtists:
-			favoriteArtists()
-		case .favoriteAlbums:
-			favoriteAlbums()
-		case .favoritePlaylists, .playlistFolder:
-			favoritePlaylists()
-		case .favoriteTracks:
-			favoriteTracks()
-		case .favoriteVideos:
-			favoriteVideos()
+		case .libraryArtists:
+			libraryArtists()
+		case .libraryAlbums:
+			libraryAlbums()
+		case .libraryPlaylists, .playlistFolder:
+			libraryPlaylists()
+		case .libraryTracks:
+			libraryTracks()
+		case .libraryVideos:
+			libraryVideos()
 		
 		case .artist:
 			artist()
