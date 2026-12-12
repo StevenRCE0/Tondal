@@ -1,46 +1,35 @@
-//
-//  TrackContextMenu.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 01.08.20.
-//  Copyright © 2020 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct TrackContextMenu: View {
-	let track: Track
+	let track: MediaTrack
 	let indexInPlaylist: Int?
-	let playlist: Playlist?
+	let playlist: MediaPlaylist?
 	let collectionKey: String?
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
 	@Environment(\.collectionSelection) private var selection
 	
 	init(
-		track: Track,
+		track: MediaTrack,
 		indexInPlaylist: Int? = nil,
-		playlist: Playlist? = nil,
+		playlist: MediaPlaylist? = nil,
 		collectionKey: String? = nil,
-		session: Session,
 		player: Player
 	) {
 		self.track = track
 		self.collectionKey = collectionKey
-		self.session = session
 		self.player = player
 		self.indexInPlaylist = indexInPlaylist
 		self.playlist = playlist
 	}
 	
 	var body: some View {
-		if let collectionKey, let batch = selection?.batch(of: Track.self, including: collectionKey) {
+		if let collectionKey, let batch = selection?.batch(of: MediaTrack.self, including: collectionKey) {
 			TrackBatchMenu(tracks: batch, player: player)
 		} else {
 			itemMenu
@@ -57,28 +46,33 @@ struct TrackContextMenu: View {
 		}
 		Divider()
 		GoToArtistButtons(artists: track.artists)
-		Button("Go to Album", systemImage: "square.stack") {
-			viewState.navigate(to: [.album(id: track.album.id, album: track.album)], from: columnID)
+		if let album = track.album {
+			Button("Go to Album", systemImage: "square.stack") {
+				viewState.navigate(to: [.album(album)], from: columnID)
+			}
+			.labelStyle(.titleAndIcon)
 		}
-		.labelStyle(.titleAndIcon)
 		Divider()
-		if !library.contains(track: track) {
+		if library.isEditable, !library.contains(track.id) {
 			Button("Add to Library") {
 				library.add(track: track)
 			}
 		}
-		if track.streamReady {
+		if browser.canEditPlaylists, track.isPlayable {
 			Button("Add to Playlist…") {
 				playlistEditingValues.addToPlaylist(tracks: [track])
 			}
 		}
 		Divider()
 		if track.isPlayable {
-			RadioButton(player: player) { await track.radio(session: session) }
-			ShowImageButton("Cover", url: track.album.getCoverUrl(session: session, resolution: 1280), windowTitle: "\(track.title) – \(track.album.title)")
-			CopyURLButton(url: track.url)
+			if browser.supports(.radio) {
+				RadioButton(player: player) { try? await browser.service.radio(for: track.id) }
+			}
+			ShowImageButton("Cover", url: browser.artworkURL(track.album?.artwork, size: 1280), windowTitle: "\(track.title) – \(track.album?.title ?? "")")
+			CopyURLButton(url: track.webURL)
 		}
-		if indexInPlaylist != nil || library.contains(track: track) {
+		let isInLibrary = library.isEditable && library.contains(track.id)
+		if indexInPlaylist != nil || isInLibrary {
 			Divider()
 			if let indexInPlaylist {
 				Button(role: .destructive) {
@@ -87,7 +81,7 @@ struct TrackContextMenu: View {
 					DestructiveLabel("Remove from Playlist…", systemImage: "trash")
 				}
 			}
-			if library.contains(track: track) {
+			if isInLibrary {
 				RemovalButton.library(track.title) {
 					library.remove(track: track)
 				}
@@ -97,11 +91,12 @@ struct TrackContextMenu: View {
 }
 
 struct TrackBatchMenu: View {
-	let tracks: [Track]
+	let tracks: [MediaTrack]
 	let player: Player
 	
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	
 	var body: some View {
 		let playable = tracks.filter(\.isPlayable)
@@ -114,20 +109,20 @@ struct TrackBatchMenu: View {
 			}
 		}
 		Divider()
-		LibraryButtons(
-			adding: tracks.filter { !library.contains(track: $0) },
-			add: library.add(track:)
-		)
-		let streamable = tracks.filter(\.streamReady)
-		if !streamable.isEmpty {
+		if library.isEditable {
+			LibraryButtons(
+				adding: tracks.filter { !library.contains($0.id) },
+				add: library.add(track:)
+			)
+		}
+		if browser.canEditPlaylists, !playable.isEmpty {
 			Button("Add to Playlist…") {
-				playlistEditingValues.addToPlaylist(tracks: streamable)
+				playlistEditingValues.addToPlaylist(tracks: playable)
 			}
 		}
 		RemovalButtons(
 			kind: "Tracks",
-			removeFromLibrary: tracks.filter { library.contains(track: $0) }
-				.action(library.remove(track:))
+			removeFromLibrary: library.isEditable ? tracks.filter { library.contains($0.id) }.action(library.remove(track:)) : nil
 		)
 	}
 }

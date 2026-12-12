@@ -3,7 +3,13 @@ import TidalSwiftLib
 
 extension TidalStreamingService {
 	func playbackSource(for track: MediaID, quality: AudioQualityTier, preferSpatialAudio: Bool) async throws -> PlaybackSource {
-		let tidalTrack = try await session.track(trackId: intValue(of: track, kind: .track)).orThrow(.notFound(track))
+		let trackId = try intValue(of: track, kind: .track)
+		let tidalTrack: Track
+		if let known = knownTrack(trackId) {
+			tidalTrack = known
+		} else {
+			tidalTrack = try await session.track(trackId: trackId).orThrow(.notFound(track))
+		}
 		return try await playbackSource(for: tidalTrack, quality: quality, preferSpatialAudio: preferSpatialAudio)
 	}
 	

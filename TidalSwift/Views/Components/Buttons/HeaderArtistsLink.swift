@@ -1,10 +1,4 @@
-//
-//  HeaderArtistsLink.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct HeaderArtistsLink: View {
 	enum Placement {
@@ -13,7 +7,7 @@ struct HeaderArtistsLink: View {
 		case listRow
 	}
 
-	let artists: [Artist]
+	let artists: [MediaArtist]
 	var placement = Placement.header
 	
 	@Environment(ViewState.self) private var viewState
@@ -64,9 +58,9 @@ struct HeaderArtistsLink: View {
 		}
 	}
 	
-	private func open(_ artist: Artist) {
+	private func open(_ artist: MediaArtist) {
 		viewState.navigate(
-			to: [.artist(id: artist.id, artist: artist)],
+			to: [.artist(artist)],
 			from: columnID
 		)
 	}

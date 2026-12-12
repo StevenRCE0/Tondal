@@ -1,10 +1,3 @@
-//
-//  OfflineSyncEngine.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 08.12.26.
-//
-
 import Foundation
 import OSLog
 import TidalSwiftLib
@@ -91,6 +84,8 @@ actor OfflineSyncEngine {
 	private var completedTrackDownloads = 0
 	/// No sync starts while the downloads move to another folder, which starts one when done
 	private var isMovingFolder = false
+	/// Only the account carried over from before there were accounts owns the downloads of older versions
+	private let takesOverLegacyFolder: Bool
 	
 	init(
 		session: Session,
@@ -100,8 +95,10 @@ actor OfflineSyncEngine {
 		artworkCache: ArtworkCache = .shared,
 		audioQuality: AudioQuality,
 		preferDolbyAtmos: Bool,
+		takesOverLegacyFolder: Bool,
 		onSyncingChange: @escaping @MainActor @Sendable (_ number: Int, _ isSyncing: Bool) -> Void = { _, _ in }
 	) {
+		self.takesOverLegacyFolder = takesOverLegacyFolder
 		self.session = session
 		self.database = database
 		self.folder = folder
@@ -146,7 +143,9 @@ actor OfflineSyncEngine {
 		} catch {
 			logger.error("Offline: Couldn't prepare \(self.folder.url.path(percentEncoded: false), privacy: .public): \(error.localizedDescription, privacy: .public)")
 		}
-		folder.takeOverLegacyFolder()
+		if takesOverLegacyFolder {
+			folder.takeOverLegacyFolder()
+		}
 		enqueueMediaSync()
 	}
 	

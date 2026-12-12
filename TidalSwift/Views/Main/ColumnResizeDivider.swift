@@ -1,8 +1,3 @@
-//
-//  ColumnResizeDivider.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 

@@ -4,7 +4,7 @@ import TidalSwiftLib
 extension StreamingServiceRegistry {
 	var tidal: TidalStreamingService {
 		guard let tidal = service(for: .tidal) as? TidalStreamingService else {
-			preconditionFailure("makeDefault(keychainService:) always registers Tidal")
+			preconditionFailure("Every account is a Tidal account so far")
 		}
 		return tidal
 	}

@@ -21,34 +21,34 @@ final class PlaylistEditingValues {
 		}
 	}
 	/// The tracks and videos to add, or the one to remove
-	var items: [PlaylistItem] = []
+	var items: [MediaPlaylistItem] = []
 	/// What the Add to Playlist window adds, kept apart from `items`, which a removal sets while it's open
-	private(set) var itemsToAdd: [PlaylistItem] = []
+	private(set) var itemsToAdd: [MediaPlaylistItem] = []
 	/// Counts the requests, so the open window loads the playlists again
 	private(set) var addRequestCount = 0
 
-	/// An own playlist whose panel enters edit mode once it's open, by its UUID
-	var playlistToEdit: String?
+	/// An own playlist whose panel enters edit mode once it's open
+	var playlistToEdit: MediaID?
 	
 	/// Sets the tracks to add, or the one to remove
-	func set(tracks: [Track]) {
-		items = tracks.map(PlaylistItem.track)
+	func set(tracks: [MediaTrack]) {
+		items = tracks.map(MediaPlaylistItem.track)
 	}
 	
 	/// Opens the Add to Playlist window with the tracks
-	func addToPlaylist(tracks: [Track]) {
+	func addToPlaylist(tracks: [MediaTrack]) {
 		set(tracks: tracks)
 		showAddTracksModal = true
 	}
 	
 	/// Opens the Add to Playlist window with the tracks and videos
-	func addToPlaylist(items: [PlaylistItem]) {
+	func addToPlaylist(items: [MediaPlaylistItem]) {
 		self.items = items
 		showAddTracksModal = true
 	}
 	
 	/// Asks to remove the item at `index` from one of the user's playlists
-	func removeFromPlaylist(_ item: PlaylistItem, at index: Int, of playlist: Playlist?) {
+	func removeFromPlaylist(_ item: MediaPlaylistItem, at index: Int, of playlist: MediaPlaylist?) {
 		items = [item]
 		indexToRemove = index
 		self.playlist = playlist
@@ -59,7 +59,7 @@ final class PlaylistEditingValues {
 	var indexToRemove: Int?
 	
 	var showDeleteModal: Bool = false
-	var playlist: Playlist?
+	var playlist: MediaPlaylist?
 	
 	/// Creating or renaming a folder of the library's playlists
 	var folderSheet: PlaylistFolderSheet?
@@ -85,7 +85,7 @@ struct RemovalConfirmation: Identifiable {
 
 enum PlaylistFolderSheet: Identifiable {
 	/// A new folder in a folder, or at the root for nil, into which a playlist or folder can be moved right away
-	case newFolder(parentId: String?, moving: PlaylistFolderItem?)
+	case newFolder(parentId: String?, moving: LibraryPlaylistItem?)
 	/// A new playlist in a folder, or at the root for nil
 	case newPlaylist(folderId: String?)
 	case rename(PlaylistFolder)

@@ -1,16 +1,6 @@
-//
-//  MyMixes.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 27.10.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct MyMixes: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
@@ -38,7 +28,7 @@ struct MyMixes: View {
 				ScrollView {
 					VStack(alignment: .leading) {
 						CollectionGrid(items: .mixes(mixes)) {
-							ForEach(mixes) { MixGridItem(mix: $0, session: session, player: player) }
+							ForEach(mixes) { MixGridItem(mix: $0, player: player) }
 						}
 						Spacer(minLength: 0)
 					}

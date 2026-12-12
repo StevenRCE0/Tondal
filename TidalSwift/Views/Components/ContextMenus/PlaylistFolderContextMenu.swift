@@ -1,11 +1,3 @@
-//
-//  PlaylistFolderContextMenu.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 30.11.26.
-//  Copyright © 2026 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 import TidalSwiftLib
 

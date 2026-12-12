@@ -1,5 +1,5 @@
 {
-  "originHash" : "6eb06bc45667b3ca2793171d0114b9515663ce364d195be942e5987c95131111",
+  "originHash" : "0473fa07c8293ec676b4e866e0f70df579377f4ef46d72609f73fc0b11fb1695",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -11,12 +11,21 @@
       }
     },
     {
+      "identity" : "neteasecloudmusicapi-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift.git",
+      "state" : {
+        "revision" : "53569d8554dc08e97f3b598dbbc44a41e178cf16",
+        "version" : "1.4.2"
+      }
+    },
+    {
       "identity" : "tidalswiftlib",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/StevenRCE0/TidalSwiftLib.git",
       "state" : {
         "branch" : "main",
-        "revision" : "7c80793de53a7ca3b6c371fcef1105e482c1b237"
+        "revision" : "4b6d21a02e6183f5daea18afb445e6eea317f186"
       }
     }
   ],

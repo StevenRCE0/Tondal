@@ -1,12 +1,4 @@
-//
-//  TrackPanel.swift
-//  TidalSwift
-//
-//  Created by Antigravity on 08.12.26.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 private enum TrackPanelTab: String, CaseIterable, Identifiable {
 	case lyrics
@@ -25,30 +17,30 @@ private enum TrackPanelTab: String, CaseIterable, Identifiable {
 }
 
 struct TrackPanel: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(QueueInfo.self) private var queueInfo
 	@Environment(PlaybackInfo.self) private var playbackInfo
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
 	@Environment(\.accessibilityReduceMotion) private var reduceMotion
 	
 	@AppStorage("TrackInspectorTab") private var chosenTab: TrackPanelTab = .lyrics
 	@State private var loadingState: LoadingState = .loading
 	@State private var lyrics: String?
-	@State private var syncedLines: [SyncedLyricsLine]?
-	@State private var lyricsTrackID: Int?
+	@State private var syncedLines: [MediaLyricsLine]?
+	@State private var lyricsTrackID: MediaID?
 	@State private var lyricsOwner = UUID()
 	
-	private var track: Track? {
+	private var track: MediaTrack? {
 		viewState.view(id: columnID)?.track
 	}
 	
 	private var isCurrentlyPlayingTrack: Bool {
 		guard let track else { return false }
-		return queueInfo.currentItem == track
+		return queueInfo.currentItem?.id == track.id
 	}
 	
 	private var lyricsUnavailable: Bool {
@@ -56,8 +48,19 @@ struct TrackPanel: View {
 		return lyricsTrackID == track.id && lyrics == nil
 	}
 	
+	private var tabs: [TrackPanelTab] {
+		TrackPanelTab.allCases.filter { tab in
+			switch tab {
+			case .lyrics: browser.supports(.lyrics)
+			case .credits: browser.supports(.credits)
+			case .info: true
+			}
+		}
+	}
+	
 	private var selectedTab: TrackPanelTab {
-		chosenTab == .lyrics && lyricsUnavailable ? .credits : chosenTab
+		let usable = tabs.filter { $0 != .lyrics || !lyricsUnavailable }
+		return usable.contains(chosenTab) ? chosenTab : usable.first ?? .info
 	}
 	
 	private var tabSelection: Binding<TrackPanelTab> {
@@ -85,19 +88,21 @@ struct TrackPanel: View {
 							.foregroundStyle(.secondary)
 						HeaderArtistsLink(artists: track.artists)
 						
-						Text("included in")
-							.foregroundStyle(.secondary)
-						
-						Button {
-							viewState.navigate(
-								to: [.album(id: track.album.id, album: track.album)],
-								from: columnID
-							)
-						} label: {
-							Text(track.album.title)
-								.foregroundStyle(.primary)
+						if let album = track.album {
+							Text("included in")
+								.foregroundStyle(.secondary)
+							
+							Button {
+								viewState.navigate(
+									to: [.album(album)],
+									from: columnID
+								)
+							} label: {
+								Text(album.title)
+									.foregroundStyle(.primary)
+							}
+							.buttonStyle(.hoverUnderline)
 						}
-						.buttonStyle(.hoverUnderline)
 					}
 					.font(.system(size: 12))
 					.lineLimit(1)
@@ -108,7 +113,7 @@ struct TrackPanel: View {
 						}
 						addButton(for: track)
 						HeaderMoreMenu(showsIcon: false) {
-							TrackContextMenu(track: track, session: session, player: player)
+							TrackContextMenu(track: track, player: player)
 						}
 						ViewThatFits(in: .horizontal) {
 							tabPicker
@@ -141,7 +146,7 @@ struct TrackPanel: View {
 					ScrollView {
 						tabContent {
 							if selectedTab == .credits {
-								CreditsView(session: session, track: track)
+								CreditsView(service: browser.service, track: track)
 							} else {
 								TrackInfoGrid(track: track, playingFormat: playingFormat(of: track))
 							}
@@ -178,7 +183,7 @@ struct TrackPanel: View {
 		.columnContentPadding()
 	}
 	
-	private func playButton(for track: Track) -> some View {
+	private func playButton(for track: MediaTrack) -> some View {
 		HeaderPlayButton {
 			player.add(tracks: [track], .now)
 			viewState.navigate(to: [.track(track, isNowPlaying: true)])
@@ -186,8 +191,8 @@ struct TrackPanel: View {
 		.disabled(!track.isPlayable)
 	}
 	
-	private func addButton(for track: Track) -> some View {
-		AddToLibraryButton(isInLibrary: library.contains(track: track)) {
+	private func addButton(for track: MediaTrack) -> some View {
+		AddToLibraryButton(isInLibrary: !library.isEditable || library.contains(track.id)) {
 			library.add(track: track)
 		}
 		.font(.system(size: 12))
@@ -195,7 +200,7 @@ struct TrackPanel: View {
 	
 	@ViewBuilder
 	private var tabOptions: some View {
-		ForEach(TrackPanelTab.allCases) { tab in
+		ForEach(tabs) { tab in
 			Text(tab.title)
 				.tag(tab)
 				.selectionDisabled(tab == .lyrics && lyricsUnavailable)
@@ -224,7 +229,7 @@ struct TrackPanel: View {
 	}
 	
 	@ViewBuilder
-	private func lyricsSection(for track: Track) -> some View {
+	private func lyricsSection(for track: MediaTrack) -> some View {
 		if loadingState == .loading {
 			EmptyView()
 		} else if loadingState == .successful, let lyrics {
@@ -263,7 +268,7 @@ struct TrackPanel: View {
 		}
 	}
 	
-	private func playingFormat(of track: Track) -> Player.StreamFormat? {
+	private func playingFormat(of track: MediaTrack) -> Player.StreamFormat? {
 		let format = player.currentStreamFormat
 		guard isCurrentlyPlayingTrack, format.trackID == track.id,
 			  format.sampleRate != nil || format.bitDepth != nil else {
@@ -272,14 +277,14 @@ struct TrackPanel: View {
 		return format
 	}
 	
-	private func fetchLyrics(for track: Track) async {
+	private func fetchLyrics(for track: MediaTrack) async {
 		loadingState = .loading
 		lyrics = nil
 		syncedLines = nil
 		lyricsTrackID = nil
-		let response = await track.getLyrics(session: session)
+		let response = browser.supports(.lyrics) ? try? await browser.service.lyrics(for: track.id) : nil
 		guard !Task.isCancelled else { return }
-		lyrics = response?.lyrics
+		lyrics = response?.text
 		syncedLines = response?.syncedLines
 		lyricsTrackID = track.id
 		loadingState = lyrics == nil ? .error : .successful
@@ -287,6 +292,6 @@ struct TrackPanel: View {
 }
 
 private struct LyricsFollowing: Equatable {
-	let trackID: Int
+	let trackID: MediaID
 	let lineTimes: [Double]
 }

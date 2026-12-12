@@ -14,7 +14,9 @@ nonisolated enum StreamingServiceError: LocalizedError {
 	case foreignID(MediaID)
 	/// The provider answered, but not with what was asked for
 	case requestFailed
-	
+	/// The provider can be read but not changed, such as a local library another app owns
+	case readOnly
+
 	var errorDescription: String? {
 		switch self {
 		case .notLoggedIn:
@@ -33,6 +35,8 @@ nonisolated enum StreamingServiceError: LocalizedError {
 			"\(id) can't be used here"
 		case .requestFailed:
 			"The request failed"
+		case .readOnly:
+			"This library can't be changed from Tondal"
 		}
 	}
 }

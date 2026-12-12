@@ -1,8 +1,3 @@
-//
-//  SearchField.swift
-//  TidalSwift
-//
-
 import OSLog
 import SwiftUI
 import TidalSwiftLib
@@ -101,7 +96,6 @@ struct SearchField: View {
                     viewState.collectionFilterText = ""
                 } else {
                     viewState.searchTerm = ""
-                    viewState.lastSearchTerm = ""
                 }
             }
     }
@@ -188,7 +182,6 @@ struct SearchField: View {
     private func endSearch() {
         searchTerm = ""
         viewState.searchTerm = ""
-        viewState.lastSearchTerm = ""
         viewState.collectionFilterText = ""
         activeOption = nil
     }

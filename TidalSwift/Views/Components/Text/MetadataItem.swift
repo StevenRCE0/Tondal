@@ -1,8 +1,3 @@
-//
-//  MetadataItem.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct MetadataItem: View {

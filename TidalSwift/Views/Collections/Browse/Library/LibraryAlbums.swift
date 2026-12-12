@@ -1,8 +1,3 @@
-//
-//  LibraryAlbums.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -16,25 +11,24 @@ private let albumSortOptions: [CollectionSortOption<AlbumSorting>] = [
 ]
 
 struct LibraryAlbums: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = AlbumFilter()
-	@State private var displayedAlbums: [Album] = []
+	@State private var displayedAlbums: [MediaAlbum] = []
 	
-	private var allAlbums: [Album] {
+	private var allAlbums: [MediaAlbum] {
 		viewState.view(id: columnID)?.albums ?? []
 	}
 	
 	private func updateDisplayedAlbums() {
-		let base: [Album]
+		let base: [MediaAlbum]
 		if filter.hasActiveFilters {
-			base = allAlbums.filter { filter.matches($0, isOffline: { offline.isAlbumOffline(album: $0) }) }
+			base = allAlbums.filter { filter.matches($0, isOffline: { offline?.isOffline(album: $0.id) ?? false }) }
 		} else {
 			base = allAlbums
 		}
@@ -94,7 +88,7 @@ struct LibraryAlbums: View {
 				VStack(alignment: .leading) {
 					if viewState.view(id: columnID)?.albums != nil {
 						CollectionGrid(rowSpacing: 28, items: .albums(displayedAlbums)) {
-							ForEach(displayedAlbums) { AlbumGridItem(album: $0, showArtists: true, session: session, player: player) }
+							ForEach(displayedAlbums) { AlbumGridItem(album: $0, showArtists: true, player: player) }
 						}
 					}
 					Spacer(minLength: 0)
@@ -107,7 +101,7 @@ struct LibraryAlbums: View {
 
 struct CollectionChangeKey: Equatable {
 	let count: Int
-	let firstId: Int?
-	let lastId: Int?
+	let firstId: MediaID?
+	let lastId: MediaID?
 	let loadingState: LoadingState?
 }

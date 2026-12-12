@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 extension ViewState {
 	func newReleases() {
@@ -23,7 +22,7 @@ extension ViewState {
 	}
 	
 	func refreshNewReleases() async {
-		let albums = await session.helpers.newReleasesFromFavoriteArtists(number: 40, includeEps: newReleasesIncludeEps)
+		let albums = try? await service.newReleases(includeEPs: newReleasesIncludeEps)
 		
 		guard !Task.isCancelled else { return }
 		var view = TidalSwiftView(viewType: .newReleases)

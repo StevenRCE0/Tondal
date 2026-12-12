@@ -7,19 +7,18 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 
 struct MixContextMenu: View {
-	let mix: MixesItem
-	let session: Session
+	let mix: MediaMix
 	let player: Player
 	
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.collectionSelection) private var selection
 	
 	var body: some View {
-		if let batch = selection?.batch(of: MixesItem.self, including: mix.collectionKey) {
-			MixBatchMenu(mixes: batch, session: session, player: player)
+		if let batch = selection?.batch(of: MediaMix.self, including: mix.collectionKey) {
+			MixBatchMenu(mixes: batch, player: player)
 		} else {
 			itemMenu
 		}
@@ -27,18 +26,14 @@ struct MixContextMenu: View {
 	
 	@ViewBuilder
 	private var itemMenu: some View {
-		QueueButtons { when in
-			Task {
-				if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
-					player.add(tracks: tracks, when)
-				}
-			}
-		}
-		Divider()
-		Button("Add to Playlist…") {
-			Task {
-				if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
-					playlistEditingValues.addToPlaylist(tracks: tracks)
+		QueueButtons { player.add(mixes: [mix], $0) }
+		if browser.canEditPlaylists {
+			Divider()
+			Button("Add to Playlist…") {
+				Task {
+					if let tracks = try? await browser.service.mixTracks(mix.id) {
+						playlistEditingValues.addToPlaylist(tracks: tracks)
+					}
 				}
 			}
 		}
@@ -54,25 +49,27 @@ struct MixContextMenu: View {
 }
 
 struct MixBatchMenu: View {
-	let mixes: [MixesItem]
-	let session: Session
+	let mixes: [MediaMix]
 	let player: Player
 	
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
+	@Environment(AccountBrowser.self) private var browser
 	
 	var body: some View {
 		Section("\(mixes.count) Mixes") {
 			QueueButtons { player.add(mixes: mixes, $0) }
 		}
-		Divider()
-		Button("Add to Playlist…") {
-			Task {
-				var tracks: [Track] = []
-				for mix in mixes {
-					tracks += await session.mixPlaylistTracks(mixId: mix.id) ?? []
+		if browser.canEditPlaylists {
+			Divider()
+			Button("Add to Playlist…") {
+				Task {
+					var tracks: [MediaTrack] = []
+					for mix in mixes {
+						tracks += (try? await browser.service.mixTracks(mix.id)) ?? []
+					}
+					guard !tracks.isEmpty else { return }
+					playlistEditingValues.addToPlaylist(tracks: tracks)
 				}
-				guard !tracks.isEmpty else { return }
-				playlistEditingValues.addToPlaylist(tracks: tracks)
 			}
 		}
 	}

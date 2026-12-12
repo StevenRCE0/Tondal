@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 extension ViewState {
 	func search() {
@@ -26,20 +25,8 @@ extension ViewState {
 		}
 	}
 	
-	private func doSearch(term: String) {
-		if stack.last?.viewType != .search {
-			return
-		}
-		if searchTerm == lastSearchTerm || searchTerm.isEmpty {
-			return
-		}
-		lastSearchTerm = searchTerm
-		
-		search()
-	}
-	
 	private func refreshSearch(searchTerm: String) async {
-		let response = await session.search(for: searchTerm)
+		let response = try? await service.search(searchTerm)
 		
 		guard !Task.isCancelled else { return }
 		var view = TidalSwiftView(viewType: .search)

@@ -1,11 +1,3 @@
-//
-//  DesignTokens.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 01.08.20.
-//  Copyright © 2020 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 
 private let unit: CGFloat = 2
@@ -79,15 +71,6 @@ enum Filter {
 	static let optionSpacing = unit * 3
 }
 
-enum Chip {
-	static let cornerRadius = unit * 3
-	static let horizontalPadding: CGFloat = 9
-	static let verticalPadding = unit * 2
-	static let fill = Color.primary.opacity(Tone.faint)
-	static let selectedFill = Color.accentColor.opacity(Tone.tint)
-	static let selectedStroke = Color.accentColor.opacity(Tone.bold)
-}
-
 enum Tile {
 	static let padding = unit * 3
 	static let cornerRadius = unit * 3
@@ -118,7 +101,6 @@ enum Panel {
 	static let actionSpacing = unit * 6
 	static let groupSpacing = unit * 5
 	static let itemSpacing = unit * 4
-	static let statePadding = unit * 12
 	static let scrollAnimation = Animation.smooth(duration: Pace.slow)
 }
 

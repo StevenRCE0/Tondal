@@ -1,10 +1,4 @@
-//
-//  TitleBadges.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 func titleTextWithBadges(
 	_ title: String,
@@ -29,19 +23,19 @@ func titleTextWithBadges(
 struct Badges {
 	let symbols: [String]
 	
-	init(for track: Track, isOffline: Bool) {
-		self.init(isExplicit: track.explicit, formats: track.audioFormats, isOffline: isOffline)
+	init(for track: MediaTrack, isOffline: Bool) {
+		self.init(isExplicit: track.isExplicit, formats: track.audioFormats, isOffline: isOffline)
 	}
 	
-	init(for album: Album, isOffline: Bool) {
-		self.init(isExplicit: album.explicit ?? false, formats: Array(album.audioFormats.prefix(1)), isOffline: isOffline)
+	init(for album: MediaAlbum, isOffline: Bool) {
+		self.init(isExplicit: album.isExplicit, formats: Array(album.audioFormats.prefix(1)), isOffline: isOffline)
 	}
 	
-	init(for video: Video, showsVideoIcon: Bool = false, isOffline: Bool) {
-		self.init(isVideo: showsVideoIcon, isExplicit: video.explicit, isOffline: isOffline)
+	init(for video: MediaVideo, showsVideoIcon: Bool = false, isOffline: Bool) {
+		self.init(isVideo: showsVideoIcon, isExplicit: video.isExplicit, isOffline: isOffline)
 	}
 	
-	init(for playlist: Playlist, isOffline: Bool) {
+	init(for playlist: MediaPlaylist, isOffline: Bool) {
 		self.init(isOffline: isOffline)
 	}
 	

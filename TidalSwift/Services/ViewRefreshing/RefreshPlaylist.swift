@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 extension ViewState {
 	func playlist() {
@@ -34,11 +33,11 @@ extension ViewState {
 	/// - Parameters:
 	///   - playlist: Its new details, like a new title or count, if known
 	///   - items: Its items as they're expected to be now, shown until the load finishes
-	func playlistChanged(uuid: String, playlist: Playlist? = nil, items: [PlaylistItem]? = nil) {
+	func playlistChanged(id: MediaID, playlist: MediaPlaylist? = nil, items: [MediaPlaylistEntry]? = nil) {
 		if let items {
-			cache.playlistItems[uuid] = items
+			cache.playlistItems[id] = items
 		}
-		for column in stack where column.viewType == .playlist && column.playlist?.uuid == uuid {
+		for column in stack where column.viewType == .playlist && column.playlist?.id == id {
 			var view = column
 			if let playlist {
 				view.playlist = playlist
@@ -55,7 +54,7 @@ extension ViewState {
 		}
 	}
 
-	private func refreshPlaylist(columnID: String) async {
+	func refreshPlaylist(columnID: String) async {
 		// Its own column, as others may have opened after it meanwhile
 		guard var view = self.view(id: columnID) else {
 			return
@@ -68,15 +67,15 @@ extension ViewState {
 			return
 		}
 		
-		if let items = await session.playlistItems(playlistId: playlist.id) {
+		if NetworkStatus.shared.isConnected || offline == nil, let items = try? await service.playlistItems(playlist.id) {
 			guard !Task.isCancelled else { return }
 			view.setPlaylistItems(items)
 			view.loadingState = .successful
 			cache.playlistItems[playlist.id] = items
-			offline.syncPlaylist(playlist)
+			offline?.syncPlaylist(playlist.id)
 		} else {
 			view.loadingState = .error
-			view.setPlaylistItems(await offline.getItems(for: playlist))
+			view.setPlaylistItems(await offline?.getItems(forPlaylist: playlist.id))
 		}
 		
 		guard !Task.isCancelled else { return }
@@ -86,8 +85,8 @@ extension ViewState {
 
 extension TidalSwiftView {
 	/// Also sets the tracks, for everything that only plays those
-	mutating func setPlaylistItems(_ items: [PlaylistItem]?) {
+	mutating func setPlaylistItems(_ items: [MediaPlaylistEntry]?) {
 		playlistItems = items
-		tracks = items?.compactMap(\.track)
+		tracks = items?.compactMap(\.item.track)
 	}
 }

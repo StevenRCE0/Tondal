@@ -1,8 +1,3 @@
-//
-//  ArtworkButton.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct ArtworkButton: View {

@@ -1,8 +1,3 @@
-//
-//  FullScreenWindowDelegate.swift
-//  TidalSwift
-//
-
 #if canImport(AppKit)
 import AppKit
 import ObjectiveC

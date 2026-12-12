@@ -31,17 +31,41 @@ extension TidalStreamingService {
 		}
 	}
 	
-	func removeItems(at indices: [Int], from playlist: MediaID) async throws {
+	func removeEntries(_ entries: [MediaPlaylistEntry.ID], from playlist: MediaID) async throws {
 		let playlistId = try ownValue(of: playlist, kind: .playlist)
-		guard await session.playlistEditing.removeItems(atIndices: indices, from: playlistId) else {
+		let wanted = Set(entries)
+		let items = try await currentItems(of: playlistId).filter { wanted.contains($0.entryID) }
+		guard !items.isEmpty else { return }
+		guard await session.playlistEditing.remove(items, from: playlistId) else {
 			throw StreamingServiceError.requestFailed
 		}
 	}
 	
-	func moveItem(from source: Int, to destination: Int, in playlist: MediaID) async throws {
+	func moveEntry(_ entry: MediaPlaylistEntry.ID, to destination: Int, in playlist: MediaID) async throws {
 		let playlistId = try ownValue(of: playlist, kind: .playlist)
-		guard await session.playlistEditing.moveItem(fromIndex: source, toIndex: destination, in: playlistId) else {
+		var items = try await currentItems(of: playlistId)
+		guard let index = items.firstIndex(where: { $0.entryID == entry }) else {
 			throw StreamingServiceError.requestFailed
 		}
+		let item = items.remove(at: index)
+		let before = items.indices.contains(destination) ? items[destination] : nil
+		guard await session.playlistEditing.move([item], before: before, in: playlistId) else {
+			throw StreamingServiceError.requestFailed
+		}
+	}
+	
+	func moveEntriesToEnd(_ entries: [MediaPlaylistEntry.ID], in playlist: MediaID) async throws {
+		let playlistId = try ownValue(of: playlist, kind: .playlist)
+		let byID = Dictionary(try await currentItems(of: playlistId).map { ($0.entryID, $0) }, uniquingKeysWith: { first, _ in first })
+		let items = entries.compactMap { byID[$0] }
+		guard !items.isEmpty else { return }
+		guard await session.playlistEditing.move(items, before: nil, in: playlistId) else {
+			throw StreamingServiceError.requestFailed
+		}
+	}
+	
+	/// Entries are found again by their ID, wherever they are by now
+	private func currentItems(of playlistId: String) async throws -> [PlaylistItem] {
+		try await session.playlistItems(playlistId: playlistId).orThrow()
 	}
 }

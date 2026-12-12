@@ -1,10 +1,4 @@
-//
-//  CollectionNavigation.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -13,20 +7,20 @@ extension EnvironmentValues {
 	@Entry var collectionSelection: CollectionSelection? = nil
 }
 
-extension Album {
-	var collectionKey: String { "album-\(id)" }
+extension MediaAlbum {
+	var collectionKey: String { "album-\(id.value)" }
 }
 
-extension Artist {
-	var collectionKey: String { "artist-\(id)" }
+extension MediaArtist {
+	var collectionKey: String { "artist-\(id.value)" }
 }
 
-extension Playlist {
-	var collectionKey: String { "playlist-\(uuid)" }
+extension MediaPlaylist {
+	var collectionKey: String { "playlist-\(id.value)" }
 }
 
-extension MixesItem {
-	var collectionKey: String { "mix-\(id)" }
+extension MediaMix {
+	var collectionKey: String { "mix-\(id.value)" }
 }
 
 struct CollectionNavigation {
@@ -37,10 +31,10 @@ struct CollectionNavigation {
 }
 
 enum CollectionItems {
-	case albums([Album])
-	case artists([Artist])
-	case playlists([Playlist], after: Int = 0)
-	case mixes([MixesItem])
+	case albums([MediaAlbum])
+	case artists([MediaArtist])
+	case playlists([MediaPlaylist], after: Int = 0)
+	case mixes([MediaMix])
 	
 	func navigation(in viewState: ViewState, from columnID: String?) -> CollectionNavigation {
 		func open(_ target: ViewState.NavigationTarget) {
@@ -51,10 +45,10 @@ enum CollectionItems {
 		case .albums(let albums):
 			let openIds = Set(stack.compactMap { $0.viewType == .album ? $0.album?.id : nil })
 			return CollectionNavigation(
-				keys: albums.map { $0.streamReady ?? false ? $0.collectionKey : nil },
+				keys: albums.map { $0.isPlayable ? $0.collectionKey : nil },
 				values: albums,
 				openKey: albums.first { openIds.contains($0.id) }?.collectionKey,
-				open: { open(.album(id: albums[$0].id, album: albums[$0])) }
+				open: { open(.album(albums[$0])) }
 			)
 		case .artists(let artists):
 			let openIds = Set(stack.compactMap { $0.viewType == .artist ? $0.artist?.id : nil })
@@ -62,16 +56,16 @@ enum CollectionItems {
 				keys: artists.map(\.collectionKey),
 				values: artists,
 				openKey: artists.first { openIds.contains($0.id) }?.collectionKey,
-				open: { open(.artist(id: artists[$0].id, artist: artists[$0])) }
+				open: { open(.artist(artists[$0])) }
 			)
 		case .playlists(let playlists, let folderCount):
-			let openUuids = Set(stack.compactMap { $0.viewType == .playlist ? $0.playlist?.uuid : nil })
+			let openIds = Set(stack.compactMap { $0.viewType == .playlist ? $0.playlist?.id : nil })
 			let none = [String?](repeating: nil, count: folderCount)
 			return CollectionNavigation(
 				keys: none + playlists.map(\.collectionKey),
 				values: none + playlists,
-				openKey: playlists.first { openUuids.contains($0.uuid) }?.collectionKey,
-				open: { open(.playlist(uuid: playlists[$0 - folderCount].uuid, playlist: playlists[$0 - folderCount])) }
+				openKey: playlists.first { openIds.contains($0.id) }?.collectionKey,
+				open: { open(.playlist(playlists[$0 - folderCount])) }
 			)
 		case .mixes(let mixes):
 			let openIds = Set(stack.compactMap { $0.viewType == .mix ? $0.mix?.id : nil })

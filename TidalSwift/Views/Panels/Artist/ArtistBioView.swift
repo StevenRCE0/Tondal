@@ -7,21 +7,20 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "ArtistBioView")
 
 struct ArtistBioView: View {
-	let session: Session
+	let service: any StreamingService
 	
-	@State var artist: Artist
+	@State var artist: MediaArtist
 	var embedded: Bool = false
-	@State private var bio: ArtistBio?
+	@State private var bio: MediaArtistBio?
 	@State private var loadingState: LoadingState = .loading
 	
-	init(session: Session, artist: Artist, embedded: Bool = false) {
-		self.session = session
+	init(service: any StreamingService, artist: MediaArtist, embedded: Bool = false) {
+		self.service = service
 		self._artist = State(initialValue: artist)
 		self.embedded = embedded
 	}
@@ -47,7 +46,7 @@ struct ArtistBioView: View {
 			}
 		}
 		.loadingTask(id: artist.id) {
-			let t = await artist.bio(session: session)
+			let t = try? await service.artistBio(artist.id)
 			if let t {
 				bio = t
 				loadingState = .successful
@@ -64,7 +63,7 @@ struct ArtistBioView: View {
 				Group {
 					Text(bio.text)
 					Text("")
-					Text("\(bio.source) – Last Updated: \(bio.lastUpdatedString)")
+					Text([bio.source, bio.lastUpdated.map { "Last Updated: \($0.formatted(date: .abbreviated, time: .omitted))" }].compactMap(\.self).joined(separator: " – "))
 						.foregroundStyle(.secondary)
 						.multilineTextAlignment(.center)
 				}

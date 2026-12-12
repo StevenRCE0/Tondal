@@ -1,10 +1,3 @@
-//
-//  TidalWidgetBundle.swift
-//  TidalWidget
-//
-//  Created by 砚渤 on 10/12/2026.
-//
-
 import SwiftUI
 import WidgetKit
 

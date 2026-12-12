@@ -1,10 +1,4 @@
-//
-//  ProgressBar.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct ProgressBar: View {
     let player: Player

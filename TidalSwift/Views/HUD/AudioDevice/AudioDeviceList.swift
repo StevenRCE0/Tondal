@@ -1,8 +1,3 @@
-//
-//  AudioDeviceList.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct AudioDeviceList: View {

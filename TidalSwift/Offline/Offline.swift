@@ -20,13 +20,13 @@ nonisolated private let logger = Logger(category: "Offline")
 @Observable
 public final class Offline {
 	@ObservationIgnored private unowned let session: Session
+	@ObservationIgnored private let storage: AccountStorage
+	/// Where the account's downloads go unless the user picks another folder
+	@ObservationIgnored let defaultFolder: DownloadFolder
 	@ObservationIgnored private var database: OfflineDatabase?
 	@ObservationIgnored private var syncEngine: OfflineSyncEngine?
 	@ObservationIgnored private var setupTask: Task<Void, Never>?
 	@ObservationIgnored private var observationTask: Task<Void, Never>?
-	
-	@ObservationIgnored @MainActor
-	public var uiRefreshFunc: () -> Void = {}
 	
 	@ObservationIgnored @AppStorage("offlinePreferDolbyAtmos") public private(set) var preferDolbyAtmos = false
 	@ObservationIgnored @AppStorage("offlineAudioQuality") public private(set) var audioQuality = AudioQuality.high
@@ -36,7 +36,10 @@ public final class Offline {
 	public private(set) var isMovingFolder = false
 	/// A folder the user picked is only reachable through its security scope, which stays open while it's in use
 	@ObservationIgnored private var accessedFolderURL: URL?
-	@ObservationIgnored @AppStorage("DownloadFolderBookmark") private var folderBookmark: Data?
+	@ObservationIgnored private var folderBookmark: Data? {
+		get { UserDefaults.standard.data(forKey: storage.defaultsKey("DownloadFolderBookmark")) }
+		set { UserDefaults.standard.set(newValue, forKey: storage.defaultsKey("DownloadFolderBookmark")) }
+	}
 	
 	/// Whether the offline library is being synced: its media or playlists
 	public private(set) var isSyncing = false
@@ -44,9 +47,11 @@ public final class Offline {
 	
 	private var snapshot: OfflineSnapshot = .empty
 	
-	public init(session: Session, downloadStatus: DownloadStatus) {
+	init(session: Session, downloadStatus: DownloadStatus, storage: AccountStorage) {
 		self.session = session
-		let (folder, accessedFolderURL) = Self.resolveFolder()
+		self.storage = storage
+		self.defaultFolder = storage.defaultDownloadFolder
+		let (folder, accessedFolderURL) = Self.resolveFolder(storage: storage)
 		self.folderURL = folder.url
 		self.accessedFolderURL = accessedFolderURL
 		
@@ -65,7 +70,7 @@ public final class Offline {
 		
 		setupTask = Task { [weak self] in
 			do {
-				let database = try await OfflineDatabase.open()
+				let database = try await OfflineDatabase.open(at: storage.offlineDatabaseURL)
 				guard let self else { return }
 				let syncEngine = OfflineSyncEngine(
 					session: session,
@@ -74,6 +79,7 @@ public final class Offline {
 					downloadStatus: downloadStatus,
 					audioQuality: initialAudioQuality,
 					preferDolbyAtmos: initialPreferDolbyAtmos,
+					takesOverLegacyFolder: storage.isLegacy,
 					onSyncingChange: { [weak self] number, isSyncing in
 						// An older report can arrive after a newer one
 						guard let self, number > self.lastSyncingReport else { return }
@@ -113,14 +119,6 @@ public final class Offline {
 	
 	// MARK: - Playback & Settings
 	
-	public func stream(for track: Track) async -> AudioStream? {
-		guard snapshot.goalTrackIds.contains(track.id),
-			  let syncEngine else {
-			return nil
-		}
-		return await syncEngine.stream(for: track.id)
-	}
-	
 	/// Changing it replaces offline files in other qualities on the next sync
 	public func setAudioQuality(to audioQuality: AudioQuality) {
 		guard audioQuality != self.audioQuality else { return }
@@ -142,15 +140,16 @@ public final class Offline {
 	// MARK: - Folder
 	
 	/// The folder the user picked last time, or the default one if there is none or it's gone
-	private static func resolveFolder() -> (folder: DownloadFolder, accessedURL: URL?) {
+	private static func resolveFolder(storage: AccountStorage) -> (folder: DownloadFolder, accessedURL: URL?) {
+		let bookmarkKey = storage.defaultsKey("DownloadFolderBookmark")
 		#if os(macOS)
-		if let bookmark = UserDefaults.standard.data(forKey: "DownloadFolderBookmark") {
+		if let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) {
 			var isStale = false
 			do {
 				let url = try URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
 				let isAccessed = url.startAccessingSecurityScopedResource()
 				if isStale, let bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
-					UserDefaults.standard.set(bookmark, forKey: "DownloadFolderBookmark")
+					UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
 				}
 				return (DownloadFolder(url: url), isAccessed ? url : nil)
 			} catch {
@@ -158,11 +157,11 @@ public final class Offline {
 			}
 		}
 		#endif
-		return (.defaultFolder, nil)
+		return (storage.defaultDownloadFolder, nil)
 	}
 	
 	public var isDefaultFolder: Bool {
-		folderURL == DownloadFolder.defaultFolder.url
+		folderURL == defaultFolder.url
 	}
 	
 	/// Moves all downloads to `url`, which must be empty or hold downloads already, and keeps them there.
@@ -172,7 +171,7 @@ public final class Offline {
 		guard newFolder.url != folderURL, !isMovingFolder else { return }
 		try newFolder.checkUsable()
 		
-		let isDefault = newFolder == .defaultFolder
+		let isDefault = newFolder == defaultFolder
 		var bookmark: Data?
 		#if os(macOS)
 		if !isDefault {
@@ -197,22 +196,6 @@ public final class Offline {
 		folderURL = newFolder.url
 	}
 	
-	// MARK: - Planned Goal State Queries
-	
-	public func isTrackMarkedForOffline(track: Track) async -> Bool {
-		snapshot.goalTrackIds.contains(track.id)
-	}
-	
-	// MARK: - Downloaded State Queries
-	
-	public func offlineTrackIds() -> [Int]? {
-		Array(snapshot.downloadedTrackIds)
-	}
-	
-	public func isTrackOffline(track: Track) -> Bool {
-		snapshot.downloadedTrackIds.contains(track.id)
-	}
-	
 	// MARK: - All
 	
 	public func removeAll() {
@@ -221,91 +204,150 @@ public final class Offline {
 		}
 	}
 	
+	/// Removes all downloads and returns once they're gone, e.g. before the account's database is deleted
+	func removeAllAndWait() async {
+		await setupTask?.value
+		await syncEngine?.removeAll()
+	}
+	
 	// MARK: - Album
 	
-	public func isAlbumOffline(album: Album) -> Bool {
-		snapshot.albumIds.contains(album.id)
-	}
-	
-	public func getTracks(for album: Album) async -> [Track]? {
-		try? await database?.fetchTracks(forAlbumId: album.id)
-	}
-	
-	public func add(album: Album) async {
+	private func add(album: Album) async {
 		await syncEngine?.addAlbum(album)
 	}
 	
-	public func remove(album: Album) async {
+	private func remove(album: Album) async {
 		await syncEngine?.removeAlbum(album)
 	}
 	
 	// MARK: - Playlist
 	
-	public func isPlaylistOffline(playlist: Playlist) -> Bool {
-		snapshot.playlistIds.contains(playlist.id)
-	}
-	
-	public func getItems(for playlist: Playlist) async -> [PlaylistItem]? {
-		try? await database?.fetchItems(forPlaylistId: playlist.id)
-	}
-	
-	public func getTracks(for playlist: Playlist) async -> [Track]? {
-		await getItems(for: playlist)?.compactMap(\.track)
-	}
-	
-	public func syncPlaylist(_ playlist: Playlist) {
+	private func syncPlaylist(_ playlist: Playlist) {
 		Task {
 			await syncEngine?.enqueuePlaylistSync(playlist)
 		}
 	}
 	
-	public func add(playlist: Playlist) async {
+	private func add(playlist: Playlist) async {
 		await syncEngine?.addPlaylist(playlist)
 	}
 	
-	public func remove(playlist: Playlist) async {
+	private func remove(playlist: Playlist) async {
 		await syncEngine?.removePlaylist(playlist)
 	}
 	
 	// MARK: - Video
 	
-	/// Also true for the videos of offline playlists
-	public func isVideoOffline(video: Video) -> Bool {
-		snapshot.allVideoIds.contains(video.id)
-	}
-	
-	/// Whether the video was made available offline on its own, so removing it is possible
-	public func isVideoOfflineOnItsOwn(video: Video) -> Bool {
-		snapshot.videoIds.contains(video.id)
-	}
-	
-	/// The downloaded file, once the video is offline and downloaded
-	public func url(for video: Video) async -> URL? {
-		guard snapshot.allVideoIds.contains(video.id),
-			  let syncEngine else {
-			return nil
-		}
-		return await syncEngine.videoURL(for: video.id)
-	}
-	
-	/// The offline file if there is one, otherwise the stream
-	public func playbackUrl(for video: Video) async -> URL? {
-		if let url = await url(for: video) {
-			return url
-		}
-		return await video.videoUrl(session: session)
-	}
-	
-	public func add(video: Video) {
+	private func add(video: Video) {
 		Task {
 			await syncEngine?.addVideo(video)
 		}
 	}
 	
-	public func remove(video: Video) {
+	private func remove(video: Video) {
 		Task {
 			await syncEngine?.removeVideo(video)
 		}
+	}
+	
+	// MARK: - By Media ID
+	
+	/// Only Tidal's items are downloaded, so another provider's ID is never offline
+	private func tidalID(_ id: MediaID, _ kind: MediaKind) -> Int? {
+		guard id.provider == .tidal, id.kind == kind else { return nil }
+		return Int(id.value)
+	}
+	
+	private func tidalUUID(_ id: MediaID) -> String? {
+		guard id.provider == .tidal, id.kind == .playlist else { return nil }
+		return id.value
+	}
+	
+	func stream(forTrack id: MediaID) async -> AudioStream? {
+		guard let trackID = tidalID(id, .track), snapshot.goalTrackIds.contains(trackID), let syncEngine else {
+			return nil
+		}
+		return await syncEngine.stream(for: trackID)
+	}
+	
+	func isOffline(track id: MediaID) -> Bool {
+		tidalID(id, .track).map(snapshot.downloadedTrackIds.contains) ?? false
+	}
+	
+	func isOffline(album id: MediaID) -> Bool {
+		tidalID(id, .album).map(snapshot.albumIds.contains) ?? false
+	}
+	
+	func isOffline(playlist id: MediaID) -> Bool {
+		tidalUUID(id).map(snapshot.playlistIds.contains) ?? false
+	}
+	
+	/// Also true for the videos of offline playlists
+	func isOffline(video id: MediaID) -> Bool {
+		tidalID(id, .video).map(snapshot.allVideoIds.contains) ?? false
+	}
+	
+	/// Whether the video was made available offline on its own, so removing it is possible
+	func isOfflineOnItsOwn(video id: MediaID) -> Bool {
+		tidalID(id, .video).map(snapshot.videoIds.contains) ?? false
+	}
+	
+	func getTracks(forAlbum id: MediaID) async -> [MediaTrack]? {
+		guard let albumID = tidalID(id, .album) else { return nil }
+		return try? await database?.fetchTracks(forAlbumId: albumID)?.map(\.media)
+	}
+	
+	func getItems(forPlaylist id: MediaID) async -> [MediaPlaylistEntry]? {
+		guard let uuid = tidalUUID(id) else { return nil }
+		return try? await database?.fetchItems(forPlaylistId: uuid)?.map(\.entry)
+	}
+	
+	/// Downloads are made of Tidal's own items, so these load the item first
+	func add(album id: MediaID) async {
+		guard let albumID = tidalID(id, .album), let album = await session.album(albumId: albumID) else { return }
+		await add(album: album)
+	}
+	
+	func remove(album id: MediaID) async {
+		guard let albumID = tidalID(id, .album), let album = await session.album(albumId: albumID) else { return }
+		await remove(album: album)
+	}
+	
+	func add(playlist id: MediaID) async {
+		guard let uuid = tidalUUID(id), let playlist = await session.playlist(playlistId: uuid) else { return }
+		await add(playlist: playlist)
+	}
+	
+	func remove(playlist id: MediaID) async {
+		guard let uuid = tidalUUID(id), let playlist = await session.playlist(playlistId: uuid) else { return }
+		await remove(playlist: playlist)
+	}
+	
+	/// Brings an offline playlist up to date. Nothing for a playlist that isn't offline.
+	func syncPlaylist(_ id: MediaID) {
+		guard isOffline(playlist: id), let uuid = tidalUUID(id) else { return }
+		Task {
+			guard let playlist = await session.playlist(playlistId: uuid) else { return }
+			syncPlaylist(playlist)
+		}
+	}
+	
+	func add(video id: MediaID) async {
+		guard let videoID = tidalID(id, .video), let video = await session.video(videoId: videoID) else { return }
+		add(video: video)
+	}
+	
+	func remove(video id: MediaID) async {
+		guard let videoID = tidalID(id, .video), let video = await session.video(videoId: videoID) else { return }
+		remove(video: video)
+	}
+	
+	/// The downloaded file, once the video is offline and downloaded
+	func url(forVideo id: MediaID) async -> URL? {
+		guard let videoID = tidalID(id, .video), snapshot.allVideoIds.contains(videoID), let syncEngine else {
+			return nil
+		}
+		return await syncEngine.videoURL(for: videoID)
 	}
 	
 	// Useful at startup to check for changes in all Offline Playlists

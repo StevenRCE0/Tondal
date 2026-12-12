@@ -1,14 +1,7 @@
-//
-//  ColumnContent.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct ColumnContent: View {
 	let item: TidalSwiftView
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
@@ -36,31 +29,31 @@ struct ColumnContent: View {
 	private var content: some View {
 		switch item.viewType {
 		case .search:
-			SearchView(session: session, player: player)
+			SearchView(player: player)
 		case .newReleases:
-			NewReleases(session: session, player: player)
+			NewReleases(player: player)
 		case .myMixes:
-			MyMixes(session: session, player: player)
+			MyMixes(player: player)
 		case .libraryPlaylists, .playlistFolder:
-			LibraryPlaylists(session: session, player: player)
+			LibraryPlaylists(player: player)
 		case .libraryAlbums:
-			LibraryAlbums(session: session, player: player)
+			LibraryAlbums(player: player)
 		case .libraryTracks:
-			LibraryTracks(session: session, player: player)
+			LibraryTracks(player: player)
 		case .libraryVideos:
-			LibraryVideos(session: session, player: player)
+			LibraryVideos(player: player)
 		case .libraryArtists:
-			LibraryArtists(session: session, player: player)
+			LibraryArtists(player: player)
 		case .artist:
-			ArtistPanel(session: session, player: player, viewState: viewState)
+			ArtistPanel(player: player, viewState: viewState)
 		case .album:
-			AlbumPanel(session: session, player: player)
+			AlbumPanel(player: player)
 		case .playlist:
-			PlaylistPanel(session: session, player: player)
+			PlaylistPanel(player: player)
 		case .mix:
-			MixPanel(session: session, player: player)
+			MixPanel(player: player)
 		case .track:
-			TrackPanel(session: session, player: player)
+			TrackPanel(player: player)
 		}
 	}
 	

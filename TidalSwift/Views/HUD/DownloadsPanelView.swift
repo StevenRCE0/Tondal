@@ -1,8 +1,3 @@
-//
-//  DownloadsPanelView.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 

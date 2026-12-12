@@ -1,35 +1,29 @@
-//
-//  LibraryListEditing.swift
-//  TidalSwift
-//
-
 import Foundation
-import TidalSwiftLib
 
 /// The library lists, as `LibraryState` observes them in its database.
 /// They go into the cache and into every open column of them, not only the last one.
 extension ViewState {
-	func libraryChanged(tracks: [Track]) {
+	func libraryChanged(tracks: [MediaTrack]) {
 		cache.libraryTracks = tracks
 		showCachedList(\.libraryTracks, in: \.tracks, of: [.libraryTracks])
 	}
 	
-	func libraryChanged(albums: [Album]) {
+	func libraryChanged(albums: [MediaAlbum]) {
 		cache.libraryAlbums = albums
 		showCachedList(\.libraryAlbums, in: \.albums, of: [.libraryAlbums])
 	}
 	
-	func libraryChanged(artists: [Artist]) {
+	func libraryChanged(artists: [MediaArtist]) {
 		cache.libraryArtists = artists
 		showCachedList(\.libraryArtists, in: \.artists, of: [.libraryArtists])
 	}
 	
-	func libraryChanged(videos: [Video]) {
+	func libraryChanged(videos: [MediaVideo]) {
 		cache.libraryVideos = videos
 		showCachedList(\.libraryVideos, in: \.videos, of: [.libraryVideos])
 	}
 	
-	func libraryChanged(playlists: [Playlist]) {
+	func libraryChanged(playlists: [MediaPlaylist]) {
 		cache.libraryPlaylists = playlists
 		showCachedList(\.libraryPlaylists, in: \.playlists, of: [.libraryPlaylists, .playlistFolder])
 		showPlaylistFolders()
@@ -37,9 +31,9 @@ extension ViewState {
 	
 	/// Puts a new playlist into its folder, before the library observation shows it
 	/// - Parameter folderId: Nil for the root
-	func playlistCreated(_ playlist: Playlist, in folderId: String?) {
+	func playlistCreated(_ playlist: MediaPlaylist, in folderId: String?) {
 		guard var items = cache.loadedPlaylistFolderItems ?? cache.playlistFolderItems,
-			  items.folderId(ofPlaylist: playlist.uuid) == nil else { return }
+			  items.folderId(ofPlaylist: playlist.id) == nil else { return }
 		items.insert(.playlist(playlist, folderId: folderId, addedAt: .now), at: 0)
 		cache.loadedPlaylistFolderItems = items
 		showPlaylistFolders()
@@ -51,12 +45,12 @@ extension ViewState {
 		// Ones restored from before the loaded folders were kept apart
 		cache.playlistFolderItems = (cache.loadedPlaylistFolderItems ?? cache.playlistFolderItems).map { loaded in
 			guard let playlists = cache.libraryPlaylists else { return loaded }
-			let uuids = Set(playlists.map(\.uuid))
+			let ids = Set(playlists.map(\.id))
 			var items = loaded.filter { item in
-				if case let .playlist(playlist, _, _) = item { uuids.contains(playlist.uuid) } else { true }
+				if case let .playlist(playlist, _, _) = item { ids.contains(playlist.id) } else { true }
 			}
-			let present = Set(items.playlists.map(\.uuid))
-			let new = playlists.filter { !present.contains($0.uuid) }
+			let present = Set(items.playlists.map(\.id))
+			let new = playlists.filter { !present.contains($0.id) }
 			items.insert(contentsOf: new.map { .playlist($0, folderId: nil, addedAt: nil) }, at: 0)
 			return items
 		}

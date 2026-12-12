@@ -1,10 +1,3 @@
-//
-//  TidalWidgetControl.swift
-//  TidalWidget
-//
-//  Created by 砚渤 on 10/12/2026.
-//
-
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -61,8 +54,9 @@ struct PlayRandomAlbumIntent: AppIntent {
 	static let title: LocalizedStringResource = "Play Random Album in Tondal"
 	
 	func perform() async throws -> some IntentResult {
-		if let album = WidgetShared.albums.randomElement() {
-			WidgetShared.play(albumId: album.id)
+		let accountID = WidgetShared.resolvedAccountID(nil)
+		if let album = WidgetShared.albums(for: accountID).randomElement() {
+			WidgetShared.play(albumId: album.id, accountID: accountID)
 		}
 		return .result()
 	}

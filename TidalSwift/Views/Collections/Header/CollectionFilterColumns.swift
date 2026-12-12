@@ -1,10 +1,3 @@
-//
-//  CollectionFilterColumns.swift
-//  TidalSwift
-//
-//  Created by Antigravity on 08.12.26.
-//
-
 import SwiftUI
 
 struct AlbumFilterColumns<SortValue: Hashable>: View {

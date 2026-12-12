@@ -1,18 +1,31 @@
-//
-//  ViewRefreshing.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 26.11.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import Foundation
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "ViewRefreshing")
 
 extension ViewState {
+	/// Reloads one column wherever it is, like once the network is back
+	func reloadColumn(_ columnID: String?) {
+		guard var view = view(id: columnID) else { return }
+		let id = view.id
+		let refresh: (@MainActor () async -> Void)? = switch view.viewType {
+		case .album: { [self] in await refreshAlbum(columnID: id) }
+		case .playlist: { [self] in await refreshPlaylist(columnID: id) }
+		case .artist: { [self] in await refreshArtist(columnID: id) }
+		case .mix: { [self] in await refreshMix(columnID: id) }
+		default: nil
+		}
+		guard let refresh else {
+			if stack.last?.id == id {
+				refreshCurrentView()
+			}
+			return
+		}
+		view.loadingState = .loading
+		replaceColumn(with: view)
+		startRefresh(of: id, refresh)
+	}
+	
 	/// Reloads the last column. A refresh of it still running is replaced.
 	func refreshCurrentView() {
 		switch stack.last?.viewType {

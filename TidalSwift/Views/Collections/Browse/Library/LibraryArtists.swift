@@ -1,8 +1,3 @@
-//
-//  LibraryArtists.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -13,14 +8,13 @@ private let artistSortOptions: [CollectionSortOption<ArtistSorting>] = [
 ]
 
 struct LibraryArtists: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(\.columnID) private var columnID
 	
-	private var allArtists: [Artist] {
+	private var allArtists: [MediaArtist] {
 		viewState.view(id: columnID)?.artists ?? []
 	}
 	
@@ -28,7 +22,7 @@ struct LibraryArtists: View {
 		viewState.collectionFilterText.trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 	
-	private var filteredArtists: [Artist] {
+	private var filteredArtists: [MediaArtist] {
 		let matching = trimmedQuery.isEmpty ? allArtists : allArtists.filter {
 			$0.name.localizedCaseInsensitiveContains(trimmedQuery)
 		}
@@ -66,7 +60,7 @@ struct LibraryArtists: View {
 				VStack(alignment: .leading) {
 					if viewState.view(id: columnID)?.artists != nil {
 						CollectionGrid(items: .artists(artists)) {
-							ForEach(artists) { ArtistGridItem(artist: $0, session: session, player: player) }
+							ForEach(artists) { ArtistGridItem(artist: $0, player: player) }
 						}
 					}
 					Spacer(minLength: 0)

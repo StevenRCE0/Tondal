@@ -1,20 +1,10 @@
-//
-//  AlbumPanel.swift
-//  SwiftUI Player
-//
-//  Created by Melvin Gundlach on 02.08.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct AlbumPanel: View {
-	let session: Session
 	let player: Player
 
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
 	@Environment(\.columnID) private var columnID
 
@@ -41,7 +31,6 @@ struct AlbumPanel: View {
 							showArtist: false,
 							showAlbum: false,
 							playlist: nil,
-							session: session,
 							player: player,
 							groupsWorks: showsClassicalInfo
 						)
@@ -49,21 +38,25 @@ struct AlbumPanel: View {
 						.columnContentPadding(horizontal: false)
 					}
 				} info: { width in
-					AlbumInfoColumn(album: album, tracks: tracks, width: width, session: session)
+					AlbumInfoColumn(album: album, tracks: tracks, width: width)
 				}
 			} else if currentView?.loadingState != .loading {
-				PanelUnavailable(title: "Album Unavailable")
+				PanelUnavailable(
+					title: "Album Unavailable",
+					offlineMessage: "This album isn't downloaded. Connect to the internet to load it."
+				)
 			}
 		}
+		.reloadsWhenOnline()
 		.task(id: viewState.view(id: columnID)?.album?.id) {
 			guard let album = viewState.view(id: columnID)?.album else { return }
-			isOffline = offline.isAlbumOffline(album: album)
+			isOffline = offline?.isOffline(album: album.id) ?? false
 		}
 	}
 
-	private func header(for album: Album, tracks: [Track]?) -> some View {
+	private func header(for album: MediaAlbum, tracks: [MediaTrack]?) -> some View {
 		ColumnHeaderBar(title: album.title) {
-			let artists = album.artists ?? (album.artist.map { [$0] } ?? [])
+			let artists = album.artists
 			if !artists.isEmpty {
 				HStack(spacing: Inline.spacing) {
 					Text("By")
@@ -78,31 +71,36 @@ struct AlbumPanel: View {
 				HeaderActions {
 					HeaderPlayButton(tracks: tracks, player: player, viewState: viewState)
 				} more: {
-					HeaderLibraryButton(isInLibrary: library.contains(album: album)) {
-						if library.contains(album: album) {
-							library.remove(album: album)
-						} else {
-							library.add(album: album)
+					if library.isEditable {
+						HeaderLibraryButton(isInLibrary: library.contains(album.id)) {
+							if library.contains(album.id) {
+								library.remove(album: album)
+							} else {
+								library.add(album: album)
+							}
 						}
 					}
-					HeaderDownloadButton(isOffline: isOffline, isDownloading: isDownloading) {
-						toggleDownload(album)
+					if offline != nil {
+						HeaderDownloadButton(isOffline: isOffline, isDownloading: isDownloading) {
+							toggleDownload(album)
+						}
 					}
-					HeaderShareButton(url: album.url, title: album.title)
+					HeaderShareButton(url: album.webURL, title: album.title)
 				}
 			}
 		}
 	}
 
-	private func toggleDownload(_ album: Album) {
+	private func toggleDownload(_ album: MediaAlbum) {
+		guard let offline else { return }
 		Task {
 			if isOffline {
-				await offline.remove(album: album)
+				await offline.remove(album: album.id)
 				isDownloading = false
 				isOffline = false
 			} else {
 				isDownloading = true
-				await offline.add(album: album)
+				await offline.add(album: album.id)
 				isOffline = true
 			}
 			viewState.refreshCurrentView()

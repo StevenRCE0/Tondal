@@ -1,15 +1,9 @@
-//
-//  WorkHeaderRow.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct WorkHeaderRow: View {
 	let title: String
 	let composer: String?
-	let tracks: [Track]
+	let tracks: [MediaTrack]
 	let player: Player
 	let play: () -> Void
 
@@ -19,7 +13,7 @@ struct WorkHeaderRow: View {
 				.font(.system(size: 12, weight: .semibold))
 				.fixedSize(horizontal: false, vertical: true)
 			Spacer(minLength: 5)
-			Text("\(tracks.count) movements · \(secondsToHoursMinutesSecondsString(seconds: tracks.reduce(0) { $0 + $1.duration }))")
+			Text("\(tracks.count) movements · \(secondsToHoursMinutesSecondsString(seconds: Int(tracks.reduce(0) { $0 + $1.duration })))")
 				.font(.system(size: 11).monospacedDigit())
 				.foregroundStyle(.secondary)
 				.lineLimit(1)

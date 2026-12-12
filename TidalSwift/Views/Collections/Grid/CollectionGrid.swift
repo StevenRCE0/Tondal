@@ -1,8 +1,3 @@
-//
-//  CollectionGrid.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 extension EnvironmentValues {

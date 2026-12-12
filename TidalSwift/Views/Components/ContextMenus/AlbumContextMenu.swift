@@ -1,32 +1,23 @@
-//
-//  AlbumContextMenu.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 01.08.20.
-//  Copyright © 2020 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct AlbumContextMenu: View {
-	let album: Album
-	let session: Session
+	let album: MediaAlbum
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.collectionSelection) private var selection
 	
 	private var isOffline: Bool {
-		offline.isAlbumOffline(album: album)
+		offline?.isOffline(album: album.id) ?? false
 	}
 	
 	var body: some View {
-		if let batch = selection?.batch(of: Album.self, including: album.collectionKey) {
-			AlbumBatchMenu(albums: batch, session: session, player: player)
+		if let batch = selection?.batch(of: MediaAlbum.self, including: album.collectionKey) {
+			AlbumBatchMenu(albums: batch, player: player)
 		} else {
 			itemMenu
 		}
@@ -34,7 +25,7 @@ struct AlbumContextMenu: View {
 	
 	@ViewBuilder
 	private var itemMenu: some View {
-		let isAvailable = album.streamReady ?? false
+		let isAvailable = album.isPlayable
 		if isAvailable {
 			QueueButtons { player.add(album: album, $0) }
 		} else {
@@ -42,38 +33,40 @@ struct AlbumContextMenu: View {
 				.italic()
 		}
 		Divider()
-		GoToArtistButtons(artists: album.artists ?? [])
-		if !library.contains(album: album) {
+		GoToArtistButtons(artists: album.artists)
+		if library.isEditable, !library.contains(album.id) {
 			Button("Add to Library") {
 				library.add(album: album)
 			}
 		}
 		if isAvailable {
-			Button("Add to Playlist…") {
-				Task {
-					if let tracks = await session.albumTracks(albumId: album.id) {
-						playlistEditingValues.addToPlaylist(tracks: tracks)
+			if browser.canEditPlaylists {
+				Button("Add to Playlist…") {
+					Task {
+						if let tracks = try? await browser.service.albumTracks(album.id) {
+							playlistEditingValues.addToPlaylist(tracks: tracks)
+						}
 					}
 				}
 			}
-			if !isOffline {
+			if let offline, !isOffline {
 				Divider()
 				Button("Download") {
-					Task { await offline.add(album: album) }
+					Task { await offline.add(album: album.id) }
 				}
 			}
 			Divider()
-			ShowImageButton("Cover", url: album.getCoverUrl(session: session, resolution: 1280), windowTitle: album.title)
-			CopyURLButton(url: album.url)
+			ShowImageButton("Cover", url: browser.artworkURL(album.artwork, size: 1280), windowTitle: album.title)
+			CopyURLButton(url: album.webURL)
 		}
 		let removesDownload = isAvailable && isOffline
-		let removesFromLibrary = library.contains(album: album)
+		let removesFromLibrary = library.isEditable && library.contains(album.id)
 		if removesDownload || removesFromLibrary {
 			Divider()
-			if removesDownload {
+			if removesDownload, let offline {
 				RemovalButton.download(of: album.title) {
 					Task {
-						await offline.remove(album: album)
+						await offline.remove(album: album.id)
 						viewState.refreshCurrentView()
 					}
 				}
@@ -88,17 +81,17 @@ struct AlbumContextMenu: View {
 }
 
 struct AlbumBatchMenu: View {
-	let albums: [Album]
-	let session: Session
+	let albums: [MediaAlbum]
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	
 	var body: some View {
-		let available = albums.filter { $0.streamReady ?? false }
+		let available = albums.filter(\.isPlayable)
 		Section("\(albums.count) Albums") {
 			if available.isEmpty {
 				Text("Albums not available")
@@ -108,32 +101,39 @@ struct AlbumBatchMenu: View {
 			}
 		}
 		Divider()
-		LibraryButtons(
-			adding: albums.filter { !library.contains(album: $0) },
-			add: { library.add(album: $0) }
-		)
+		if library.isEditable {
+			LibraryButtons(
+				adding: albums.filter { !library.contains($0.id) },
+				add: { library.add(album: $0) }
+			)
+		}
 		if !available.isEmpty {
-			Button("Add to Playlist…") {
-				Task {
-					var tracks: [Track] = []
-					for album in available {
-						tracks += await session.albumTracks(albumId: album.id) ?? []
+			if browser.canEditPlaylists {
+				Button("Add to Playlist…") {
+					Task {
+						var tracks: [MediaTrack] = []
+						for album in available {
+							tracks += (try? await browser.service.albumTracks(album.id)) ?? []
+						}
+						guard !tracks.isEmpty else { return }
+						playlistEditingValues.addToPlaylist(tracks: tracks)
 					}
-					guard !tracks.isEmpty else { return }
-					playlistEditingValues.addToPlaylist(tracks: tracks)
 				}
 			}
-			DownloadButtons(
-				adding: available.filter { !offline.isAlbumOffline(album: $0) },
-				add: { await offline.add(album: $0) }
-			)
+			if let offline {
+				DownloadButtons(
+					adding: available.filter { !offline.isOffline(album: $0.id) },
+					add: { await offline.add(album: $0.id) }
+				)
+			}
 		}
 		RemovalButtons(
 			kind: "Albums",
-			removeDownloads: available.filter { offline.isAlbumOffline(album: $0) }
-				.action({ await offline.remove(album: $0) }, then: viewState.refreshCurrentView),
-			removeFromLibrary: albums.filter { library.contains(album: $0) }
-				.action(library.remove(album:))
+			removeDownloads: offline.flatMap { offline in
+				available.filter { offline.isOffline(album: $0.id) }
+					.action({ await offline.remove(album: $0.id) }, then: viewState.refreshCurrentView)
+			},
+			removeFromLibrary: library.isEditable ? albums.filter { library.contains($0.id) }.action { library.remove(album: $0) } : nil
 		)
 	}
 }

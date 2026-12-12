@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 extension ViewState {
 	func myMixes() {
@@ -23,7 +22,7 @@ extension ViewState {
 	}
 	
 	private func refreshMyMixes() async {
-		let mixes = await session.mixes()
+		let mixes = try? await service.mixes()
 		
 		guard !Task.isCancelled else { return }
 		var view = TidalSwiftView(viewType: .myMixes)

@@ -1,8 +1,3 @@
-//
-//  RemovalButton.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct RemovalButton: View {

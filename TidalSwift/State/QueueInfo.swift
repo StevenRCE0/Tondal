@@ -7,12 +7,11 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 @Observable
 final class QueueInfo {
-	@ObservationIgnored var nonShuffledQueue = [Track]()
-	var queue = [Track]() {
+	@ObservationIgnored var nonShuffledQueue = [MediaTrack]()
+	var queue = [MediaTrack]() {
 		didSet {
 			hasUnsavedChanges = true
 		}
@@ -23,16 +22,16 @@ final class QueueInfo {
 		}
 	}
 	
-	var history: [Track] = []
+	var history: [MediaTrack] = []
 	@ObservationIgnored var maxHistoryItems: Int = 100
 	
 	@ObservationIgnored var hasUnsavedChanges = false
 	
-	var currentItem: Track? {
+	var currentItem: MediaTrack? {
 		queue.element(at: currentIndex)
 	}
 	
-	func addToHistory(track: Track) {
+	func addToHistory(track: MediaTrack) {
 		// Ensure Track only exists once in History
 		history.removeAll(where: { $0 == track })
 		

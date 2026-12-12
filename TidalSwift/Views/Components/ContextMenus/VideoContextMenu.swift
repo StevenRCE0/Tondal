@@ -7,26 +7,26 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 
 struct VideoContextMenu: View {
-	let video: Video
+	let video: MediaVideo
 	var indexInPlaylist: Int? = nil
-	var playlist: Playlist? = nil
-	let session: Session
+	var playlist: MediaPlaylist? = nil
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
+	@Environment(AccountBrowser.self) private var browser
 	
 	private var isOffline: Bool {
-		offline.isVideoOffline(video: video)
+		offline?.isOffline(video: video.id) ?? false
 	}
 	
 	var body: some View {
-		if video.streamReady {
+		let isAvailable = video.availability.isPlayable
+		if isAvailable {
 			Button("Play") {
 				#if canImport(AppKit)
 				Task { await player.play(video: video) }
@@ -38,29 +38,31 @@ struct VideoContextMenu: View {
 		}
 		Divider()
 		GoToArtistButtons(artists: video.artists)
-		if !library.contains(video: video) {
+		if library.isEditable, !library.contains(video.id) {
 			Button("Add to Library") {
 				library.add(video: video)
 			}
 		}
-		if video.streamReady {
-			Button("Add to Playlist…") {
-				playlistEditingValues.addToPlaylist(items: [.video(video)])
+		if isAvailable {
+			if browser.canEditPlaylists {
+				Button("Add to Playlist…") {
+					playlistEditingValues.addToPlaylist(items: [.video(video)])
+				}
 			}
-			if !isOffline {
+			if let offline, !isOffline {
 				Divider()
 				Button("Download") {
-					offline.add(video: video)
+					Task { await offline.add(video: video.id) }
 				}
 			}
 			#if canImport(AppKit)
 			Divider()
-			ShowImageButton("Preview Image", url: video.imageUrl(session: session, resolution: 1280), windowTitle: video.title)
+			ShowImageButton("Preview Image", url: browser.artworkURL(video.artwork, size: 1280), windowTitle: video.title)
 			#endif
 		}
 		let removesFromPlaylist = indexInPlaylist != nil && playlist != nil
-		let removesDownload = video.streamReady && offline.isVideoOfflineOnItsOwn(video: video)
-		let removesFromLibrary = library.contains(video: video)
+		let removesDownload = isAvailable && (offline?.isOfflineOnItsOwn(video: video.id) ?? false)
+		let removesFromLibrary = library.isEditable && library.contains(video.id)
 		if removesFromPlaylist || removesDownload || removesFromLibrary {
 			Divider()
 			if let indexInPlaylist, let playlist {
@@ -70,10 +72,12 @@ struct VideoContextMenu: View {
 					DestructiveLabel("Remove from Playlist…", systemImage: "trash")
 				}
 			}
-			if removesDownload {
+			if removesDownload, let offline {
 				RemovalButton.download(of: video.title) {
-					offline.remove(video: video)
-					viewState.refreshCurrentView()
+					Task {
+						await offline.remove(video: video.id)
+						viewState.refreshCurrentView()
+					}
 				}
 			}
 			if removesFromLibrary {

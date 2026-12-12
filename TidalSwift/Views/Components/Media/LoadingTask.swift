@@ -1,8 +1,3 @@
-//
-//  LoadingTask.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 extension View {

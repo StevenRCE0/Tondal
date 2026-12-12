@@ -1,8 +1,3 @@
-//
-//  SubscriptionInfoView.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 

@@ -1,16 +1,10 @@
-//
-//  QueueExpansionPanelView.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct QueueExpansionPanelView: View {
-    unowned let session: Session
     unowned let player: Player
 
     @Environment(QueueInfo.self) private var queueInfo
+    @Environment(AccountBrowser.self) private var browser
 
     private var panelBackground: Color {
         #if canImport(AppKit)
@@ -21,7 +15,7 @@ struct QueueExpansionPanelView: View {
     }
 
     private var totalDuration: Int {
-        queueInfo.queue.reduce(0) { $0 + $1.duration }
+        Int(queueInfo.queue.reduce(0) { $0 + $1.duration })
     }
 
     var body: some View {
@@ -101,7 +95,7 @@ struct QueueExpansionPanelView: View {
 
                                 Text(
                                     secondsToHoursMinutesSecondsString(
-                                        seconds: track.duration
+                                        seconds: Int(track.duration.rounded())
                                     )
                                 )
                                 .font(.system(size: 11).monospacedDigit())
@@ -141,11 +135,12 @@ struct QueueExpansionPanelView: View {
                                 player.play(atIndex: index)
                             }
                             .contextMenu {
-                                TrackContextMenu(
-                                    track: track,
-                                    session: session,
-                                    player: player
-                                )
+                                if browser.ownsPlayer {
+                                    TrackContextMenu(
+                                        track: track,
+                                        player: player
+                                    )
+                                }
                             }
                         }
                     }

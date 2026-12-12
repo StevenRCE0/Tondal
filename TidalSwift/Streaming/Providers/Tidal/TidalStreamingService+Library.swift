@@ -2,16 +2,27 @@ import Foundation
 import TidalSwiftLib
 
 extension TidalStreamingService {
+	/// Newest first, each with when it was added
 	func libraryArtists() async throws -> [MediaArtist] {
-		try await favorites().artists().orThrow().map(\.item.media)
+		try await favorites().artists(order: .dateAdded, orderDirection: .descending).orThrow().map { favorite in
+			var artist = favorite.item.media
+			artist.dateAdded = favorite.created
+			return artist
+		}
 	}
 	
 	func libraryAlbums() async throws -> [MediaAlbum] {
-		try await favorites().albums().orThrow().map(\.item.media)
+		try await favorites().albums(order: .dateAdded, orderDirection: .descending).orThrow().map { favorite in
+			var album = favorite.item.media
+			album.dateAdded = favorite.created
+			return album
+		}
 	}
 	
 	func libraryTracks() async throws -> [MediaTrack] {
-		try await favorites().tracks().orThrow().map { favorite in
+		let favorites = try await favorites().tracks(order: .dateAdded, orderDirection: .descending).orThrow()
+		_ = media(favorites.map(\.item))
+		return favorites.map { favorite in
 			var track = favorite.item.media
 			track.dateAdded = favorite.created
 			return track
@@ -19,7 +30,7 @@ extension TidalStreamingService {
 	}
 	
 	func libraryVideos() async throws -> [MediaVideo] {
-		try await favorites().videos().orThrow().map { favorite in
+		try await favorites().videos(order: .dateAdded, orderDirection: .descending).orThrow().map { favorite in
 			var video = favorite.item.media
 			video.dateAdded = favorite.created
 			return video
@@ -28,7 +39,11 @@ extension TidalStreamingService {
 	
 	func libraryPlaylists() async throws -> [MediaPlaylist] {
 		let userId = session.userId
-		return try await favorites().playlists().orThrow().map { $0.playlist.media(userId: userId) }
+		return try await favorites().playlists(order: .dateAdded, orderDirection: .descending).orThrow().map { favorite in
+			var playlist = favorite.playlist.media(userId: userId)
+			playlist.dateAdded = favorite.created
+			return playlist
+		}
 	}
 	
 	func isInLibrary(_ id: MediaID) async throws -> Bool {

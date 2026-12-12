@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "RefreshAlbum")
@@ -33,7 +32,7 @@ extension ViewState {
 		}
 	}
 	
-	private func refreshAlbum(columnID: String) async {
+	func refreshAlbum(columnID: String) async {
 		// Its own column, as others may have opened after it meanwhile
 		guard var view = self.view(id: columnID) else {
 			return
@@ -46,20 +45,24 @@ extension ViewState {
 			return
 		}
 		
+		// Offline, only a download can show it, so the requests aren't left to time out first
+		guard NetworkStatus.shared.isConnected || offline == nil else {
+			view.loadingState = .error
+			view.tracks = await offline?.getTracks(forAlbum: album.id)
+			guard !Task.isCancelled else { return }
+			replaceColumn(with: view)
+			return
+		}
+		
 		if album.releaseDate == nil {
 			logger.debug("Album incomplete. Loading complete album: \(album.title)")
-			if let tAlbum = await session.album(albumId: album.id) {
+			if let tAlbum = try? await service.album(album.id) {
 				guard !Task.isCancelled else { return }
 				view.album = tAlbum
-			} else {
-				guard !Task.isCancelled else { return }
-				view.loadingState = .error
-				replaceColumn(with: view)
-				return
 			}
 		}
 		
-		view.tracks = await session.albumTracks(albumId: album.id)
+		view.tracks = try? await service.albumTracks(album.id)
 		
 		if view.tracks != nil {
 			guard !Task.isCancelled else { return }
@@ -67,7 +70,7 @@ extension ViewState {
 			cache.albumTracks[album.id] = view.tracks
 		} else {
 			view.loadingState = .error
-			view.tracks = await offline.getTracks(for: album)
+			view.tracks = await offline?.getTracks(forAlbum: album.id)
 		}
 		
 		guard !Task.isCancelled else { return }

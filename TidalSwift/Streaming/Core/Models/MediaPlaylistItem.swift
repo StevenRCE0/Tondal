@@ -43,3 +43,22 @@ nonisolated enum MediaPlaylistItem: Hashable, Codable, Sendable {
 		return video
 	}
 }
+
+/// One entry of a playlist as ``StreamingCatalog/playlistItems(_:)`` loaded it. Edit entries through their ``id``, which works for providers that address entries by position as well as by item.
+nonisolated struct MediaPlaylistEntry: Identifiable, Hashable, Codable, Sendable {
+	/// Opaque to everyone but the service that loaded the playlist, and valid until the playlist changes
+	let id: ID
+	let item: MediaPlaylistItem
+	
+	nonisolated struct ID: Hashable, Codable, Sendable, CustomStringConvertible {
+		let value: String
+		
+		init(_ value: String) {
+			self.value = value
+		}
+		
+		var description: String {
+			value
+		}
+	}
+}

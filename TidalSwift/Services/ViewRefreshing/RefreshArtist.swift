@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "RefreshArtist")
@@ -37,7 +36,7 @@ extension ViewState {
 		}
 	}
 	
-	private func refreshArtist(columnID: String) async {
+	func refreshArtist(columnID: String) async {
 		// Its own column, as others may have opened after it meanwhile
 		guard var view = self.view(id: columnID) else {
 			return
@@ -50,9 +49,9 @@ extension ViewState {
 			return
 		}
 		
-		if artist.url == nil {
-			logger.debug("Album incomplete. Loading complete Artist: \(artist.name)")
-			if let tArtist = await session.artist(artistId: artist.id) {
+		if artist.webURL == nil, artist.artwork == nil {
+			logger.debug("Artist incomplete. Loading complete Artist: \(artist.name)")
+			if let tArtist = try? await service.artist(artist.id) {
 				guard !Task.isCancelled else { return }
 				view.artist = tArtist
 			} else {
@@ -63,11 +62,13 @@ extension ViewState {
 			}
 		}
 		
-		async let topTracks = session.artistTopTracks(artistId: artist.id, limit: 30, offset: 0)
-		async let albums = session.artistAlbums(artistId: artist.id)
-		async let epsAndSingles = session.artistAlbums(artistId: artist.id, filter: .epsAndSingles)
-		async let appearances = session.artistAlbums(artistId: artist.id, filter: .appearances)
-		async let videos = session.artistVideos(artistId: artist.id)
+		let service = service
+		let hasVideos = service.supports(.videos)
+		async let topTracks = try? service.artistTopTracks(artist.id)
+		async let albums = try? service.artistAlbums(artist.id, filter: .albums)
+		async let epsAndSingles = try? service.artistAlbums(artist.id, filter: .epsAndSingles)
+		async let appearances = try? service.artistAlbums(artist.id, filter: .appearances)
+		async let videos = hasVideos ? try? service.artistVideos(artist.id) : []
 		
 		view.tracks = await topTracks
 		view.albums = await albums

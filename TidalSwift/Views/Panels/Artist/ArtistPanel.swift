@@ -1,16 +1,6 @@
-//
-//  ArtistPanel.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 22.10.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct ArtistPanel: View {
-	let session: Session
 	let player: Player
 	let viewState: ViewState
 	
@@ -38,21 +28,38 @@ struct ArtistPanel: View {
 	
 	@State private var selectedTab: ArtistTab = .albums
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
 	
 	private var currentView: TidalSwiftView? {
 		viewState.view(id: columnID)
 	}
 	
-	private var artist: Artist? { currentView?.artist }
-	private var topTracks: [Track] { currentView?.tracks ?? [] }
-	private var albums: [Album] { currentView?.albums ?? [] }
-	private var epsAndSingles: [Album] { currentView?.albumsEpsAndSingles ?? [] }
-	private var appearances: [Album] { currentView?.albumsAppearances ?? [] }
-	private var videos: [Video] { currentView?.videos ?? [] }
+	private var artist: MediaArtist? { currentView?.artist }
+	private var topTracks: [MediaTrack] { currentView?.tracks ?? [] }
+	private var albums: [MediaAlbum] { currentView?.albums ?? [] }
+	private var epsAndSingles: [MediaAlbum] { currentView?.albumsEpsAndSingles ?? [] }
+	private var appearances: [MediaAlbum] { currentView?.albumsAppearances ?? [] }
+	private var videos: [MediaVideo] { currentView?.videos ?? [] }
 	
-	init(session: Session, player: Player, viewState: ViewState) {
-		self.session = session
+	private var tabs: [ArtistTab] {
+		ArtistTab.allCases.filter { tab in
+			switch tab {
+			case .videos: browser.supports(.videos)
+			case .bio: browser.supports(.artistBios)
+			default: true
+			}
+		}
+	}
+	
+	private var isOfflineWithoutContent: Bool {
+		!NetworkStatus.shared.isConnected
+			&& currentView?.loadingState == .error
+			&& topTracks.isEmpty && albums.isEmpty && epsAndSingles.isEmpty
+			&& appearances.isEmpty && videos.isEmpty
+	}
+	
+	init(player: Player, viewState: ViewState) {
 		self.player = player
 		self.viewState = viewState
 	}
@@ -68,7 +75,7 @@ struct ArtistPanel: View {
 						HStack(spacing: Panel.actionSpacing) {
 							playButton
 							libraryButton(for: artist)
-							HeaderShareButton(url: artist.url, title: artist.name)
+							HeaderShareButton(url: artist.webURL, title: artist.name)
 							tabMenuPicker
 						}
 						.fixedSize(horizontal: true, vertical: false)
@@ -78,7 +85,7 @@ struct ArtistPanel: View {
 							tabMenuPicker
 							HeaderMoreMenu {
 								libraryButton(for: artist)
-								HeaderShareButton(url: artist.url, title: artist.name)
+								HeaderShareButton(url: artist.webURL, title: artist.name)
 							}
 						}
 						.fixedSize(horizontal: true, vertical: false)
@@ -86,10 +93,10 @@ struct ArtistPanel: View {
 						HeaderMoreMenu {
 							playButton
 							libraryButton(for: artist)
-							HeaderShareButton(url: artist.url, title: artist.name)
+							HeaderShareButton(url: artist.webURL, title: artist.name)
 							Divider()
 							Picker("Section", selection: $selectedTab) {
-								ForEach(ArtistTab.allCases) { tab in
+								ForEach(tabs) { tab in
 									Text(tab.title).tag(tab)
 								}
 							}
@@ -101,43 +108,50 @@ struct ArtistPanel: View {
 				ColumnHeaderBar(title: "Artist")
 			}
 			
-			ScrollView {
-				if let artist {
-					VStack(alignment: .leading, spacing: Panel.sectionSpacing) {
-						switch selectedTab {
-						case .albums, .epsAndSingles, .appearances:
-							let shown = selectedTab == .albums ? albums : selectedTab == .epsAndSingles ? epsAndSingles : appearances
-							CollectionGrid(rowSpacing: 28, items: .albums(shown)) {
-								ForEach(shown) { AlbumGridItem(album: $0, showArtists: false, showReleaseDate: true, session: session, player: player) }
+			if isOfflineWithoutContent {
+				PanelUnavailable(
+					title: "Artist Unavailable",
+					offlineMessage: "Connect to the internet to load this artist."
+				)
+			} else {
+				ScrollView {
+					if let artist {
+						VStack(alignment: .leading, spacing: Panel.sectionSpacing) {
+							switch selectedTab {
+							case .albums, .epsAndSingles, .appearances:
+								let shown = selectedTab == .albums ? albums : selectedTab == .epsAndSingles ? epsAndSingles : appearances
+								CollectionGrid(rowSpacing: 28, items: .albums(shown)) {
+									ForEach(shown) { AlbumGridItem(album: $0, showArtists: false, showReleaseDate: true, player: player) }
+								}
+							case .topTracks:
+								TrackList(
+									tracks: topTracks,
+									showCover: true,
+									showAlbumTrackNumber: false,
+									showArtist: true,
+									showAlbum: true,
+									playlist: nil,
+									player: player
+								)
+							case .videos:
+								CollectionGrid {
+									ForEach(videos) { VideoGridItem(video: $0, showArtist: false, player: player) }
+								}
+							case .bio:
+								ArtistBioView(service: browser.service, artist: artist, embedded: true)
 							}
-						case .topTracks:
-							TrackList(
-								tracks: topTracks,
-								showCover: true,
-								showAlbumTrackNumber: false,
-								showArtist: true,
-								showAlbum: true,
-								playlist: nil,
-								session: session,
-								player: player
-							)
-						case .videos:
-							CollectionGrid {
-								ForEach(videos) { VideoGridItem(video: $0, showArtist: false, session: session, player: player) }
-							}
-						case .bio:
-							ArtistBioView(session: session, artist: artist, embedded: true)
+							Spacer(minLength: 0)
 						}
-						Spacer(minLength: 0)
-					}
-					.columnContentPadding()
-				} else {
-					Text("Couldn't load Artist")
-						.foregroundStyle(.secondary)
 						.columnContentPadding()
+					} else {
+						Text("Couldn't load Artist")
+							.foregroundStyle(.secondary)
+							.columnContentPadding()
+					}
 				}
 			}
 		}
+		.reloadsWhenOnline()
 	}
 	
 	private var playButton: some View {
@@ -145,9 +159,16 @@ struct ArtistPanel: View {
 			.disabled(topTracks.isEmpty)
 	}
 	
-	private func libraryButton(for artist: Artist) -> some View {
-		HeaderLibraryButton(isInLibrary: library.contains(artist: artist)) {
-			if library.contains(artist: artist) {
+	@ViewBuilder
+	private func libraryButton(for artist: MediaArtist) -> some View {
+		if library.isEditable {
+			artistLibraryButton(for: artist)
+		}
+	}
+	
+	private func artistLibraryButton(for artist: MediaArtist) -> some View {
+		HeaderLibraryButton(isInLibrary: library.contains(artist.id)) {
+			if library.contains(artist.id) {
 				library.remove(artist: artist)
 			} else {
 				library.add(artist: artist)
@@ -158,7 +179,7 @@ struct ArtistPanel: View {
 	private var tabMenuPicker: some View {
 		HeaderTabMenu(title: selectedTab.title) {
 			Picker("Artist Section", selection: $selectedTab) {
-				ForEach(ArtistTab.allCases) { tab in
+				ForEach(tabs) { tab in
 					Text(tab.title).tag(tab)
 				}
 			}

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>TondalAppGroup</key>
-	<string>$(TeamIdentifierPrefix)org.rcex.TidalSwift</string>
+	<string>group.rcex.TidalSwift</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionPointIdentifier</key>

@@ -1,13 +1,7 @@
-//
-//  TrackInfoGrid.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct TrackInfoGrid: View {
-	let track: Track
+	let track: MediaTrack
 	let playingFormat: Player.StreamFormat?
 	
 	var body: some View {
@@ -16,10 +10,14 @@ struct TrackInfoGrid: View {
 			alignment: .leading,
 			spacing: Panel.contentSpacing
 		) {
-			item(label: "Track", value: "\(track.trackNumber)")
-			item(label: "Disc", value: "\(track.volumeNumber)")
-			item(label: "Duration", value: secondsToHoursMinutesSecondsString(seconds: track.duration))
-			item(label: "Quality", value: track.audioQuality?.rawValue ?? "Standard")
+			if let trackNumber = track.trackNumber {
+				item(label: "Track", value: "\(trackNumber)")
+			}
+			if let discNumber = track.discNumber {
+				item(label: "Disc", value: "\(discNumber)")
+			}
+			item(label: "Duration", value: secondsToHoursMinutesSecondsString(seconds: Int(track.duration.rounded())))
+			item(label: "Quality", value: qualityTitle)
 			if let playingFormat {
 				Group {
 					item(label: "Bit Depth", value: bitDepthString(of: playingFormat))
@@ -34,9 +32,19 @@ struct TrackInfoGrid: View {
 		.padding(.top, Metadata.fieldSpacing)
 	}
 	
+	private var qualityTitle: String {
+		switch track.bestQuality {
+		case .hiResLossless: "Hi-Res Lossless"
+		case .lossless: "Lossless"
+		case .lossyHigh: "High"
+		case .lossyLow: "Low"
+		case nil: "Standard"
+		}
+	}
+	
 	private func bitDepthString(of format: Player.StreamFormat) -> String {
 		if let bitDepth = format.bitDepth {
-			return "\(bitDepth)-bit"
+			return format.isFloat ? "\(bitDepth)-bit float" : "\(bitDepth)-bit"
 		}
 		switch format.codec {
 		case "AAC", "E-AC-3", "Dolby Atmos":

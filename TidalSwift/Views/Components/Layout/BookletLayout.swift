@@ -1,8 +1,3 @@
-//
-//  BookletLayout.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct BookletLayout<Items: View, Info: View>: View {

@@ -13,6 +13,7 @@
 		B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */; };
 		B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B0A1B2C32F4AB00200000002 /* GRDB */; };
 		B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */; };
+		B0C4E1A130D1000100000003 /* NeteaseCloudMusicAPI in Frameworks */ = {isa = PBXBuildFile; productRef = B0C4E1A130D1000100000002 /* NeteaseCloudMusicAPI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,11 +90,6 @@
 			path = TidalSwift;
 			sourceTree = "<group>";
 		};
-		B086898F2F49F82700514D0E /* README.assets */ = {
-			isa = PBXFileSystemSynchronizedRootGroup;
-			path = README.assets;
-			sourceTree = "<group>";
-		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -111,6 +107,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */,
+				B0C4E1A130D1000100000003 /* NeteaseCloudMusicAPI in Frameworks */,
 				B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */,
 				B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */,
 			);
@@ -132,7 +129,6 @@
 			isa = PBXGroup;
 			children = (
 				B07C89A82F49F7B800078B50 /* TidalSwift */,
-				B086898F2F49F82700514D0E /* README.assets */,
 				B086897C2F49F81800514D0E /* README.md */,
 				B016929630CB3CB200E71A02 /* TidalWidget */,
 				B016929130CB3CB200E71A02 /* Frameworks */,
@@ -194,6 +190,7 @@
 			name = Tondal;
 			packageProductDependencies = (
 				B0A1B2C32F4AB00200000002 /* GRDB */,
+				B0C4E1A130D1000100000002 /* NeteaseCloudMusicAPI */,
 				B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */,
 				B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */,
 			);
@@ -231,6 +228,7 @@
 			packageReferences = (
 				B0A1B2C32F4AB00100000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				B07DE8A430C8212D00AA19E6 /* XCRemoteSwiftPackageReference "TidalSwiftLib" */,
+				B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B07C89A72F49F7B800078B50 /* Products */;
@@ -648,6 +646,14 @@
 				minimumVersion = 7.0.0;
 			};
 		};
+		B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.4.2;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -664,6 +670,11 @@
 		B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = TidalSwiftLib;
+		};
+		B0C4E1A130D1000100000002 /* NeteaseCloudMusicAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */;
+			productName = NeteaseCloudMusicAPI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

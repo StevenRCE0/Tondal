@@ -7,13 +7,12 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 
 struct CreditsView: View {
-	let session: Session
-	var track: Track?
-	var album: Album?
-	@State private var credits: [Credit]?
+	let service: any StreamingService
+	var track: MediaTrack?
+	var album: MediaAlbum?
+	@State private var credits: [MediaCredit]?
 	
 	@State private var loadingState: LoadingState = .loading
 	@State private var width: CGFloat = 0
@@ -27,11 +26,9 @@ struct CreditsView: View {
 		.loadingTask(id: album?.id ?? track?.id) {
 			loadingState = .loading
 			credits = nil
-			var t: [Credit]?
-			if let track {
-				t = await track.getCredits(session: session)
-			} else if let album {
-				t = await album.credits(session: session)
+			var t: [MediaCredit]?
+			if let id = track?.id ?? album?.id, service.supports(.credits) {
+				t = try? await service.credits(for: id)
 			}
 			
 			if let t {
@@ -47,9 +44,9 @@ struct CreditsView: View {
 	private var creditsContent: some View {
 		VStack(alignment: .leading, spacing: Panel.itemSpacing) {
 			if let credits = credits, !credits.isEmpty {
-				ForEach(credits) { credit in
+				ForEach(Array(credits.enumerated()), id: \.offset) { _, credit in
 					CreditRowLayout {
-						Text(credit.type)
+						Text(credit.role)
 							.bold()
 							.multilineTextAlignment(isCentered ? .trailing : .leading)
 						contributors(of: credit)
@@ -72,7 +69,7 @@ struct CreditsView: View {
 		}
 	}
 	
-	private func contributors(of credit: Credit) -> some View {
+	private func contributors(of credit: MediaCredit) -> some View {
 		VStack(alignment: .leading, spacing: Metadata.lineSpacing) {
 			ForEach(Array(lines(of: credit).enumerated()), id: \.offset) { _, line in
 				if let contributor = line.contributor {
@@ -85,9 +82,9 @@ struct CreditsView: View {
 		.multilineTextAlignment(.leading)
 	}
 	
-	private func lines(of credit: Credit) -> [(name: String, contributor: Contributor?)] {
-		credit.contributors.flatMap { contributor -> [(name: String, contributor: Contributor?)] in
-			if contributor.id != nil {
+	private func lines(of credit: MediaCredit) -> [(name: String, contributor: MediaContributor?)] {
+		credit.contributors.flatMap { contributor -> [(name: String, contributor: MediaContributor?)] in
+			if contributor.artistID != nil {
 				return [(contributor.name, contributor)]
 			}
 			return contributor.name
@@ -161,13 +158,13 @@ private struct CreditRowLayout: Layout {
 }
 
 private struct ContributorLink: View {
-	let contributor: Contributor
+	let contributor: MediaContributor
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(\.columnID) private var columnID
 	
 	var body: some View {
-		if let id = contributor.id {
+		if let id = contributor.artistID {
 			Button(contributor.name) {
 				viewState.navigate(
 					to: [.artist(id: id)],

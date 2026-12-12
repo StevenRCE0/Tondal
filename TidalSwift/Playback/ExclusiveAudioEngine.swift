@@ -1,8 +1,3 @@
-//
-//  ExclusiveAudioEngine.swift
-//  TidalSwift
-//
-
 import Foundation
 import OSLog
 
@@ -362,7 +357,8 @@ final class ExclusiveAudioEngine {
 				bytesPerSample: fileDecoder.bytesPerSample,
 				ringBytesPerFrame: fileDecoder.ringBytesPerFrame,
 				halBytesPerFrame: Int(halFormat.asbd.mBytesPerFrame),
-				halIsNonInterleaved: (halFormat.asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0
+				halIsNonInterleaved: (halFormat.asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0,
+				sampleFormat: halFormat.asbd
 			)
 			
 			// Pre-fill ring buffer before starting the HAL clock so the first render cycle has zero underrun
@@ -1269,6 +1265,8 @@ final class ExclusiveAudioEngine {
 		let ringBytesPerFrame: Int
 		let halBytesPerFrame: Int
 		let halIsNonInterleaved: Bool
+		let bassLayout: BassSampleLayout?
+		let bassFollower = BassFollower()
 		
 		let readPos = Atomic<Int64>(0)
 		let writePos = Atomic<Int64>(0)
@@ -1286,7 +1284,8 @@ final class ExclusiveAudioEngine {
 			bytesPerSample: Int,
 			ringBytesPerFrame: Int,
 			halBytesPerFrame: Int,
-			halIsNonInterleaved: Bool
+			halIsNonInterleaved: Bool,
+			sampleFormat: AudioStreamBasicDescription
 		) {
 			// Ensure power of two for bitmask indexing
 			var cap = 1
@@ -1308,6 +1307,14 @@ final class ExclusiveAudioEngine {
 			self.ringBytesPerFrame = ringBytesPerFrame
 			self.halBytesPerFrame = halBytesPerFrame
 			self.halIsNonInterleaved = halIsNonInterleaved
+			self.bassLayout = BassSampleLayout(
+				formatFlags: sampleFormat.mFormatFlags,
+				bitsPerChannel: Int(sampleFormat.mBitsPerChannel),
+				bytesPerSample: bytesPerSample,
+				channels: clientChannels,
+				frameStride: ringBytesPerFrame,
+				sampleRate: halSampleRate
+			)
 		}
 		
 		deinit {
@@ -1680,6 +1687,11 @@ nonisolated private func exclusiveHALIOProc(
 	let framesRendered = bytesRead / context.ringBytesPerFrame
 	if framesRendered > 0 {
 		_ = context.framesPlayed.wrappingAdd(Int64(framesRendered), ordering: .relaxed)
+		// Both paths leave the frames just read in the ring's interleaved layout
+		if let layout = context.bassLayout, TrackpadBass.shared.isEnabled.load(ordering: .relaxed) {
+			let rendered = isDirectFastPath ? UnsafeRawPointer(firstData) : UnsafeRawPointer(context.scratch)
+			context.bassFollower.consume(interleaved: rendered, frames: framesRendered, layout: layout)
+		}
 	}
 	
 	if framesRendered == 0 && context.isEOF.load(ordering: .acquiring) {

@@ -1,8 +1,3 @@
-//
-//  OfflineDatabase+Library.swift
-//  TidalSwift
-//
-
 import Foundation
 import GRDB
 import OSLog

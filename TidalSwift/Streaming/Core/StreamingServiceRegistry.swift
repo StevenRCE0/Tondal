@@ -1,20 +1,22 @@
 import Foundation
 import Observation
 
-/// Owns the streaming services the app knows and which one is active.
+/// The streaming services of one account's window, and which one is active. So far that's the account's own service.
 /// Read it with `@Environment(StreamingServiceRegistry.self)`.
 @Observable
 final class StreamingServiceRegistry {
 	private(set) var services: [any StreamingService] = []
+	
+	init(services: [any StreamingService] = []) {
+		for service in services {
+			register(service)
+		}
+	}
 	/// Falls back to the first registered service while unset or unknown
 	var activeProviderID: StreamingProviderID?
 	
 	var active: (any StreamingService)? {
 		activeProviderID.flatMap(service(for:)) ?? services.first
-	}
-	
-	var descriptors: [StreamingProviderDescriptor] {
-		services.map(\.descriptor)
 	}
 	
 	/// Adds a service, replacing one with the same provider ID

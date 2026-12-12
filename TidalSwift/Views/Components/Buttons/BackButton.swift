@@ -1,11 +1,3 @@
-//
-//  BackButton.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 03.12.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 import OSLog
 

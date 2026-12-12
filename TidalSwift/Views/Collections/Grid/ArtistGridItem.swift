@@ -7,17 +7,16 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "ArtistGridItem")
 
 struct ArtistGridItem: View {
-	let artist: Artist
-	let session: Session
+	let artist: MediaArtist
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
 	@GridItemWidth private var itemSize
 	
@@ -27,7 +26,7 @@ struct ArtistGridItem: View {
 
 	var body: some View {
 		VStack {
-			GridArtwork(url: artist.pictureUrl(session: session, resolution: 320), title: artist.name, size: itemSize, placeholderLineLimit: 5)
+			GridArtwork(url: browser.artworkURL(artist.artwork, size: 320), title: artist.name, size: itemSize, placeholderLineLimit: 5)
 			Text(artist.name)
 				.lineLimit(1)
 				.frame(width: itemSize)
@@ -35,18 +34,18 @@ struct ArtistGridItem: View {
 		.selectableGridItem(key: artist.collectionKey, isOpen: isInHierarchy, open: open, play: play)
 		.help(artist.name)
 		.contextMenu {
-			ArtistContextMenu(artist: artist, session: session, player: player)
+			ArtistContextMenu(artist: artist, player: player)
 		}
 	}
 
 	private func open(scrollsToTarget: Bool) {
 		logger.debug("First Click. \(artist.name)")
-		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID, scrollsToTarget: scrollsToTarget)
+		viewState.navigate(to: [.artist(artist)], from: columnID, scrollsToTarget: scrollsToTarget)
 	}
 	
 	private func play() {
 		logger.debug("\(artist.name)")
 		player.add(artist: artist, .now)
-		viewState.navigate(to: [.artist(id: artist.id, artist: artist)], openFirstTrackAsNowPlaying: true, from: columnID)
+		viewState.navigate(to: [.artist(artist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

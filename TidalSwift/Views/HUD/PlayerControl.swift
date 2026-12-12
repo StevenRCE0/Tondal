@@ -1,10 +1,4 @@
-//
-//  PlayerControl.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct PlayerControlModifier: ViewModifier {
     static let size: CGFloat = 28

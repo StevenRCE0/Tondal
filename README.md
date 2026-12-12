@@ -1,8 +1,10 @@
-<img src="README.assets/Icon.png" alt="Tondal icon" width="128">
+<img src="docs/assets/icon.png" alt="Tondal icon" width="128">
 
 # Tondal
 
 **Native music software for macOS — built for serious listening and free expedition across streaming services.**
+
+Download Tondal at **[tondal.rcex.live](https://tondal.rcex.live)**.
 
 > [!NOTE]
 > **Shoutouts & Roots**
@@ -103,3 +105,5 @@ Xcode resolves Swift Package Manager dependencies automatically, including Tonda
 ## License
 
 Tondal is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Tondal is its own app, but it shares some code with [TidalSwift](https://github.com/melgu/TidalSwift) by Melvin Gundlach, which is also licensed under GPLv3. Source files that contain his code keep his copyright notice.

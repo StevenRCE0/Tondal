@@ -1,25 +1,19 @@
-//
-//  Sidebar.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 private enum SidebarSelection: Hashable {
     case view(ViewType)
-    case playlist(String)
+    case playlist(MediaID)
 }
 
 struct TopView: View {
     @Binding var selection: ViewType?
 
-    let session: Session
     let player: Player
 
     @Environment(ViewState.self) private var viewState
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(LibraryState.self) private var library
+    @Environment(AccountBrowser.self) private var browser
 
     @State private var sidebarIconCenterX: CGFloat?
     @AppStorage("SidebarPlaylistsExpanded") private var isPlaylistsExpanded = true
@@ -27,8 +21,8 @@ struct TopView: View {
     private var sidebarSelection: Binding<SidebarSelection?> {
         Binding(
             get: {
-                if let root = viewState.stack.first, root.viewType == .playlist, let uuid = root.playlist?.uuid {
-                    return .playlist(uuid)
+                if let root = viewState.stack.first, root.viewType == .playlist, let id = root.playlist?.id {
+                    return .playlist(id)
                 }
                 return selection.map(SidebarSelection.view)
             },
@@ -36,8 +30,8 @@ struct TopView: View {
                 switch newValue {
                 case let .view(viewType):
                     selection = viewType
-                case let .playlist(uuid):
-                    if let playlist = library.playlists.first(where: { $0.uuid == uuid }) {
+                case let .playlist(id):
+                    if let playlist = library.playlists.first(where: { $0.id == id }) {
                         open(playlist)
                     }
                 case nil:
@@ -58,16 +52,24 @@ struct TopView: View {
                 .padding(.horizontal, Sidebar.horizontalPadding)
                 .zIndex(10)
             List(selection: sidebarSelection) {
-                Section(header: Text("News")) {
-                    row("New Releases", systemImage: "sparkles", viewType: .newReleases)
-                    row("My Mixes", systemImage: "square.stack", viewType: .myMixes)
+                if browser.supports(.newReleases) || browser.supports(.mixes) {
+                    Section(header: Text("News")) {
+                        if browser.supports(.newReleases) {
+                            row("New Releases", systemImage: "sparkles", viewType: .newReleases)
+                        }
+                        if browser.supports(.mixes) {
+                            row("My Mixes", systemImage: "square.stack", viewType: .myMixes)
+                        }
+                    }
                 }
                 Section(header: Text("Library")) {
                     row("Albums", systemImage: "opticaldisc", viewType: .libraryAlbums)
                     row("Artists", systemImage: "mic", viewType: .libraryArtists)
                     row("Playlists", systemImage: "music.note.list", viewType: .libraryPlaylists)
                     row("Tracks", systemImage: "music.note", viewType: .libraryTracks)
-                    row("Videos", systemImage: "film", viewType: .libraryVideos)
+                    if browser.supports(.videos) {
+                        row("Videos", systemImage: "film", viewType: .libraryVideos)
+                    }
                 }
                 if !library.playlists.isEmpty {
                     Section("Playlists", isExpanded: $isPlaylistsExpanded) {
@@ -78,6 +80,7 @@ struct TopView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollEdgeDivider()
         }
         .toolbar {
             if viewState.canSnapBack {
@@ -93,17 +96,17 @@ struct TopView: View {
         }
     }
 
-    private func playlistRow(_ playlist: Playlist) -> some View {
+    private func playlistRow(_ playlist: MediaPlaylist) -> some View {
         SidebarRow(title: playlist.title, systemImage: "music.note.list", iconCenterX: $sidebarIconCenterX)
-            .tag(SidebarSelection.playlist(playlist.uuid))
+            .tag(SidebarSelection.playlist(playlist.id))
             .help(playlist.title)
             .contextMenu {
-                PlaylistContextMenu(playlist: playlist, session: session, player: player)
+                PlaylistContextMenu(playlist: playlist, player: player)
             }
     }
 
-    private func open(_ playlist: Playlist) {
-        guard viewState.stack.first?.playlist?.uuid != playlist.uuid else { return }
+    private func open(_ playlist: MediaPlaylist) {
+        guard viewState.stack.first?.playlist?.id != playlist.id else { return }
         Task {
             viewState.clearStack()
             viewState.push(view: TidalSwiftView(viewType: .playlist, playlist: playlist))

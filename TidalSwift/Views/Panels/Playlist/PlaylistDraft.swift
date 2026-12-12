@@ -1,8 +1,3 @@
-//
-//  PlaylistDraft.swift
-//  TidalSwift
-//
-
 import OSLog
 import TidalSwiftLib
 
@@ -12,12 +7,19 @@ struct PlaylistDraft: Equatable {
 	var title: String
 	var description: String
 	var isPublic: Bool
-	var items: [PlaylistItem]
+	var items: [MediaPlaylistEntry]
 
-	init(playlist: Playlist, items: [PlaylistItem]) {
+	init() {
+		title = ""
+		description = ""
+		isPublic = false
+		items = []
+	}
+
+	init(playlist: MediaPlaylist, items: [MediaPlaylistEntry]) {
 		title = playlist.title
 		description = playlist.description ?? ""
-		isPublic = playlist.publicPlaylist
+		isPublic = playlist.isPublic
 		self.items = items
 	}
 
@@ -25,38 +27,39 @@ struct PlaylistDraft: Equatable {
 		title.trimmingCharacters(in: .whitespacesAndNewlines)
 	}
 
-	func renames(_ playlist: Playlist) -> Bool {
+	func renames(_ playlist: MediaPlaylist) -> Bool {
 		trimmedTitle != playlist.title
 	}
 
-	func changesVisibility(of playlist: Playlist) -> Bool {
-		isPublic != playlist.publicPlaylist
+	func changesVisibility(of playlist: MediaPlaylist) -> Bool {
+		isPublic != playlist.isPublic
 	}
 
-	func apply(to playlist: Playlist, originalItems: [PlaylistItem], with editing: PlaylistEditing) async -> Bool {
-		let uuid = playlist.uuid
+	/// - Parameter session: Tidal's, which also sets the visibility. Other providers have none.
+	func apply(to playlist: MediaPlaylist, originalItems: [MediaPlaylistEntry], service: any StreamingService, session: Session?) async -> Bool {
+		let id = playlist.id
 		var succeeded = true
 
 		if renames(playlist) || description != (playlist.description ?? "") {
 			logger.debug("Edit details of \(playlist.title)")
-			succeeded = await editing.edit(playlistId: uuid, title: trimmedTitle, description: description) && succeeded
+			succeeded = (try? await service.editPlaylist(id, title: trimmedTitle, description: description)) != nil && succeeded
 		}
-		if changesVisibility(of: playlist) {
-			succeeded = await editing.setPublic(isPublic, playlistId: uuid) && succeeded
+		if let session, changesVisibility(of: playlist) {
+			succeeded = await session.playlistEditing.setPublic(isPublic, playlistId: id.value) && succeeded
 		}
 
 		let keptIds = Set(items.map(\.id))
 		let removed = originalItems.filter { !keptIds.contains($0.id) }
 		if !removed.isEmpty {
 			logger.debug("Remove \(removed.count) items from \(playlist.title)")
-			succeeded = await editing.remove(removed, from: uuid) && succeeded
+			succeeded = (try? await service.removeEntries(removed.map(\.id), from: id)) != nil && succeeded
 		}
 
 		let remaining = originalItems.filter { keptIds.contains($0.id) }
 		let inOrder = zip(remaining, items).prefix { $0.id == $1.id }.count
 		if inOrder < items.count {
 			logger.debug("Move \(items.count - inOrder) items in \(playlist.title)")
-			succeeded = await editing.move(Array(items[inOrder...]), before: nil, in: uuid) && succeeded
+			succeeded = (try? await service.moveEntriesToEnd(items[inOrder...].map(\.id), in: id)) != nil && succeeded
 		}
 		return succeeded
 	}

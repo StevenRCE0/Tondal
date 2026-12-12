@@ -1,10 +1,3 @@
-//
-//  AudioDeviceManager.swift
-//  TidalSwift
-//
-//  Created by Antigravity on 08.12.26.
-//
-
 import Foundation
 import OSLog
 #if canImport(AppKit)
@@ -162,11 +155,6 @@ final class AudioDeviceManager {
 		}
 	}
 	
-	func useSystemDefault() {
-		releaseHogMode()
-		selectedDeviceUID = nil
-	}
-	
 	@ObservationIgnored private var refreshTask: Task<Void, Never>?
 	
 	func refreshDevices() {
@@ -296,6 +284,34 @@ final class AudioDeviceManager {
 			}
 			let size = UInt32(MemoryLayout<Float32>.size)
 			if AudioObjectSetPropertyData(device.id, &address, 0, nil, size, &value) == noErr {
+				didSet = true
+			}
+		}
+		return didSet
+		#else
+		return false
+		#endif
+	}
+	
+	/// Sets the active device's output mute, which leaves its volume as it is. Returns false if the device has no settable mute.
+	@discardableResult
+	func setHardwareMute(_ muted: Bool) -> Bool {
+		#if canImport(AppKit)
+		guard let device = activeDevice else { return false }
+		var value: UInt32 = muted ? 1 : 0
+		var didSet = false
+		for element in [kAudioObjectPropertyElementMain, 1, 2] {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioDevicePropertyMute,
+				mScope: kAudioDevicePropertyScopeOutput,
+				mElement: element
+			)
+			var settable: DarwinBoolean = false
+			guard AudioObjectHasProperty(device.id, &address),
+				  AudioObjectIsPropertySettable(device.id, &address, &settable) == noErr, settable.boolValue else {
+				continue
+			}
+			if AudioObjectSetPropertyData(device.id, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr {
 				didSet = true
 			}
 		}

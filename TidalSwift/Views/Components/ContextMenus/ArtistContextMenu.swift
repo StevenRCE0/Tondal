@@ -1,26 +1,17 @@
-//
-//  ArtistContextMenu.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 01.08.20.
-//  Copyright © 2020 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct ArtistContextMenu: View {
-	let artist: Artist
-	let session: Session
+	let artist: MediaArtist
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.collectionSelection) private var selection
 	
 	var body: some View {
-		if let batch = selection?.batch(of: Artist.self, including: artist.collectionKey) {
+		if let batch = selection?.batch(of: MediaArtist.self, including: artist.collectionKey) {
 			ArtistBatchMenu(artists: batch, player: player)
 		} else {
 			itemMenu
@@ -31,35 +22,41 @@ struct ArtistContextMenu: View {
 	private var itemMenu: some View {
 		QueueButtons { player.add(artist: artist, $0) }
 		Divider()
-		if !library.contains(artist: artist) {
+		if library.isEditable, !library.contains(artist.id) {
 			Button("Add to Library") {
 				library.add(artist: artist)
 			}
 			Divider()
 		}
-		Button("Download all Albums") {
-			Task {
-				guard let albums = await session.artistAlbums(artistId: artist.id) else { return }
-				for album in albums where !offline.isAlbumOffline(album: album) {
-					await offline.add(album: album)
+		if let offline {
+			Button("Download all Albums") {
+				Task {
+					guard let albums = try? await browser.service.artistAlbums(artist.id, filter: .albums) else { return }
+					for album in albums where !offline.isOffline(album: album.id) {
+						await offline.add(album: album.id)
+					}
 				}
 			}
+			Divider()
 		}
-		Divider()
-		RadioButton(player: player) { await artist.radio(session: session) }
-		ShowImageButton("Picture", url: artist.pictureUrl(session: session, resolution: 750), windowTitle: artist.name)
+		if browser.supports(.radio) {
+			RadioButton(player: player) { try? await browser.service.radio(for: artist.id) }
+		}
+		ShowImageButton("Picture", url: browser.artworkURL(artist.artwork, size: 750), windowTitle: artist.name)
 		#if canImport(AppKit)
-		Button("Bio") {
-			let controller = ResizableWindowControllerFactory.create(rootView:
-				ArtistBioView(session: session, artist: artist)
-					.environment(viewState)
-			)
-			controller.window?.title = "Bio – \(artist.name)"
-			controller.showWindow(nil)
+		if browser.supports(.artistBios) {
+			Button("Bio") {
+				let controller = ResizableWindowControllerFactory.create(rootView:
+					ArtistBioView(service: browser.service, artist: artist)
+						.environment(viewState)
+				)
+				controller.window?.title = "Bio – \(artist.name)"
+				controller.showWindow(nil)
+			}
 		}
 		#endif
-		CopyURLButton(url: artist.url)
-		if library.contains(artist: artist) {
+		CopyURLButton(url: artist.webURL)
+		if library.isEditable, library.contains(artist.id) {
 			Divider()
 			RemovalButton.library(artist.name) {
 				library.remove(artist: artist)
@@ -69,7 +66,7 @@ struct ArtistContextMenu: View {
 }
 
 struct ArtistBatchMenu: View {
-	let artists: [Artist]
+	let artists: [MediaArtist]
 	let player: Player
 	
 	@Environment(LibraryState.self) private var library
@@ -79,14 +76,16 @@ struct ArtistBatchMenu: View {
 			QueueButtons { player.add(artists: artists, $0) }
 		}
 		Divider()
-		LibraryButtons(
-			adding: artists.filter { !library.contains(artist: $0) },
-			add: library.add(artist:)
-		)
-		RemovalButtons(
-			kind: "Artists",
-			removeFromLibrary: artists.filter { library.contains(artist: $0) }
-				.action(library.remove(artist:))
-		)
+		if library.isEditable {
+			LibraryButtons(
+				adding: artists.filter { !library.contains($0.id) },
+				add: library.add(artist:)
+			)
+			RemovalButtons(
+				kind: "Artists",
+				removeFromLibrary: artists.filter { library.contains($0.id) }
+					.action(library.remove(artist:))
+			)
+		}
 	}
 }

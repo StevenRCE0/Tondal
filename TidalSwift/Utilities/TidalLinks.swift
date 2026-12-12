@@ -24,17 +24,17 @@ extension ViewState {
 	var currentShareUrl: URL? {
 		switch stack.last?.viewType {
 		case .artist:
-			stack.last?.artist?.url?.tidalShareUrl
+			stack.last?.artist?.webURL?.tidalShareUrl
 		case .album:
-			stack.last?.album?.url?.tidalShareUrl
+			stack.last?.album?.webURL?.tidalShareUrl
 		case .playlist:
-			stack.last?.playlist?.url.tidalShareUrl
+			stack.last?.playlist?.webURL?.tidalShareUrl
 		default:
 			nil
 		}
 	}
 	
-	/// Opens the view for a link. Tracks open their album, videos play in a window of their own.
+	/// Opens the view for a link. Tracks open their album, videos play in a window of their own. Only a Tidal account's window opens Tidal's links.
 	func open(_ link: TidalLink) {
 		Task {
 			if await !push(link) {
@@ -49,18 +49,25 @@ extension ViewState {
 	private func push(_ link: TidalLink) async -> Bool {
 		switch link {
 		case .track(let id):
-			guard let track = await session.track(trackId: id) else { return false }
-			navigate(to: [.album(id: track.album.id, album: track.album), .track(track)])
+			guard let track = try? await service.track(.tidal(.track, id)) else { return false }
+			if let album = track.album {
+				navigate(to: [.album(album), .track(track)])
+			} else {
+				navigate(to: [.track(track)])
+			}
 		case .album(let id):
-			navigate(to: [.album(id: id)])
+			guard service.providerID == .tidal else { return false }
+			navigate(to: [.album(id: .tidal(.album, id))])
 		case .artist(let id):
-			navigate(to: [.artist(id: id)])
+			guard service.providerID == .tidal else { return false }
+			navigate(to: [.artist(id: .tidal(.artist, id))])
 		case .playlist(let uuid):
-			navigate(to: [.playlist(uuid: uuid)])
+			guard service.providerID == .tidal else { return false }
+			navigate(to: [.playlist(id: .tidal(.playlist, uuid))])
 		case .video(let id):
 			#if canImport(AppKit)
 			// There's no view for a single video, so it plays like on a double click
-			guard let video = await session.video(videoId: id) else { return false }
+			guard let video = try? await service.video(.tidal(.video, id)) else { return false }
 			return await player.play(video: video)
 			#else
 			return false

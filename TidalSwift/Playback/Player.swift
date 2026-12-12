@@ -13,11 +13,24 @@ import OSLog
 
 private let logger = Logger(category: "Player")
 
+/// What the player plays for: the account whose window last changed the queue
+struct PlaybackContext {
+	let accountID: StreamingAccount.ID
+	/// Only for Tidal accounts
+	let session: Session?
+	let streaming: StreamingServiceRegistry
+	/// Only for Tidal accounts
+	let offline: Offline?
+}
+
+/// The one player of the app, which all windows share. It plays for one account at a time, see ``ownerAccountID``.
 @Observable
 class Player {
-	private let session: Session
-	private let streaming: StreamingServiceRegistry
-	private let offline: Offline
+	@ObservationIgnored private var context: PlaybackContext?
+	/// The account the queue belongs to. Other accounts' windows show that it plays, and take the player over when they change the queue.
+	private(set) var ownerAccountID: StreamingAccount.ID?
+	/// The account whose window the user acts in, asked when the queue changes
+	@ObservationIgnored var actingContext: () -> PlaybackContext? = { nil }
 	private var autoplayAfterAddNow: Bool
 	
 	private let avPlayer = AVPlayer()
@@ -30,7 +43,7 @@ class Player {
 	@ObservationIgnored private var exclusiveTransitionTask: Task<Void, Never>?
 	@ObservationIgnored private var currentOfflineFileURL: URL?
 	@ObservationIgnored private var currentPlaybackSource: PlaybackSource?
-	@ObservationIgnored private var currentLoadedTrack: Track?
+	@ObservationIgnored private var currentLoadedTrack: MediaTrack?
 	#endif
 	public let playbackInfo = PlaybackInfo()
 	public let queueInfo = QueueInfo()
@@ -41,13 +54,14 @@ class Player {
 	@ObservationIgnored private var lyricsTimeObserverToken: Any?
 	@ObservationIgnored private var lyricsLineTimes: [Double] = []
 	/// The track whose lyrics are followed, and the view that asked for it
-	@ObservationIgnored private var lyricsTrackID: Int?
+	@ObservationIgnored private var lyricsTrackID: MediaID?
 	@ObservationIgnored private var lyricsOwner: UUID?
 	/// The track the player item plays, which lags behind the queue while its stream loads
-	@ObservationIgnored private var currentItemTrackID: Int?
+	@ObservationIgnored private var currentItemTrackID: MediaID?
 	
-	@ObservationIgnored private var previousValue: Float = 1.0
 	@ObservationIgnored private var hardwareVolumePollTask: Task<Void, Never>?
+	/// Whether Direct Mode muted the device through its own mute switch, which unmuting clears again
+	@ObservationIgnored private var hasMutedDevice = false
 	/// When the app last set the hardware volume, whose read back can differ slightly while the slider is dragged
 	@ObservationIgnored private var lastHardwareVolumeWrite: ContinuousClock.Instant?
 	@ObservationIgnored private var failedItems = 0
@@ -67,15 +81,12 @@ class Player {
 	private(set) var nextAudioQuality: AudioQuality
 	private(set) var preferDolbyAtmos: Bool
 	
-	init(session: Session, streaming: StreamingServiceRegistry, offline: Offline, audioQuality: AudioQuality, preferDolbyAtmos: Bool = false, autoplayAfterAddNow: Bool = true) {
-		self.session = session
-		self.streaming = streaming
-		self.offline = offline
+	init(audioQuality: AudioQuality, preferDolbyAtmos: Bool = false, autoplayAfterAddNow: Bool = true) {
 		self.currentAudioQuality = audioQuality
 		self.nextAudioQuality = audioQuality
 		self.preferDolbyAtmos = preferDolbyAtmos
 		self.autoplayAfterAddNow = autoplayAfterAddNow
-		self.nowPlaying = NowPlaying(session: session)
+		self.nowPlaying = NowPlaying()
 		
 		timeObserverToken = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: nil) { [weak self] _ in
 			if let self {
@@ -100,7 +111,8 @@ class Player {
 			}
 		}
 		
-		playbackInfo.onVolumeChange = { [weak self] in self?.setVolume(to: $0, unmutingDevice: true) }
+		playbackInfo.onVolumeChange = { [weak self] in self?.volumeChanged(to: $0) }
+		playbackInfo.onMuteChange = { [weak self] _ in self?.applyVolume(unmutingDevice: true) }
 		playbackInfo.onShuffleChange = { [weak self] in self?.shuffle(enabled: $0) }
 		
 		#if os(macOS)
@@ -179,7 +191,7 @@ class Player {
 	
 	/// Highlights the line of the current track's synced lyrics that is sung, while the lyrics are visible.
 	/// `owner` identifies the view, so one that disappears after another took over doesn't stop it.
-	func followLyrics(ofTrack trackID: Int, lineTimes: [Double], owner: UUID) {
+	func followLyrics(ofTrack trackID: MediaID, lineTimes: [Double], owner: UUID) {
 		guard queueInfo.currentItem?.id == trackID, !lineTimes.isEmpty else {
 			stopFollowingLyrics(owner: owner)
 			return
@@ -383,15 +395,20 @@ class Player {
 	#if canImport(AppKit)
 	/// Opens a video in a window of its own and pauses the music. Returns false if it can't be played.
 	@discardableResult
-	func play(video: Video) async -> Bool {
+	func play(video: MediaVideo) async -> Bool {
 		logger.debug("Play Video: \(video.title)")
-		guard let url = await offline.playbackUrl(for: video) else {
+		claimForActingAccount()
+		var url = await context?.offline?.url(forVideo: video.id)
+		if url == nil, let service = context?.streaming.service(owning: video.id) {
+			url = try? await service.videoURL(for: video.id)
+		}
+		guard let url else {
 			logger.error("No URL to play video \(video.id)")
 			return false
 		}
 		pause()
 		let controller = VideoPlayerController(videoUrl: url, volume: playbackInfo.volume)
-		controller.window?.title = "\(video.title) - \(video.artists.formArtistString())"
+		controller.window?.title = "\(video.title) - \(video.artists.map(\.name).joined(separator: ", "))"
 		controller.showWindow(nil)
 		return true
 	}
@@ -498,7 +515,7 @@ class Player {
 		nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
 	}
 	
-	private func avSetItem(from track: Track) {
+	private func avSetItem(from track: MediaTrack) {
 		itemLoadID += 1
 		let loadID = itemLoadID
 		avPlayer.pause()
@@ -524,14 +541,14 @@ class Player {
 		playbackInfo.seekable = false
 		// The previous track's position would otherwise stay up while the new one loads
 		playbackInfo.fraction = 0
-		playbackInfo.playbackTimeInfo = "0:00 / \(secondsToHoursMinutesSecondsString(seconds: track.duration))"
+		playbackInfo.playbackTimeInfo = "0:00 / \(secondsToHoursMinutesSecondsString(seconds: Int(track.duration.rounded())))"
 		updateLoading()
 		Task {
 			await avSetItemAsync(from: track, loadID: loadID)
 		}
 	}
 	
-	private func avSetItemAsync(from track: Track, loadID: Int) async {
+	private func avSetItemAsync(from track: MediaTrack, loadID: Int) async {
 //		print("avSetItem(): \(track.title)")
 		guard loadID == itemLoadID else {
 			return
@@ -563,7 +580,7 @@ class Player {
 		var streamFormat = StreamFormat()
 		var resolvedOfflineURL: URL?
 		var resolvedPlaybackSource: PlaybackSource?
-		if let offlineStream = await offline.stream(for: track) {
+		if let offlineStream = await context?.offline?.stream(forTrack: track.id) {
 			resolvedOfflineURL = offlineStream.url
 			asset = AVURLAsset(url: offlineStream.url, options: assetOptions)
 			isDolbyAtmos = offlineStream.isDolbyAtmos
@@ -571,18 +588,23 @@ class Player {
 			streamFormat = await Self.audioFormat(of: asset)
 			logger.debug("Play \(track.title) from offline URL\(offlineStream.isDolbyAtmos ? " (Dolby Atmos)" : ""): \(offlineStream.url)")
 		} else {
-			if let stream = try? await streaming.tidal.playbackSource(for: track, quality: AudioQualityTier(nextAudioQuality), preferSpatialAudio: preferDolbyAtmos) {
+			if let stream = await playbackSource(for: track) {
 				resolvedPlaybackSource = stream
 				// DASH streams only play through the asset the library makes
 				asset = stream.makeAsset(assetOptions)
 				isDolbyAtmos = stream.isSpatialAudio
 				streamQuality = stream.deliveredQuality.map { AudioQuality($0) }
-				streamFormat = StreamFormat(
-					sampleRate: stream.sampleRate,
-					bitDepth: stream.bitDepth,
-					codec: stream.isSpatialAudio ? "Dolby Atmos" : (stream.pathExtension == "flac" ? "FLAC" : "AAC")
-				)
-				logger.debug("Play \(track.title) from online URL\(stream.isSpatialAudio ? " (Dolby Atmos)" : ""): \(stream.url)")
+				if stream.url.isFileURL {
+					// A provider's local file, like a song of the Music library, whose header is read right away
+					streamFormat = await Self.audioFormat(of: asset)
+				} else {
+					streamFormat = StreamFormat(
+						sampleRate: stream.sampleRate,
+						bitDepth: stream.bitDepth,
+						codec: stream.isSpatialAudio ? "Dolby Atmos" : (stream.pathExtension == "flac" ? "FLAC" : "AAC")
+					)
+				}
+				logger.debug("Play \(track.title) from \(stream.url.isFileURL ? "file" : "online") URL\(stream.isSpatialAudio ? " (Dolby Atmos)" : ""): \(stream.url)")
 			} else {
 				guard loadID == itemLoadID else {
 					return
@@ -653,6 +675,9 @@ class Player {
 		let item = AVPlayerItem(asset: asset)
 		NotificationCenter.default.addObserver(self, selector: #selector(self.playerDidFinishPlaying(sender:)), name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: item)
 		avPlayer.replaceCurrentItem(with: item)
+		#if canImport(AppKit)
+		Task { await TrackpadBass.shared.attach(to: item) }
+		#endif
 		currentItemTrackID = track.id
 		// The time starts over, which the periodic observer only notices a second later
 		if lyricsTrackID == track.id {
@@ -662,12 +687,33 @@ class Player {
 		updateLoading()
 		observeReadiness(of: item)
 		
-		nowPlaying.update(track: track)
+		nowPlaying.update(track: track, artworkURL: artworkURL(for: track))
 		if playbackInfo.playing {
 			play()
 		} else {
 			nowPlaying.update(playing: false, elapsed: 0)
 		}
+	}
+	
+	/// Resolves the track's stream through the service that owns it
+	private func playbackSource(for track: MediaTrack, quality: AudioQuality? = nil) async -> PlaybackSource? {
+		guard let service = context?.streaming.service(owning: track.id) else { return nil }
+		do {
+			return try await service.playbackSource(
+				for: track.id,
+				quality: AudioQualityTier(quality ?? nextAudioQuality),
+				preferSpatialAudio: preferDolbyAtmos && service.supports(.spatialAudio)
+			)
+		} catch {
+			logger.error("No stream for \(track.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+			return nil
+		}
+	}
+	
+	/// The track's cover for the system's Now Playing info
+	private func artworkURL(for track: MediaTrack) -> URL? {
+		guard let artwork = track.album?.artwork else { return nil }
+		return context?.streaming.service(owning: track.id)?.artworkURL(for: artwork, size: 640)
 	}
 	
 	// The duration, and with it seeking, is only available once the item is ready
@@ -701,7 +747,10 @@ class Player {
 				return
 			}
 			format.sampleRate = detected.sampleRate
-			format.bitDepth = format.bitDepth ?? detected.bitDepth
+			if format.bitDepth == nil {
+				format.bitDepth = detected.bitDepth
+				format.isFloat = detected.isFloat
+			}
 			format.codec = format.codec ?? detected.codec
 			currentStreamFormat = format
 		}
@@ -730,10 +779,12 @@ class Player {
 		var sampleRate: Double?
 		/// Nil for lossy formats, or if it isn't known
 		var bitDepth: Int?
+		/// Whether the samples are floating point, which only uncompressed PCM can be
+		var isFloat = false
 		/// Like FLAC or AAC
 		var codec: String?
 		/// The track the format belongs to
-		var trackID: Int?
+		var trackID: MediaID?
 	}
 	
 	nonisolated private static func audioFormat(of asset: AVAsset) async -> StreamFormat {
@@ -777,6 +828,7 @@ class Player {
 		}
 		if asbd.mBitsPerChannel > 0 {
 			format.bitDepth = Int(asbd.mBitsPerChannel)
+			format.isFloat = asbd.mFormatID == kAudioFormatLinearPCM && (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
 		} else if asbd.mFormatID == kAudioFormatFLAC || asbd.mFormatID == kAudioFormatAppleLossless {
 			// Compressed formats have no bits per channel, but lossless ones put the source's bit depth in the flags
 			switch asbd.mFormatFlags {
@@ -836,75 +888,46 @@ class Player {
 		next()
 	}
 	
+	/// Plays for `context` from now on
+	func bind(to context: PlaybackContext) {
+		self.context = context
+		ownerAccountID = context.accountID
+	}
+	
+	/// Stops and forgets the queue if it belongs to `accountID`, e.g. as the account is removed
+	func release(_ accountID: StreamingAccount.ID) {
+		guard ownerAccountID == accountID else { return }
+		clearQueue()
+		queueInfo.history.removeAll()
+		context = nil
+		ownerAccountID = nil
+	}
+	
+	/// Hands the player to `context`'s account. The queue of another account doesn't carry over, as its items only play with that account.
+	func claim(for context: PlaybackContext) {
+		guard context.accountID != ownerAccountID else { return }
+		if ownerAccountID != nil {
+			clearQueue()
+			queueInfo.history.removeAll()
+		}
+		bind(to: context)
+	}
+	
+	/// Hands the player to the account whose window acts
+	private func claimForActingAccount() {
+		if let acting = actingContext() {
+			claim(for: acting)
+		}
+	}
+	
 	/// Adds the tracks the lists load, in their order and at once, so Now plays the first and Next keeps their order
-	private func add(trackLists: [() async -> [Track]?], _ when: When) {
+	private func add(trackLists: [() async -> [MediaTrack]?], _ when: When) {
 		Task {
-			var tracks: [Track] = []
+			var tracks: [MediaTrack] = []
 			for trackList in trackLists {
 				tracks += await trackList() ?? []
 			}
 			if !tracks.isEmpty {
-				add(tracks: tracks, when)
-			}
-		}
-	}
-	
-	/// Adds the tracks of the playlists, in their order
-	func add(playlists: [Playlist], _ when: When) {
-		add(trackLists: playlists.map { playlist in
-			{
-				if let tracks = await self.session.playlistItems(playlistId: playlist.uuid)?.compactMap(\.track) {
-					return tracks
-				}
-				return await self.offline.getTracks(for: playlist)
-			}
-		}, when)
-	}
-	
-	
-	func add(playlist: Playlist, _ when: When) {
-		Task {
-			// Videos are left out, as they open in a window of their own. The track list would have their "Audio from video" track instead.
-			let apiTracks = await session.playlistItems(playlistId: playlist.uuid)?.compactMap(\.track)
-			let offlineTracks = await offline.getTracks(for: playlist)
-			if let tracks = apiTracks ?? offlineTracks {
-				add(tracks: tracks, when)
-			}
-		}
-	}
-	
-	/// Adds the tracks of the albums, in their order
-	func add(albums: [Album], _ when: When) {
-		add(trackLists: albums.map { album in
-			{
-				if let tracks = await self.session.albumTracks(albumId: album.id) {
-					return tracks
-				}
-				return await self.offline.getTracks(for: album)
-			}
-		}, when)
-	}
-	
-	/// Adds the top tracks of the artists, in their order
-	func add(artists: [Artist], _ when: When) {
-		add(trackLists: artists.map { artist in
-			{ await self.session.artistTopTracks(artistId: artist.id) }
-		}, when)
-	}
-	
-	/// Adds the tracks of the mixes, in their order
-	func add(mixes: [MixesItem], _ when: When) {
-		add(trackLists: mixes.map { mix in
-			{ await self.session.mixPlaylistTracks(mixId: mix.id) }
-		}, when)
-	}
-	
-	
-	func add(album: Album, _ when: When) {
-		Task {
-			let apiTracks = await session.albumTracks(albumId: album.id)
-			let offlineTracks = await offline.getTracks(for: album)
-			if let tracks = apiTracks ?? offlineTracks {
 				add(tracks: tracks, when)
 			} else if when == .now {
 				clearQueue()
@@ -912,15 +935,70 @@ class Player {
 		}
 	}
 	
-	func add(artist: Artist, _ when: When) {
-		Task {
-			if let tracks = await session.artistTopTracks(artistId: artist.id) {
-				add(tracks: tracks, when)
-			}
-		}
+	/// The service of the account the player plays for, which owns the items its window shows
+	private var service: (any StreamingService)? {
+		context.flatMap { $0.streaming.services.first }
 	}
 	
-	func add(track: Track, _ when: When) {
+	/// Adds the tracks of the playlists, in their order. Videos are left out, as they open in a window of their own.
+	func add(playlists: [MediaPlaylist], _ when: When) {
+		claimForActingAccount()
+		guard let context, let service else { return }
+		add(trackLists: playlists.map { playlist in
+			{
+				if let items = try? await service.playlistItems(playlist.id) {
+					return items.compactMap(\.item.track)
+				}
+				return await context.offline?.getItems(forPlaylist: playlist.id)?.compactMap(\.item.track)
+			}
+		}, when)
+	}
+	
+	func add(playlist: MediaPlaylist, _ when: When) {
+		add(playlists: [playlist], when)
+	}
+	
+	/// Adds the tracks of the albums, in their order
+	func add(albums: [MediaAlbum], _ when: When) {
+		claimForActingAccount()
+		guard let context, let service else { return }
+		add(trackLists: albums.map { album in
+			{
+				if let tracks = try? await service.albumTracks(album.id) {
+					return tracks
+				}
+				return await context.offline?.getTracks(forAlbum: album.id)
+			}
+		}, when)
+	}
+	
+	func add(album: MediaAlbum, _ when: When) {
+		add(albums: [album], when)
+	}
+	
+	/// Adds the top tracks of the artists, in their order
+	func add(artists: [MediaArtist], _ when: When) {
+		claimForActingAccount()
+		guard let service else { return }
+		add(trackLists: artists.map { artist in
+			{ try? await service.artistTopTracks(artist.id) }
+		}, when)
+	}
+	
+	func add(artist: MediaArtist, _ when: When) {
+		add(artists: [artist], when)
+	}
+	
+	/// Adds the tracks of the mixes, in their order
+	func add(mixes: [MediaMix], _ when: When) {
+		claimForActingAccount()
+		guard let service else { return }
+		add(trackLists: mixes.map { mix in
+			{ try? await service.mixTracks(mix.id) }
+		}, when)
+	}
+	
+	func add(track: MediaTrack, _ when: When) {
 		add(tracks: [track], when)
 	}
 	
@@ -930,7 +1008,12 @@ class Player {
 		case last
 	}
 	
-	func add(tracks: [Track], _ when: When, playAt index: Int = 0) {
+	func add(tracks: [MediaTrack], _ when: When, playAt index: Int = 0) {
+		add(items: tracks, when, playAt: index)
+	}
+	
+	private func add(items tracks: [MediaTrack], _ when: When, playAt index: Int) {
+		claimForActingAccount()
 		let unavailableCount = tracks[0..<index].filter { !$0.isPlayable }.count
 		let newIndex = index - unavailableCount
 		logger.debug("New Index: \(newIndex), index: \(index), \(unavailableCount)")
@@ -947,7 +1030,7 @@ class Player {
 	}
 	
 	// playAt is only important when in Shuffle, so only items after the one at the index are shuffled.
-	private func addNow(tracks: [Track], playAt index: Int) {
+	private func addNow(tracks: [MediaTrack], playAt index: Int) {
 //		print("addNow(): \(tracks.count)")
 		if tracks.isEmpty {
 			return
@@ -970,7 +1053,7 @@ class Player {
 //		print("addNow() finished. Items in Queue: \(playbackInfo.queue.count)")
 	}
 	
-	private func addNext(tracks: [Track]) {
+	private func addNext(tracks: [MediaTrack]) {
 //		print("addNext(): \(tracks.count)")
 		if tracks.isEmpty {
 			return
@@ -994,7 +1077,7 @@ class Player {
 //		print("addNext() finished. Items in Queue: \(queueInfo.queue.count)")
 	}
 	
-	private func addLast(tracks: [Track]) {
+	private func addLast(tracks: [MediaTrack]) {
 //		print("addLast(): \(tracks.count)")
 		if tracks.isEmpty {
 			return
@@ -1112,18 +1195,48 @@ class Player {
 		return "\(currentTimeString) / \(totalTimeString)"
 	}
 	
-	/// - Parameter unmutingDevice: In Direct Mode, a volume above zero also clears the device's mute, as the keyboard's
+	/// The user set the volume: 0 mutes, anything above unmutes, and the level is never changed by muting
+	private func volumeChanged(to volume: Float) {
+		if volume == 0 {
+			if !playbackInfo.isMuted {
+				playbackInfo.isMuted = true
+				return
+			}
+		} else if playbackInfo.isMuted {
+			playbackInfo.isMuted = false
+			return
+		}
+		applyVolume(unmutingDevice: true)
+	}
+	
+	/// Puts the volume and mute where they play: AVPlayer, or in Direct Mode the device itself.
+	/// - Parameter unmutingDevice: In Direct Mode, an audible volume also clears the device's mute, as the keyboard's
 	///   volume keys do. Only for the user's own changes, not when the volume follows the device.
-	private func setVolume(to volume: Float, unmutingDevice: Bool) {
+	private func applyVolume(unmutingDevice: Bool) {
+		let volume = playbackInfo.volume
+		let isMuted = playbackInfo.isMuted
+		avPlayer.isMuted = isMuted
 		if audioDeviceManager.usesBitPerfectVolume {
 			// Any software gain below 1.0 rewrites every sample, so leave AVPlayer at unity
-			// and control loudness on the device itself (no-op on fixed-volume devices)
+			// and control loudness on the device itself (no-op on fixed-volume devices).
 			avPlayer.volume = 1.0
+			if isMuted {
+				// The device's own mute keeps its volume. Only a device without one goes to volume 0, which the slider keeps apart.
+				if audioDeviceManager.setHardwareMute(true) {
+					hasMutedDevice = true
+				} else if audioDeviceManager.setHardwareVolume(0) {
+					lastHardwareVolumeWrite = .now
+				}
+				return
+			}
 			if audioDeviceManager.setHardwareVolume(volume) {
 				lastHardwareVolumeWrite = .now
 			}
-			// macOS can't unmute a device Tondal holds in exclusive (hog) mode, so the slider has to
-			if unmutingDevice && volume > 0 {
+			if hasMutedDevice {
+				hasMutedDevice = false
+				audioDeviceManager.setHardwareMute(false)
+			} else if unmutingDevice && volume > 0 {
+				// macOS can't unmute a device Tondal holds in exclusive (hog) mode, so the slider has to
 				audioDeviceManager.unmuteHardware()
 			}
 		} else {
@@ -1132,14 +1245,12 @@ class Player {
 	}
 	
 	/// Re-applies the volume to the right place after Direct Mode or the output device changes.
-	/// In Direct Mode the slider adopts the device's current hardware level so loudness doesn't jump.
+	/// In Direct Mode the slider adopts the device's current hardware level so loudness doesn't jump, unless muted, when the device is silent on purpose.
 	func syncVolumeRouting() {
-		if audioDeviceManager.usesBitPerfectVolume, let hardwareVolume = audioDeviceManager.hardwareVolume() {
+		if audioDeviceManager.usesBitPerfectVolume, !playbackInfo.isMuted, let hardwareVolume = audioDeviceManager.hardwareVolume() {
 			playbackInfo.adoptDeviceVolume(hardwareVolume)
-			setVolume(to: hardwareVolume, unmutingDevice: false)
-		} else {
-			setVolume(to: playbackInfo.volume, unmutingDevice: false)
 		}
+		applyVolume(unmutingDevice: false)
 	}
 	
 	#if os(macOS)
@@ -1154,7 +1265,8 @@ class Player {
 	}
 	
 	private func adoptHardwareVolume() {
-		guard audioDeviceManager.usesBitPerfectVolume else {
+		// Muted, the device is silent on purpose, which isn't the volume
+		guard audioDeviceManager.usesBitPerfectVolume, !playbackInfo.isMuted else {
 			return
 		}
 		// Don't move the slider back while it's being dragged
@@ -1171,7 +1283,7 @@ class Player {
 	// MARK: - Low-Level CoreAudio HAL Exclusive Engine Helpers
 	
 	private func startExclusivePlayback(
-		track: Track,
+		track: MediaTrack,
 		offlineURL: URL?,
 		source: PlaybackSource?,
 		streamFormat: StreamFormat,
@@ -1183,12 +1295,15 @@ class Player {
 		let fileURL: URL
 		if let offlineURL {
 			fileURL = offlineURL
+		} else if let source, source.url.isFileURL {
+			fileURL = source.url
 		} else if let source {
 			let qualityKey = (currentStreamQuality ?? currentAudioQuality).rawValue
-			if let cached = exclusiveTrackCache.existingURL(for: track.id, qualityKey: qualityKey, pathExtension: source.pathExtension) {
+			let cacheID = Self.exclusiveCacheID(for: track)
+			if let cached = exclusiveTrackCache.existingURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension) {
 				fileURL = cached
 			} else {
-				let destURL = exclusiveTrackCache.fileURL(for: track.id, qualityKey: qualityKey, pathExtension: source.pathExtension)
+				let destURL = exclusiveTrackCache.fileURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension)
 				do {
 					try await source.download(destURL)
 					guard loadID == itemLoadID else { return false }
@@ -1236,9 +1351,7 @@ class Player {
 			if updatedFormat.sampleRate == nil {
 				updatedFormat.sampleRate = session.sampleRate
 			}
-			if updatedFormat.bitDepth == nil {
-				updatedFormat.bitDepth = session.bitDepth
-			}
+			// A lossy stream has no bit depth: the session's is the device's, not the track's
 			currentStreamFormat = updatedFormat
 			audioDeviceManager.updateExclusiveEngineState(
 				hogActive: exclusiveEngine.isHogActive,
@@ -1263,7 +1376,7 @@ class Player {
 				stopExclusiveTimePolling()
 			}
 			
-			nowPlaying.update(track: track)
+			nowPlaying.update(track: track, artworkURL: artworkURL(for: track))
 			nowPlaying.update(playing: enginePlaying, elapsed: exclusiveEngine.currentTimeSeconds)
 			prefetchNextTrackForExclusive()
 			if playbackInfo.playing && !enginePlaying {
@@ -1278,8 +1391,8 @@ class Player {
 				// A newer track's load owns the engine now, so leave its state alone
 				return false
 			}
-			// Only a file that can't be read is worth downloading again; a busy or refusing device isn't the file's fault
-			if offlineURL == nil, Self.isUnreadableFileError(error) {
+			// Only a file that can't be read is worth downloading again; a busy or refusing device isn't the file's fault. A provider's own local file stays.
+			if offlineURL == nil, source?.url.isFileURL != true, Self.isUnreadableFileError(error) {
 				try? FileManager.default.removeItem(at: fileURL)
 			}
 			logger.warning("CoreAudio HAL exclusive playback failed on \(device.name, privacy: .public), falling back to AVPlayer: \(error.localizedDescription, privacy: .public)")
@@ -1294,6 +1407,18 @@ class Player {
 			)
 			return false
 		}
+	}
+	
+	/// The exclusive cache's key: Tidal's track ID, else a hash of the item's ID that stays the same across launches
+	private static func exclusiveCacheID(for track: MediaTrack) -> Int {
+		if track.id.provider == .tidal, let id = Int(track.id.value) {
+			return id
+		}
+		var hash: UInt64 = 5381
+		for byte in track.id.description.utf8 {
+			hash = hash &* 33 &+ UInt64(byte)
+		}
+		return -Int(hash >> 2)
 	}
 	
 	private static func isUnreadableFileError(_ error: Error) -> Bool {
@@ -1446,6 +1571,7 @@ class Player {
 		let item = AVPlayerItem(asset: asset)
 		NotificationCenter.default.addObserver(self, selector: #selector(self.playerDidFinishPlaying(sender:)), name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: item)
 		avPlayer.replaceCurrentItem(with: item)
+		Task { await TrackpadBass.shared.attach(to: item) }
 		currentItemTrackID = track.id
 		isFetchingStream = false
 		updateLoading()
@@ -1465,7 +1591,7 @@ class Player {
 	
 	/// macOS can't unmute a device Tondal holds in exclusive (hog) mode, so playing does, unless Tondal's own volume is down
 	private func unmuteDeviceForExclusivePlayback() {
-		if playbackInfo.volume > 0 {
+		if !playbackInfo.isMuted && playbackInfo.volume > 0 {
 			audioDeviceManager.unmuteHardware()
 		}
 	}
@@ -1498,35 +1624,43 @@ class Player {
 		guard nextTrack.isPlayable else { return }
 		
 		let targetQuality = nextAudioQuality
-		let preferAtmos = preferDolbyAtmos
 		exclusivePrefetchTask = Task { [weak self] in
 			guard let self else { return }
 			// Give the current track's playback a moment before using network bandwidth
 			try? await Task.sleep(for: .seconds(1))
 			guard !Task.isCancelled else { return }
-			if await self.offline.stream(for: nextTrack) != nil {
+			if await self.context?.offline?.stream(forTrack: nextTrack.id) != nil {
 				return
 			}
-			guard let stream = try? await self.streaming.tidal.playbackSource(
-				for: nextTrack,
-				quality: AudioQualityTier(targetQuality),
-				preferSpatialAudio: preferAtmos
-			), !stream.isSpatialAudio, !Task.isCancelled else {
+			// A provider's local file plays as it is
+			guard let stream = await self.playbackSource(for: nextTrack, quality: targetQuality),
+				  !stream.url.isFileURL, !stream.isSpatialAudio, !Task.isCancelled else {
 				return
 			}
 			let qualityKey = (stream.deliveredQuality.map(AudioQuality.init) ?? targetQuality).rawValue
-			if self.exclusiveTrackCache.existingURL(for: nextTrack.id, qualityKey: qualityKey, pathExtension: stream.pathExtension) != nil {
+			let cacheID = Self.exclusiveCacheID(for: nextTrack)
+			if self.exclusiveTrackCache.existingURL(for: cacheID, qualityKey: qualityKey, pathExtension: stream.pathExtension) != nil {
 				return
 			}
-			let destURL = self.exclusiveTrackCache.fileURL(for: nextTrack.id, qualityKey: qualityKey, pathExtension: stream.pathExtension)
+			let destURL = self.exclusiveTrackCache.fileURL(for: cacheID, qualityKey: qualityKey, pathExtension: stream.pathExtension)
 			if (try? await stream.download(destURL)) != nil, !Task.isCancelled {
 				self.exclusiveTrackCache.markStored(destURL)
 				logger.debug("Prefetched next track for exclusive playback: \(nextTrack.title)")
 			}
 		}
 	}
+
+	/// Easter egg: feel the low end on the Force Touch trackpad
+	func toggleTrackpadBass() {
+		if !TrackpadBassSettings.shared.toggle() {
+			NSSound.beep()
+		}
+		if let item = avPlayer.currentItem {
+			Task { await TrackpadBass.shared.attach(to: item) }
+		}
+	}
 	#endif
-	
+
 	func increaseVolume() {
 		var newVolume = playbackInfo.volume + 0.02
 		if newVolume > 1 {
@@ -1543,13 +1677,9 @@ class Player {
 		playbackInfo.volume = newVolume
 	}
 	
+	/// Muting leaves the volume as it is, so unmuting plays at that volume, never louder
 	func toggleMute() {
-		if playbackInfo.volume == 0 {
-			playbackInfo.volume = previousValue
-		} else {
-			previousValue = playbackInfo.volume
-			playbackInfo.volume = 0
-		}
+		playbackInfo.isMuted.toggle()
 	}
 	
 	func currentQualityString() -> String {
@@ -1559,10 +1689,14 @@ class Player {
 		if currentIsDolbyAtmos {
 			return "ATMOS"
 		}
+		// Other providers' quality badges would only be Tidal's names, so the format says more
+		guard let track = queueInfo.currentItem, track.id.provider == .tidal else {
+			return currentStreamFormat.codec ?? ""
+		}
 		if let currentStreamQuality {
 			return qualityToString(quality: currentStreamQuality)
 		}
-		guard let quality = queueInfo.queue[queueInfo.currentIndex].audioQuality else {
+		guard let quality = track.bestQuality.map(AudioQuality.init) else {
 			return ""
 		}
 		
@@ -1587,17 +1721,19 @@ class Player {
 		guard !queueInfo.queue.isEmpty else {
 			return ""
 		}
-		let track = queueInfo.queue[queueInfo.currentIndex]
-		// Tidal reports Atmos-only tracks as LOW, which says nothing about the Atmos stream
-		guard track.hasStereo else {
-			return track.hasDolbyAtmos ? "ATMOS" : ""
+		guard let track = queueInfo.currentItem, track.id.provider == .tidal else {
+			return currentStreamFormat.codec ?? ""
 		}
-		guard let quality = track.audioQuality else {
+		// Tidal reports Atmos-only tracks as LOW, which says nothing about the Atmos stream
+		guard !track.isSpatialAudioOnly else {
+			return "ATMOS"
+		}
+		guard let quality = track.bestQuality else {
 			return ""
 		}
 		
-		let stereoQuality = track.hasHiRes ? "MAX" : qualityToString(quality: quality)
-		return stereoQuality + (track.hasDolbyAtmos ? " · ATMOS" : "")
+		let stereoQuality = quality == .hiResLossless ? "MAX" : qualityToString(quality: AudioQuality(quality))
+		return stereoQuality + (track.hasSpatialAudio ? " · ATMOS" : "")
 	}
 	
 	private func qualityToString(quality: AudioQuality) -> String {

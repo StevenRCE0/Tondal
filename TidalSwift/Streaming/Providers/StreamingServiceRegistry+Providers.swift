@@ -1,10 +1,16 @@
 import Foundation
 
-extension StreamingServiceRegistry {
+enum StreamingProviders {
 	/// Every provider the app ships with. Register a new one here.
-	static func makeDefault(keychainService: String) -> StreamingServiceRegistry {
-		let registry = StreamingServiceRegistry()
-		registry.register(TidalStreamingService(keychainService: keychainService))
-		return registry
+	static let all: [any StreamingProvider] = {
+		var providers: [any StreamingProvider] = [TidalProvider(), NeteaseProvider()]
+		#if os(macOS)
+		providers.append(MusicLibraryProvider())
+		#endif
+		return providers
+	}()
+	
+	static func provider(for id: StreamingProviderID) -> (any StreamingProvider)? {
+		all.first { $0.id == id }
 	}
 }

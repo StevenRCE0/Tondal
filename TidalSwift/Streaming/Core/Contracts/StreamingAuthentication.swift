@@ -2,8 +2,10 @@ import Foundation
 
 nonisolated enum DeviceLoginState: Sendable {
 	case waiting
-	/// Show `loginURL` to the user, who approves the login there before `expiration`
+	/// Show `loginURL` to the user, who approves the login there before `expiration`. A QR code login shows it as a QR code.
 	case pending(loginURL: URL, expiration: Date)
+	/// The user scanned the QR code and still has to confirm the login on the phone
+	case scanned
 	case success
 	case failure(any Error)
 }
@@ -30,7 +32,7 @@ protocol StreamingAuthentication: AnyObject {
 	func logout()
 	func account() async throws -> MediaAccount
 	
-	/// Runs the device code flow. Cancelling the consumer of the stream stops the polling.
+	/// Runs the device code or QR code flow, see ``StreamingLoginMethod``. Cancelling the consumer of the stream stops the polling.
 	func startDeviceLogin() -> AsyncStream<DeviceLoginState>
 	func startWebLogin() throws -> WebLoginRequest
 	func finishWebLogin(_ request: WebLoginRequest, callbackURL: URL) async throws

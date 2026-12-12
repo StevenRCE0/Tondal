@@ -1,8 +1,3 @@
-//
-//  FormatGrid.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct DiagonalStripes: View {

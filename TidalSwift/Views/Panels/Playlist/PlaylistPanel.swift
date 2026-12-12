@@ -1,11 +1,3 @@
-//
-//  PlaylistPanel.swift
-//  SwiftUI Player
-//
-//  Created by Melvin Gundlach on 02.08.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 import TidalSwiftLib
 import OSLog
@@ -13,12 +5,12 @@ import OSLog
 private let logger = Logger(category: "PlaylistPanel")
 
 struct PlaylistPanel: View {
-	let session: Session
 	let player: Player
 
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
 	@Environment(\.columnID) private var columnID
 
@@ -31,8 +23,8 @@ struct PlaylistPanel: View {
 		viewState.view(id: columnID)
 	}
 
-	private func isOwn(_ playlist: Playlist) -> Bool {
-		playlist.creator.id == session.userId
+	private func isOwn(_ playlist: MediaPlaylist) -> Bool {
+		playlist.isOwnedByUser && browser.canEditPlaylists
 	}
 
 	var body: some View {
@@ -48,9 +40,7 @@ struct PlaylistPanel: View {
 
 			if let playlist, let items {
 				BookletLayout {
-					if draft != nil {
-						PlaylistEditList(items: draftItems, session: session)
-					} else if items.isEmpty {
+					if items.isEmpty && draft == nil {
 						Text(currentView?.loadingState == .loading ? "" : "No Tracks")
 							.font(.system(size: 13))
 							.foregroundStyle(.secondary)
@@ -64,8 +54,8 @@ struct PlaylistPanel: View {
 								showArtist: true,
 								showAlbum: true,
 								playlist: isOwn(playlist) ? playlist : nil,
-								session: session,
-								player: player
+								player: player,
+								editing: draft != nil ? draftItems : nil
 							)
 							.frame(maxWidth: .infinity, alignment: .leading)
 							.columnContentPadding(horizontal: false)
@@ -76,7 +66,6 @@ struct PlaylistPanel: View {
 						playlist: playlist,
 						items: items,
 						width: width,
-						session: session,
 						draft: draft.map { current in
 							Binding(get: { draft ?? current }, set: { if draft != nil { draft = $0 } })
 						},
@@ -94,15 +83,19 @@ struct PlaylistPanel: View {
 					}
 				}
 			} else if currentView?.loadingState != .loading {
-				PanelUnavailable(title: "Playlist Unavailable")
+				PanelUnavailable(
+					title: "Playlist Unavailable",
+					offlineMessage: "This playlist isn't downloaded. Connect to the internet to load it."
+				)
 			}
 		}
-		.onChange(of: currentView?.playlist?.uuid) {
+		.reloadsWhenOnline()
+		.onChange(of: currentView?.playlist?.id) {
 			draft = nil
 		}
-		.task(id: currentView?.playlist?.uuid) {
+		.task(id: currentView?.playlist?.id) {
 			guard let playlist = currentView?.playlist else { return }
-			isOffline = offline.isPlaylistOffline(playlist: playlist)
+			isOffline = offline?.isOffline(playlist: playlist.id) ?? false
 		}
 		.onChange(of: playlistEditingValues.playlistToEdit, initial: true) {
 			startEditingIfRequested()
@@ -113,7 +106,7 @@ struct PlaylistPanel: View {
 	}
 
 	@ViewBuilder
-	private func header(for playlist: Playlist, items: [PlaylistItem]?) -> some View {
+	private func header(for playlist: MediaPlaylist, items: [MediaPlaylistEntry]?) -> some View {
 		ColumnHeaderBar(title: draft.map { $0.trimmedTitle.isEmpty ? playlist.title : $0.trimmedTitle } ?? playlist.title) {
 			if let creator = creatorName(of: playlist) {
 				HStack(spacing: Inline.spacing) {
@@ -128,33 +121,35 @@ struct PlaylistPanel: View {
 			if draft != nil {
 				editingButtons(for: playlist, items: items ?? [])
 			} else {
-				let tracks = items?.compactMap(\.track) ?? []
+				let tracks = items?.compactMap(\.item.track) ?? []
 				HeaderActions {
 					if !tracks.isEmpty {
 						HeaderPlayButton(tracks: tracks, player: player, viewState: viewState)
 					}
 					libraryOrEditButton(for: playlist, items: items)
 				} more: {
-					HeaderDownloadButton(isOffline: isOffline, isDownloading: isDownloading) {
-						toggleDownload(playlist)
+					if offline != nil {
+						HeaderDownloadButton(isOffline: isOffline, isDownloading: isDownloading) {
+							toggleDownload(playlist)
+						}
 					}
-					HeaderShareButton(url: playlist.url, title: playlist.title)
+					HeaderShareButton(url: playlist.webURL, title: playlist.title)
 				}
 			}
 		}
 	}
 
-	private func creatorName(of playlist: Playlist) -> String? {
-		if isOwn(playlist) {
+	private func creatorName(of playlist: MediaPlaylist) -> String? {
+		if playlist.isOwnedByUser {
 			return "You"
 		}
-		if let name = playlist.creator.name, !name.isEmpty {
+		if let name = playlist.creatorName, !name.isEmpty {
 			return name
 		}
-		return playlist.type == .editorial ? "TIDAL" : nil
+		return playlist.kind == .editorial ? browser.service.descriptor.displayName.uppercased() : nil
 	}
 
-	private func editingButtons(for playlist: Playlist, items: [PlaylistItem]) -> some View {
+	private func editingButtons(for playlist: MediaPlaylist, items: [MediaPlaylistEntry]) -> some View {
 		HStack(spacing: Panel.groupSpacing) {
 			Button("Cancel") {
 				cancelEditing()
@@ -174,7 +169,7 @@ struct PlaylistPanel: View {
 	}
 
 	@ViewBuilder
-	private func libraryOrEditButton(for playlist: Playlist, items: [PlaylistItem]?) -> some View {
+	private func libraryOrEditButton(for playlist: MediaPlaylist, items: [MediaPlaylistEntry]?) -> some View {
 		if isOwn(playlist) {
 			Button {
 				startEditing(playlist, items: items ?? [])
@@ -185,14 +180,14 @@ struct PlaylistPanel: View {
 			.buttonStyle(.plain)
 			.disabled(items == nil)
 			.help("Edit the playlist's details and tracks")
-		} else {
-			HeaderLibraryButton(isInLibrary: library.contains(playlist: playlist)) {
+		} else if library.isEditable {
+			HeaderLibraryButton(isInLibrary: library.contains(playlist.id)) {
 				library.add(playlist: playlist)
 			}
 		}
 	}
 
-	private var draftItems: Binding<[PlaylistItem]> {
+	private var draftItems: Binding<[MediaPlaylistEntry]> {
 		Binding(
 			get: { draft?.items ?? [] },
 			set: { draft?.items = $0 }
@@ -208,7 +203,7 @@ struct PlaylistPanel: View {
 		}
 	}
 
-	private func startEditing(_ playlist: Playlist, items: [PlaylistItem]) {
+	private func startEditing(_ playlist: MediaPlaylist, items: [MediaPlaylistEntry]) {
 		guard isOwn(playlist) else { return }
 		withAnimation(Expansion.animation) {
 			draft = PlaylistDraft(playlist: playlist, items: items)
@@ -217,7 +212,7 @@ struct PlaylistPanel: View {
 
 	private func startEditingIfRequested() {
 		guard let requested = playlistEditingValues.playlistToEdit,
-			  let playlist = currentView?.playlist, playlist.uuid == requested,
+			  let playlist = currentView?.playlist, playlist.id == requested,
 			  currentView?.loadingState != .loading,
 			  let items = currentView?.playlistItems
 		else { return }
@@ -225,34 +220,37 @@ struct PlaylistPanel: View {
 		startEditing(playlist, items: items)
 	}
 
-	private func toggleDownload(_ playlist: Playlist) {
+	private func toggleDownload(_ playlist: MediaPlaylist) {
+		guard let offline else { return }
 		Task {
 			if isOffline {
-				await offline.remove(playlist: playlist)
+				await offline.remove(playlist: playlist.id)
 				isDownloading = false
 				isOffline = false
 			} else {
 				isDownloading = true
-				await offline.add(playlist: playlist)
+				await offline.add(playlist: playlist.id)
 				isOffline = true
 			}
 			viewState.refreshCurrentView()
 		}
 	}
 
-	private func save(_ playlist: Playlist, originalItems: [PlaylistItem]) {
+	private func save(_ playlist: MediaPlaylist, originalItems: [MediaPlaylistEntry]) {
 		guard let draft, !draft.trimmedTitle.isEmpty else { return }
-		let uuid = playlist.uuid
+		let id = playlist.id
+		let service = browser.service
+		let session = browser.session
 		isSaving = true
 		Task {
-			let succeeded = await viewState.loading { await draft.apply(to: playlist, originalItems: originalItems, with: session.playlistEditing) }
+			let succeeded = await viewState.loading { await draft.apply(to: playlist, originalItems: originalItems, service: service, session: session) }
 			if draft.renames(playlist) && isOffline {
-				await offline.remove(playlist: playlist)
+				await offline?.remove(playlist: id)
 				isOffline = false
 			}
 
-			let updated = await session.playlist(playlistId: uuid)
-			viewState.playlistChanged(uuid: uuid, playlist: updated, items: succeeded ? draft.items : nil)
+			let updated = try? await service.playlist(id)
+			viewState.playlistChanged(id: id, playlist: updated, items: succeeded ? draft.items : nil)
 			if draft.renames(playlist) || draft.changesVisibility(of: playlist) {
 				_ = await library.load(.playlist)
 			}
@@ -262,7 +260,7 @@ struct PlaylistPanel: View {
 				self.draft = nil
 			}
 			if !succeeded {
-				logger.error("Tidal didn't accept all changes to \(playlist.title)")
+				logger.error("The service didn't accept all changes to \(playlist.title)")
 				playlistEditingValues.failedChange = "Couldn't Save All Changes"
 			}
 		}

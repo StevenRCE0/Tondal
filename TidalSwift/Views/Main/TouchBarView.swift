@@ -1,11 +1,3 @@
-//
-//  TouchBarView.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 12.08.20.
-//  Copyright © 2020 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 
 struct TouchBarView: View {

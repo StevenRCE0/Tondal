@@ -1,12 +1,4 @@
-//
-//  CollectionFiltering.swift
-//  TidalSwift
-//
-//  Created by Antigravity on 08.12.26.
-//
-
 import Foundation
-import TidalSwiftLib
 
 enum ReleaseEra: String, CaseIterable, Identifiable, Hashable {
 	case all
@@ -122,23 +114,37 @@ enum AudioFormat: String, CaseIterable, Identifiable, Hashable {
 		}
 	}
 	
-	static func of(hasHiRes: Bool, audioModes: [AudioMode]?) -> [AudioFormat] {
+	static func of(bestQuality: AudioQualityTier?, hasSpatialAudio: Bool) -> [AudioFormat] {
 		allCases.filter {
 			switch $0 {
-			case .hiRes: hasHiRes
-			case .dolbyAtmos: audioModes?.contains(.dolbyAtmos) ?? false
-			case .sony360RA: audioModes?.contains(.sony360RealityAudio) ?? false
+			case .hiRes: bestQuality == .hiResLossless
+			case .dolbyAtmos: hasSpatialAudio
+			case .sony360RA: false
 			}
 		}
 	}
 }
 
-extension Track {
-	var audioFormats: [AudioFormat] { AudioFormat.of(hasHiRes: hasHiRes, audioModes: audioModes) }
+extension MediaTrack {
+	var audioFormats: [AudioFormat] { AudioFormat.of(bestQuality: bestQuality, hasSpatialAudio: hasSpatialAudio) }
 }
 
-extension Album {
-	var audioFormats: [AudioFormat] { AudioFormat.of(hasHiRes: hasHiRes, audioModes: audioModes) }
+extension MediaAlbum {
+	var audioFormats: [AudioFormat] { AudioFormat.of(bestQuality: bestQuality, hasSpatialAudio: hasSpatialAudio) }
+	
+	/// Its best format, as the album's info shows it
+	var formatTitle: String? {
+		if let format = audioFormats.first {
+			return format.fullTitle
+		}
+		return switch bestQuality {
+		case .hiResLossless: "Hi-Res Lossless"
+		case .lossless: "Lossless"
+		case .lossyHigh: "High"
+		case .lossyLow: "Low"
+		case nil: nil
+		}
+	}
 }
 
 enum AlbumReleaseTypeFilter: String, CaseIterable, Identifiable, Hashable {
@@ -164,15 +170,14 @@ enum AlbumReleaseTypeFilter: String, CaseIterable, Identifiable, Hashable {
 		}
 	}
 	
-	func matches(_ type: String?) -> Bool {
+	func matches(_ kind: MediaAlbumKind) -> Bool {
 		switch self {
 		case .all:
 			return true
 		case .albums:
-			return type?.uppercased() == "ALBUM"
+			return kind == .album
 		case .epsAndSingles:
-			let normalized = type?.uppercased()
-			return normalized == "EP" || normalized == "SINGLE"
+			return kind == .ep || kind == .single
 		}
 	}
 }
@@ -239,7 +244,7 @@ enum PlaylistTypeFilter: String, CaseIterable, Identifiable, Hashable {
 		}
 	}
 	
-	func matches(_ type: PlaylistType) -> Bool {
+	func matches(_ type: MediaPlaylistKind) -> Bool {
 		switch self {
 		case .all: return true
 		case .user: return type == .user
@@ -320,19 +325,19 @@ struct AlbumFilter: Equatable {
 		offlineOnly = false
 	}
 	
-	func matches(_ album: Album, isOffline: (Album) -> Bool) -> Bool {
+	func matches(_ album: MediaAlbum, isOffline: (MediaAlbum) -> Bool) -> Bool {
 		let query = trimmedSearchText
 		if !query.isEmpty {
 			let matchesTitle = album.title.localizedCaseInsensitiveContains(query)
-			let matchesArtist = album.artists?.formArtistString().localizedCaseInsensitiveContains(query) ?? false
+			let matchesArtist = album.artists.formArtistString().localizedCaseInsensitiveContains(query)
 			guard matchesTitle || matchesArtist else { return false }
 		}
 		guard releaseEra.matches(album.releaseDate) else { return false }
 		if !audioFormats.isEmpty {
 			guard !audioFormats.isDisjoint(with: album.audioFormats) else { return false }
 		}
-		guard releaseType.matches(album.type) else { return false }
-		guard explicit.matches(album.explicit) else { return false }
+		guard releaseType.matches(album.kind) else { return false }
+		guard explicit.matches(album.isExplicit) else { return false }
 		if offlineOnly && !isOffline(album) { return false }
 		return true
 	}
@@ -390,20 +395,20 @@ struct TrackFilter: Equatable {
 		offlineOnly = false
 	}
 	
-	func matches(_ track: Track, isOffline: (Track) -> Bool) -> Bool {
+	func matches(_ track: MediaTrack, isOffline: (MediaTrack) -> Bool) -> Bool {
 		let query = trimmedSearchText
 		if !query.isEmpty {
 			let matchesTitle = track.title.localizedCaseInsensitiveContains(query)
 			let matchesArtist = track.artists.formArtistString().localizedCaseInsensitiveContains(query)
-			let matchesAlbum = track.album.title.localizedCaseInsensitiveContains(query)
+			let matchesAlbum = track.album?.title.localizedCaseInsensitiveContains(query) ?? false
 			guard matchesTitle || matchesArtist || matchesAlbum else { return false }
 		}
-		guard releaseEra.matches(track.album.releaseDate) else { return false }
+		guard releaseEra.matches(track.album?.releaseDate) else { return false }
 		if !audioFormats.isEmpty {
 			guard !audioFormats.isDisjoint(with: track.audioFormats) else { return false }
 		}
-		guard duration.matches(duration: track.duration) else { return false }
-		guard explicit.matches(track.explicit) else { return false }
+		guard duration.matches(duration: Int(track.duration)) else { return false }
+		guard explicit.matches(track.isExplicit) else { return false }
 		if offlineOnly && !isOffline(track) { return false }
 		return true
 	}
@@ -455,13 +460,13 @@ struct PlaylistFilter: Equatable {
 		offlineOnly = false
 	}
 	
-	func matches(_ playlist: Playlist, isOffline: (Playlist) -> Bool) -> Bool {
+	func matches(_ playlist: MediaPlaylist, isOffline: (MediaPlaylist) -> Bool) -> Bool {
 		let query = trimmedSearchText
 		if !query.isEmpty {
 			guard playlist.title.localizedCaseInsensitiveContains(query) else { return false }
 		}
-		guard type.matches(playlist.type) else { return false }
-		guard visibility.matches(isPublic: playlist.publicPlaylist) else { return false }
+		guard type.matches(playlist.kind) else { return false }
+		guard visibility.matches(isPublic: playlist.isPublic) else { return false }
 		if offlineOnly && !isOffline(playlist) { return false }
 		return true
 	}
@@ -508,7 +513,7 @@ struct VideoFilter: Equatable {
 		offlineOnly = false
 	}
 	
-	func matches(_ video: Video, isOffline: (Video) -> Bool) -> Bool {
+	func matches(_ video: MediaVideo, isOffline: (MediaVideo) -> Bool) -> Bool {
 		let query = trimmedSearchText
 		if !query.isEmpty {
 			let matchesTitle = video.title.localizedCaseInsensitiveContains(query)
@@ -516,7 +521,7 @@ struct VideoFilter: Equatable {
 			guard matchesTitle || matchesArtist else { return false }
 		}
 		guard releaseEra.matches(video.releaseDate) else { return false }
-		guard explicit.matches(video.explicit) else { return false }
+		guard explicit.matches(video.isExplicit) else { return false }
 		if offlineOnly && !isOffline(video) { return false }
 		return true
 	}

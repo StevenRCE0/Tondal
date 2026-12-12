@@ -1,10 +1,3 @@
-//
-//  OfflineDatabase.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 08.12.26.
-//
-
 import Foundation
 import GRDB
 import OSLog
@@ -55,12 +48,12 @@ nonisolated final class OfflineDatabase: Sendable {
 	let dbPool: DatabasePool
 	
 	@concurrent
-	static func open() async throws -> OfflineDatabase {
-		try OfflineDatabase()
+	static func open(at url: URL) async throws -> OfflineDatabase {
+		try OfflineDatabase(url: url)
 	}
 	
-	init() throws {
-		let dbURL = try Self.databaseURL()
+	init(url: URL) throws {
+		let dbURL = try Self.prepareDatabaseURL(url)
 		var config = Configuration()
 		config.prepareDatabase { db in
 			try db.execute(sql: "PRAGMA foreign_keys = ON")
@@ -70,18 +63,12 @@ nonisolated final class OfflineDatabase: Sendable {
 		Self.cleanupLegacyUserDefaults()
 	}
 	
-	private static func databaseURL() throws -> URL {
-		let appSupport = try FileManager.default.url(
-			for: .applicationSupportDirectory,
-			in: .userDomainMask,
-			appropriateFor: nil,
-			create: true
-		)
-		let folder = appSupport.appendingPathComponent("TidalSwift", isDirectory: true)
+	private static func prepareDatabaseURL(_ url: URL) throws -> URL {
+		let folder = url.deletingLastPathComponent()
 		if !FileManager.default.fileExists(atPath: folder.path) {
 			try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 		}
-		var dbURL = folder.appendingPathComponent("offline.sqlite")
+		var dbURL = url
 		var resourceValues = URLResourceValues()
 		resourceValues.isExcludedFromBackup = true
 		try? dbURL.setResourceValues(resourceValues)

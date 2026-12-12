@@ -1,11 +1,3 @@
-//
-//  PlayerInfoView.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 21.08.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -16,21 +8,22 @@ enum PlayerExpansionPanel {
 }
 
 struct PlayerInfoView: View {
-    let session: Session
     let player: Player
 
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(ViewState.self) private var viewState
     @Environment(TidalSwiftAppModel.self) private var appModel
+    @Environment(AccountBrowser.self) private var browser
+    @Environment(\.openWindow) private var openWindow
     @Environment(AudioDeviceManager.self) private var audioDeviceManager
-    @Environment(DownloadStatus.self) private var downloadStatus
-    @Environment(Offline.self) private var offline
+    @Environment(DownloadStatus.self) private var downloadStatus: DownloadStatus?
+    @Environment(Offline.self) private var offline: Offline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var expandedPanel: PlayerExpansionPanel? = nil
 
     private var isDownloading: Bool {
-        offline.isSyncing || !downloadStatus.tasks.isEmpty
+        offline?.isSyncing == true || downloadStatus?.tasks.isEmpty == false
     }
 
     private static let expansionPanelHeight: CGFloat = 300
@@ -64,21 +57,20 @@ struct PlayerInfoView: View {
                 }
                 .frame(maxWidth: .infinity)
 
-                NowPlayingCard(player: player, session: session)
+                NowPlayingCard(player: player)
                     .onTapGesture(count: 2) {
-                        if !queueInfo.queue.isEmpty {
-                            let track = queueInfo.queue[queueInfo.currentIndex]
+                        if let ownerID = player.ownerAccountID, ownerID != browser.accountID {
+                            appModel.showWindow(for: ownerID, using: openWindow)
+                        } else if let track = queueInfo.currentItem {
                             viewState.navigate(to: [
                                 .track(track, isNowPlaying: true)
                             ])
                         }
                     }
                     .contextMenu {
-                        if !queueInfo.queue.isEmpty {
-                            let track = queueInfo.queue[queueInfo.currentIndex]
+                        if browser.ownsPlayer, let track = queueInfo.currentItem {
                             TrackContextMenu(
                                 track: track,
-                                session: session,
                                 player: player
                             )
                         }
@@ -112,10 +104,7 @@ struct PlayerInfoView: View {
                                     EmptyView()
                                 #endif
                             case .queue:
-                                QueueExpansionPanelView(
-                                    session: session,
-                                    player: player
-                                )
+                                QueueExpansionPanelView(player: player)
                             case .downloads:
                                 DownloadsPanelView()
                             }

@@ -1,8 +1,3 @@
-//
-//  LibraryPlaylists.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -15,14 +10,14 @@ private let playlistSortOptions: [CollectionSortOption<PlaylistSorting>] = [
 ]
 
 struct LibraryPlaylists: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	
 	@State private var filter = PlaylistFilter()
 	
@@ -30,7 +25,7 @@ struct LibraryPlaylists: View {
 		viewState.view(id: columnID)?.viewType == .playlistFolder ? viewState.view(id: columnID)?.folder : nil
 	}
 	
-	private var folderItems: [PlaylistFolderItem]? {
+	private var folderItems: [LibraryPlaylistItem]? {
 		viewState.view(id: columnID)?.folderItems
 	}
 	
@@ -84,7 +79,9 @@ struct LibraryPlaylists: View {
 						if folderItems != nil {
 							newFolderButton
 						}
-						newPlaylistButton
+						if browser.canEditPlaylists {
+							newPlaylistButton
+						}
 					}
 					.fixedSize(horizontal: true, vertical: false)
 					
@@ -100,7 +97,9 @@ struct LibraryPlaylists: View {
 						if folderItems != nil {
 							newFolderButton
 						}
-						newPlaylistButton
+						if browser.canEditPlaylists {
+							newPlaylistButton
+						}
 					}
 				}
 			} filterColumns: {
@@ -122,12 +121,12 @@ struct LibraryPlaylists: View {
 						let playlists = sorted(filteredPlaylists(folderItems.playlists(in: folder?.id)))
 						CollectionGrid(items: .playlists(playlists, after: folders.count)) {
 							ForEach(folders) { PlaylistFolderGridItem(folder: $0) }
-							ForEach(playlists) { PlaylistGridItem(playlist: $0, session: session, player: player) }
+							ForEach(playlists) { PlaylistGridItem(playlist: $0, player: player) }
 						}
 					} else if let playlists = viewState.view(id: columnID)?.playlists {
 						let playlists = sorted(filteredPlaylists(playlists))
 						CollectionGrid(items: .playlists(playlists)) {
-							ForEach(playlists) { PlaylistGridItem(playlist: $0, session: session, player: player) }
+							ForEach(playlists) { PlaylistGridItem(playlist: $0, player: player) }
 						}
 					}
 					Spacer(minLength: 0)
@@ -230,11 +229,11 @@ struct LibraryPlaylists: View {
 		return folders.filter { $0.name.localizedCaseInsensitiveContains(query) }
 	}
 	
-	private func filteredPlaylists(_ playlists: [Playlist]) -> [Playlist] {
-		playlists.filter { filter.matches($0, isOffline: { offline.isPlaylistOffline(playlist: $0) }) }
+	private func filteredPlaylists(_ playlists: [MediaPlaylist]) -> [MediaPlaylist] {
+		playlists.filter { filter.matches($0, isOffline: { offline?.isOffline(playlist: $0.id) ?? false }) }
 	}
 	
-	private func sorted(_ playlists: [Playlist]) -> [Playlist] {
+	private func sorted(_ playlists: [MediaPlaylist]) -> [MediaPlaylist] {
 		playlists.sortedPlaylists(by: sortingState.libraryPlaylistSorting).reversed(sortingState.libraryPlaylistReversed)
 	}
 }

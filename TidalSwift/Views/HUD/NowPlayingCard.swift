@@ -1,17 +1,13 @@
-//
-//  NowPlayingCard.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct NowPlayingCard: View {
     let player: Player
-    let session: Session
 
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(ViewState.self) private var viewState
+    @Environment(AccountBrowser.self) private var browser
+    @Environment(TidalSwiftAppModel.self) private var appModel
+    @Environment(\.openWindow) private var openWindow
 
     @State private var isCardHovered = false
     @State private var isBarHovered = false
@@ -37,8 +33,7 @@ struct NowPlayingCard: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             HStack(spacing: 0) {
-                if !queueInfo.queue.isEmpty {
-                    let track = queueInfo.queue[queueInfo.currentIndex]
+                if let track = queueInfo.currentItem {
                     HStack(alignment: .bottom, spacing: PlayerBar.coverSpacing) {
                         coverView(for: track)
                         PlaybackTimeLabel(end: .elapsed)
@@ -60,9 +55,7 @@ struct NowPlayingCard: View {
                                     .layoutPriority(-1)
                             }
                         }
-                        Text(
-                            "\(track.artists.formArtistString()) – \(track.album.title)"
-                        )
+                        Text(subtitle(for: track))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -85,6 +78,7 @@ struct NowPlayingCard: View {
                             .padding(.bottom, Self.timeBottomPadding)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                     .padding(.trailing, PlayerBar.infoPadding)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                 } else {
@@ -131,18 +125,21 @@ struct NowPlayingCard: View {
         )
     }
 
-    private func coverView(for track: Track) -> some View {
+    private func coverView(for track: MediaTrack) -> some View {
         Button {
-            viewState.navigate(to: [
-                .album(id: track.album.id, album: track.album),
-                .track(track, isNowPlaying: true),
-            ])
+            if let otherOwnerID {
+                appModel.showWindow(for: otherOwnerID, using: openWindow)
+            } else if let album = track.album {
+                viewState.navigate(to: [
+                    .album(album),
+                    .track(track, isNowPlaying: true),
+                ])
+            } else {
+                viewState.navigate(to: [.track(track, isNowPlaying: true)])
+            }
         } label: {
             Group {
-                if let coverUrlSmall = track.getCoverUrl(
-                    session: session,
-                    resolution: 320
-                ) {
+                if let coverUrlSmall = coverURL(for: track) {
                     AsyncImage(url: coverUrlSmall, maxPixelSize: 120)
                 } else {
                     Rectangle()
@@ -154,7 +151,7 @@ struct NowPlayingCard: View {
                 if isCoverHovered {
                     ZStack {
                         Artwork.scrim
-                        Image(systemName: "arrow.up.right")
+                        Image(systemName: otherOwnerID != nil ? "arrow.up.right.bottomleft.rectangle" : "arrow.up.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                     }
@@ -163,8 +160,8 @@ struct NowPlayingCard: View {
             }
             .clipped()
             .contentShape(.rect)
-            .accessibilityLabel("Show song in album")
-            .help("Show song in album")
+            .accessibilityLabel(coverHelp)
+            .help(coverHelp)
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -174,7 +171,31 @@ struct NowPlayingCard: View {
         }
     }
 
-    private func trackToolTipString(for track: Track) -> String {
+    private var otherOwnerID: StreamingAccount.ID? {
+        player.ownerAccountID.flatMap { $0 == browser.accountID ? nil : $0 }
+    }
+
+    private var ownerName: String {
+        otherOwnerID.flatMap { appModel.accounts.account($0)?.displayName } ?? "Another account"
+    }
+
+    private func subtitle(for track: MediaTrack) -> String {
+        if otherOwnerID != nil {
+            return player.playbackInfo.playing ? "\(ownerName) is playing" : "On \(ownerName)"
+        }
+        return [track.artists.formArtistString(), track.album?.title].compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " – ")
+    }
+
+    private var coverHelp: String {
+        otherOwnerID != nil ? "Show \(ownerName)" : "Show song in album"
+    }
+
+    private func coverURL(for track: MediaTrack) -> URL? {
+        let owner = otherOwnerID.flatMap { appModel.models[$0]?.browser } ?? browser
+        return owner.artworkURL(track.album?.artwork, size: 320)
+    }
+
+    private func trackToolTipString(for track: MediaTrack) -> String {
         var s = track.title
         if let version = track.version {
             s += " (\(version))"

@@ -1,8 +1,3 @@
-//
-//  AppIntent.swift
-//  TidalWidget
-//
-
 import AppIntents
 import WidgetKit
 
@@ -10,8 +5,38 @@ struct RandomAlbumConfiguration: WidgetConfigurationIntent {
 	static let title: LocalizedStringResource = "Random Album"
 	static let description = IntentDescription("Suggests an album from your library.")
 	
+	@Parameter(title: "Account")
+	var account: WidgetAccount?
+	
 	@Parameter(title: "Suggest Another Album", default: .hour)
 	var refresh: RandomAlbumRefresh
+}
+
+struct WidgetAccount: AppEntity {
+	static let typeDisplayRepresentation: TypeDisplayRepresentation = "Account"
+	static let defaultQuery = WidgetAccountQuery()
+	
+	let id: UUID
+	let name: String
+	
+	var displayRepresentation: DisplayRepresentation {
+		DisplayRepresentation(title: "\(name)")
+	}
+	
+	init(_ snapshot: WidgetShared.AccountSnapshot) {
+		id = snapshot.id
+		name = snapshot.name
+	}
+}
+
+struct WidgetAccountQuery: EntityQuery {
+	func entities(for identifiers: [UUID]) async throws -> [WidgetAccount] {
+		WidgetShared.accounts.filter { identifiers.contains($0.id) }.map(WidgetAccount.init)
+	}
+	
+	func suggestedEntities() async throws -> [WidgetAccount] {
+		WidgetShared.accounts.map(WidgetAccount.init)
+	}
 }
 
 enum RandomAlbumRefresh: Int, AppEnum {

@@ -1,27 +1,16 @@
-//
-//  SearchView.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 05.09.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import OSLog
 import SwiftUI
-import TidalSwiftLib
 
 private let logger = Logger(category: "SearchView")
 
 struct SearchView: View {
-    let session: Session
     let player: Player
 
     @Environment(ViewState.self) private var viewState
     @Environment(\.columnID) private var columnID
 
-    init(session: Session, player: Player) {
+    init(player: Player) {
         logger.debug("init SearchView")
-        self.session = session
         self.player = player
     }
 
@@ -34,31 +23,31 @@ struct SearchView: View {
                     if let results = viewState.view(id: columnID)?.searchResponse {
                         if !results.artists.isEmpty {
                             SearchResultRow(title: "Artists", items: .artists(results.artists)) {
-                                ForEach(results.artists) { ArtistGridItem(artist: $0, session: session, player: player) }
+                                ForEach(results.artists) { ArtistGridItem(artist: $0, player: player) }
                             }
                             Divider()
                         }
                         if !results.albums.isEmpty {
                             SearchResultRow(title: "Albums", items: .albums(results.albums)) {
-                                ForEach(results.albums) { AlbumGridItem(album: $0, showArtists: true, session: session, player: player) }
+                                ForEach(results.albums) { AlbumGridItem(album: $0, showArtists: true, player: player) }
                             }
                             Divider()
                         }
                         if !results.playlists.isEmpty {
                             SearchResultRow(title: "Playlists", items: .playlists(results.playlists)) {
-                                ForEach(results.playlists) { PlaylistGridItem(playlist: $0, session: session, player: player) }
+                                ForEach(results.playlists) { PlaylistGridItem(playlist: $0, player: player) }
                             }
                             Divider()
                         }
                         if !results.tracks.isEmpty {
                             SearchResultRow(title: "Tracks") {
-                                ForEach(results.tracks) { TrackGridItem(track: $0, showArtist: true, session: session, player: player) }
+                                ForEach(results.tracks) { TrackGridItem(track: $0, showArtist: true, player: player) }
                             }
                             Divider()
                         }
                         if !results.videos.isEmpty {
                             SearchResultRow(title: "Videos") {
-                                ForEach(results.videos) { VideoGridItem(video: $0, showArtist: true, session: session, player: player) }
+                                ForEach(results.videos) { VideoGridItem(video: $0, showArtist: true, player: player) }
                             }
                         }
                         if results.artists.isEmpty && results.albums.isEmpty && results.playlists.isEmpty
@@ -88,7 +77,7 @@ struct SearchHeaderBar: View {
                         "Search",
                         searchingFor: viewState.searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
                     ),
-                    summaryDescription: CollectionSummaryBuilder.searchScope("service catalogue")
+                    summaryDescription: CollectionSummaryBuilder.searchScope(viewState.service.descriptor.displayName)
                 )
             },
             subtitleContent: { EmptyView() },

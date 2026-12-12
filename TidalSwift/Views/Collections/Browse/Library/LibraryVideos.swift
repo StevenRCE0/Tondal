@@ -1,8 +1,3 @@
-//
-//  LibraryVideos.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -16,23 +11,22 @@ private let videoSortOptions: [CollectionSortOption<VideoSorting>] = [
 ]
 
 struct LibraryVideos: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = VideoFilter()
 	
-	private var allVideos: [Video] {
+	private var allVideos: [MediaVideo] {
 		viewState.view(id: columnID)?.videos ?? []
 	}
 	
-	private var filteredVideos: [Video] {
+	private var filteredVideos: [MediaVideo] {
 		allVideos
-			.filter { filter.matches($0, isOffline: { offline.isVideoOffline(video: $0) }) }
+			.filter { filter.matches($0, isOffline: { offline?.isOffline(video: $0.id) ?? false }) }
 			.sortedVideos(by: sortingState.libraryVideoSorting)
 			.reversed(sortingState.libraryVideoReversed)
 	}
@@ -74,7 +68,7 @@ struct LibraryVideos: View {
 				VStack(alignment: .leading) {
 					if viewState.view(id: columnID)?.videos != nil {
 						CollectionGrid {
-							ForEach(videos) { VideoGridItem(video: $0, showArtist: true, session: session, player: player) }
+							ForEach(videos) { VideoGridItem(video: $0, showArtist: true, player: player) }
 						}
 					}
 					Spacer(minLength: 0)

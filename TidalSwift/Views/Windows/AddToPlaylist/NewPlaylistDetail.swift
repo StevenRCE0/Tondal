@@ -1,8 +1,3 @@
-//
-//  NewPlaylistDetail.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 import OSLog
@@ -10,22 +5,19 @@ import OSLog
 private let logger = Logger(category: "NewPlaylistDetail")
 
 struct NewPlaylistDetail: View {
-	let items: [PlaylistItem]
-	let session: Session
-	let onCreated: (Playlist) -> Void
+	let items: [MediaPlaylistItem]
+	let onCreated: (MediaPlaylist) -> Void
 
 	@Environment(LibraryState.self) private var library
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(AccountBrowser.self) private var browser
 
-	@State private var title = ""
-	@State private var description = ""
+	@State private var draft = PlaylistDraft()
 	@State private var isCreating = false
 	@State private var failure: String?
-	@FocusState private var isTitleFocused: Bool
 
 	private var trimmedTitle: String {
-		title.trimmingCharacters(in: .whitespacesAndNewlines)
+		draft.trimmedTitle
 	}
 
 	var body: some View {
@@ -45,19 +37,13 @@ struct NewPlaylistDetail: View {
 				.disabled(trimmedTitle.isEmpty || isCreating)
 			}
 
-			Form {
-				TextField("Title", text: $title)
-					.focused($isTitleFocused)
-				TextField("Description", text: $description, prompt: Text("Optional"), axis: .vertical)
-					.lineLimit(3...6)
+			ScrollView {
+				PlaylistDetailsFields(draft: $draft, focusesTitle: true, showsVisibility: browser.session != nil)
+					.frame(width: 320)
+					.frame(maxWidth: .infinity)
+					.padding(.vertical, Panel.sectionSpacing)
 			}
-			.formStyle(.grouped)
-			.frame(maxWidth: 520)
-			.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 			.disabled(isCreating)
-		}
-		.onAppear {
-			isTitleFocused = true
 		}
 	}
 
@@ -65,25 +51,29 @@ struct NewPlaylistDetail: View {
 		guard !trimmedTitle.isEmpty else { return }
 		isCreating = true
 		failure = nil
+		let service = browser.service
+		let session = browser.session
+		let title = trimmedTitle
 		Task {
 			defer { isCreating = false }
-			guard let playlist = await viewState.loading({ await session.playlistEditing.create(title: trimmedTitle, description: description) }) else {
+			guard let playlist = await viewState.loading({ try? await service.createPlaylist(title: title, description: draft.description) }) else {
 				logger.error("Error creating Playlist")
 				failure = "Couldn't create the playlist. Try again later."
 				return
 			}
 			library.playlistCreated(playlist)
-			let ids = items.map(\.mediaId)
-			let added = ids.isEmpty
-				? true
-				: await session.playlistEditing.addTracks(ids, to: playlist.uuid, duplicate: false)
-			guard added else {
-				logger.error("Tidal didn't add to the new playlist \(playlist.title)")
-				failure = "The playlist was created, but Tidal didn't add the tracks to it."
-				return
+			if let session, draft.isPublic != playlist.isPublic {
+				_ = await session.playlistEditing.setPublic(draft.isPublic, playlistId: playlist.id.value)
 			}
-			if let updated = await session.playlist(playlistId: playlist.uuid) {
-				offline.syncPlaylist(updated)
+			let ids = items.map(\.mediaID)
+			var added = true
+			if !ids.isEmpty {
+				added = (try? await service.addTracks(ids, to: playlist.id, allowDuplicates: false)) != nil
+			}
+			guard added else {
+				logger.error("The service didn't add to the new playlist \(playlist.title)")
+				failure = "The playlist was created, but \(service.descriptor.displayName) didn't add the tracks to it."
+				return
 			}
 			onCreated(playlist)
 		}

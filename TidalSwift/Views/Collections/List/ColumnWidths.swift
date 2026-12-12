@@ -1,8 +1,3 @@
-//
-//  ColumnWidths.swift
-//  TidalSwift
-//
-
 import CoreGraphics
 
 /// How a row's width is shared out among its columns, in points.
@@ -22,6 +17,7 @@ struct ColumnWidths {
 
     /// The row's padding, the duration and the gaps around it
     private static let reservedWidth: CGFloat = 84
+    static let editingControlsWidth: CGFloat = 52
     private static let minTitleWidth: CGFloat = 180
     private static let minArtistWidth: CGFloat = 110
     private static let minAlbumWidth: CGFloat = 110

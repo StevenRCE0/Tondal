@@ -1,8 +1,3 @@
-//
-//  PlayerBarLayout.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct PlayerBarLayout: Layout {

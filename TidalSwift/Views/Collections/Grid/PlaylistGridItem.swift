@@ -7,23 +7,22 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "PlaylistGridItem")
 
 struct PlaylistGridItem: View {
-	let playlist: Playlist
-	let session: Session
+	let playlist: MediaPlaylist
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.columnID) private var columnID
 	@GridItemWidth private var itemSize
 	
 	private var isOffline: Bool {
-		offline.isPlaylistOffline(playlist: playlist)
+		offline?.isOffline(playlist: playlist.id) ?? false
 	}
 	
 	private var isInHierarchy: Bool {
@@ -32,7 +31,7 @@ struct PlaylistGridItem: View {
 
 	var body: some View {
 		VStack {
-			GridArtwork(url: playlist.imageUrl(session: session, resolution: 320), title: playlist.title, size: itemSize)
+			GridArtwork(url: browser.artworkURL(playlist.artwork, size: 320), title: playlist.title, size: itemSize)
 			titleTextWithBadges(
 				playlist.title,
 				badges: Badges(for: playlist, isOffline: isOffline)
@@ -43,18 +42,18 @@ struct PlaylistGridItem: View {
 		.selectableGridItem(key: playlist.collectionKey, isOpen: isInHierarchy, open: open, play: play)
 		.help(playlist.title)
 		.contextMenu {
-			PlaylistContextMenu(playlist: playlist, session: session, player: player)
+			PlaylistContextMenu(playlist: playlist, player: player)
 		}
 	}
 
 	private func open(scrollsToTarget: Bool) {
 		logger.debug("First Click. \(playlist.title)")
-		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], from: columnID, scrollsToTarget: scrollsToTarget)
+		viewState.navigate(to: [.playlist(playlist)], from: columnID, scrollsToTarget: scrollsToTarget)
 	}
 	
 	private func play() {
 		logger.debug("Second Click. \(playlist.title)")
 		player.add(playlist: playlist, .now)
-		viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], openFirstTrackAsNowPlaying: true, from: columnID)
+		viewState.navigate(to: [.playlist(playlist)], openFirstTrackAsNowPlaying: true, from: columnID)
 	}
 }

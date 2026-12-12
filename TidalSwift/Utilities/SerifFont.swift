@@ -1,10 +1,3 @@
-//
-//  SerifFont.swift
-//  TidalSwift
-//
-//  Created by Antigravity on 08.12.26.
-//
-
 import SwiftUI
 #if canImport(AppKit)
 import AppKit

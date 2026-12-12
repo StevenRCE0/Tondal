@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 extension ViewState {
 	func mix() {
@@ -30,7 +29,7 @@ extension ViewState {
 		}
 	}
 	
-	private func refreshMix(columnID: String) async {
+	func refreshMix(columnID: String) async {
 		// Its own column, as others may have opened after it meanwhile
 		guard var view = self.view(id: columnID) else {
 			return
@@ -40,7 +39,7 @@ extension ViewState {
 			return
 		}
 		
-		let tracks = await session.mixPlaylistTracks(mixId: mix.id)
+		let tracks = try? await service.mixTracks(mix.id)
 		
 		guard !Task.isCancelled else { return }
 		if tracks != nil {

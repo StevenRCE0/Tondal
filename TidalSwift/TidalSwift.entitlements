@@ -6,7 +6,7 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>$(TeamIdentifierPrefix)org.rcex.TidalSwift</string>
+		<string>group.rcex.TidalSwift</string>
 	</array>
 	<key>com.apple.security.assets.music.read-write</key>
 	<true/>
@@ -16,5 +16,9 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<key>com.apple.security.temporary-exception.iokit-user-client-class</key>
+	<array>
+		<string>AppleActuatorDeviceUserClient</string>
+	</array>
 </dict>
 </plist>

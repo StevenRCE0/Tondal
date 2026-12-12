@@ -21,8 +21,17 @@ nonisolated struct MediaAlbum: Identifiable, Hashable, Codable, Sendable {
 	var discCount: Int?
 	var duration: TimeInterval?
 	var isExplicit = false
+	var availability: MediaAvailability = .available
 	var bestQuality: AudioQualityTier?
 	var hasSpatialAudio = false
 	var copyright: String?
+	/// How popular it is with the provider's listeners, or how often it was played in a local library. Only for sorting.
+	var popularity: Int?
 	var webURL: URL?
+	/// When it was added to the library it was loaded from
+	var dateAdded: Date?
+	
+	var isPlayable: Bool {
+		availability.isPlayable
+	}
 }

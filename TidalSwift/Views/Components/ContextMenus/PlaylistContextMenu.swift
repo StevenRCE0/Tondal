@@ -7,27 +7,26 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 
 struct PlaylistContextMenu: View {
-	let playlist: Playlist
-	let session: Session
+	let playlist: MediaPlaylist
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	@Environment(\.collectionSelection) private var selection
 	@Environment(\.columnID) private var columnID
 	
 	private var isOffline: Bool {
-		offline.isPlaylistOffline(playlist: playlist)
+		offline?.isOffline(playlist: playlist.id) ?? false
 	}
 	
 	var body: some View {
-		if let batch = selection?.batch(of: Playlist.self, including: playlist.collectionKey) {
-			PlaylistBatchMenu(playlists: batch, session: session, player: player)
+		if let batch = selection?.batch(of: MediaPlaylist.self, including: playlist.collectionKey) {
+			PlaylistBatchMenu(playlists: batch, player: player)
 		} else {
 			itemMenu
 		}
@@ -35,46 +34,48 @@ struct PlaylistContextMenu: View {
 	
 	@ViewBuilder
 	private var itemMenu: some View {
-		let isMine = playlist.creator.id == session.userId
+		let isMine = playlist.isOwnedByUser && browser.canEditPlaylists
 		QueueButtons { player.add(playlist: playlist, $0) }
 		Divider()
 		if isMine {
 			Button("Edit Playlist…") {
-				playlistEditingValues.playlistToEdit = playlist.uuid
-				viewState.navigate(to: [.playlist(uuid: playlist.uuid, playlist: playlist)], from: columnID)
+				playlistEditingValues.playlistToEdit = playlist.id
+				viewState.navigate(to: [.playlist(playlist)], from: columnID)
 			}
-		} else if !library.contains(playlist: playlist) {
+		} else if library.isEditable, !library.contains(playlist.id) {
 			Button("Add to Library") {
 				library.add(playlist: playlist)
 			}
 		}
-		Button("Add to Playlist…") {
-			Task {
-				if let items = await session.playlistItems(playlistId: playlist.uuid) {
-					playlistEditingValues.addToPlaylist(items: items)
+		if browser.canEditPlaylists {
+			Button("Add to Playlist…") {
+				Task {
+					if let items = try? await browser.service.playlistItems(playlist.id) {
+						playlistEditingValues.addToPlaylist(items: items.map(\.item))
+					}
 				}
 			}
 		}
 		MoveToFolderMenu(item: .playlist(playlist, folderId: nil, addedAt: nil))
-		if !isOffline {
+		if let offline, !isOffline {
 			Divider()
 			Button("Download") {
 				Task {
-					await offline.add(playlist: playlist)
+					await offline.add(playlist: playlist.id)
 					viewState.refreshCurrentView()
 				}
 			}
 		}
 		Divider()
-		ShowImageButton("Image", url: playlist.imageUrl(session: session, resolution: 750), windowTitle: playlist.title)
-		CopyURLButton(url: playlist.url)
-		let removesFromLibrary = !isMine && library.contains(playlist: playlist)
+		ShowImageButton("Image", url: browser.artworkURL(playlist.artwork, size: 750), windowTitle: playlist.title)
+		CopyURLButton(url: playlist.webURL)
+		let removesFromLibrary = !isMine && library.isEditable && library.contains(playlist.id)
 		if isOffline || isMine || removesFromLibrary {
 			Divider()
-			if isOffline {
+			if isOffline, let offline {
 				RemovalButton.download(of: playlist.title) {
 					Task {
-						await offline.remove(playlist: playlist)
+						await offline.remove(playlist: playlist.id)
 						viewState.refreshCurrentView()
 					}
 				}
@@ -97,45 +98,52 @@ struct PlaylistContextMenu: View {
 }
 
 struct PlaylistBatchMenu: View {
-	let playlists: [Playlist]
-	let session: Session
+	let playlists: [MediaPlaylist]
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(LibraryState.self) private var library
+	@Environment(AccountBrowser.self) private var browser
 	
 	var body: some View {
 		Section("\(playlists.count) Playlists") {
 			QueueButtons { player.add(playlists: playlists, $0) }
 		}
 		Divider()
-		let others = playlists.filter { $0.creator.id != session.userId }
-		LibraryButtons(
-			adding: others.filter { !library.contains(playlist: $0) },
-			add: library.add(playlist:)
-		)
-		Button("Add to Playlist…") {
-			Task {
-				var items: [PlaylistItem] = []
-				for playlist in playlists {
-					items += await session.playlistItems(playlistId: playlist.uuid) ?? []
+		let others = playlists.filter { !$0.isOwnedByUser }
+		if library.isEditable {
+			LibraryButtons(
+				adding: others.filter { !library.contains($0.id) },
+				add: library.add(playlist:)
+			)
+		}
+		if browser.canEditPlaylists {
+			Button("Add to Playlist…") {
+				Task {
+					var items: [MediaPlaylistItem] = []
+					for playlist in playlists {
+						items += (try? await browser.service.playlistItems(playlist.id))?.map(\.item) ?? []
+					}
+					guard !items.isEmpty else { return }
+					playlistEditingValues.addToPlaylist(items: items)
 				}
-				guard !items.isEmpty else { return }
-				playlistEditingValues.addToPlaylist(items: items)
 			}
 		}
-		DownloadButtons(
-			adding: playlists.filter { !offline.isPlaylistOffline(playlist: $0) },
-			add: { await offline.add(playlist: $0) }
-		)
+		if let offline {
+			DownloadButtons(
+				adding: playlists.filter { !offline.isOffline(playlist: $0.id) },
+				add: { await offline.add(playlist: $0.id) }
+			)
+		}
 		RemovalButtons(
 			kind: "Playlists",
-			removeDownloads: playlists.filter { offline.isPlaylistOffline(playlist: $0) }
-				.action({ await offline.remove(playlist: $0) }, then: viewState.refreshCurrentView),
-			removeFromLibrary: others.filter { library.contains(playlist: $0) }
-				.action(library.remove(playlist:))
+			removeDownloads: offline.flatMap { offline in
+				playlists.filter { offline.isOffline(playlist: $0.id) }
+					.action({ await offline.remove(playlist: $0.id) }, then: viewState.refreshCurrentView)
+			},
+			removeFromLibrary: library.isEditable ? others.filter { library.contains($0.id) }.action(library.remove(playlist:)) : nil
 		)
 	}
 }

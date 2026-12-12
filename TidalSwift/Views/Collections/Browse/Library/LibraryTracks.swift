@@ -1,8 +1,3 @@
-//
-//  LibraryTracks.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -16,26 +11,25 @@ private let trackSortOptions: [CollectionSortOption<TrackSorting>] = [
 ]
 
 struct LibraryTracks: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(\.columnID) private var columnID
 	
 	@AppStorage("FavoriteTracksShowCovers") private var showsCovers = true
 	@State private var filter = TrackFilter()
-	@State private var displayedTracks: [Track] = []
+	@State private var displayedTracks: [MediaTrack] = []
 	
-	private var allTracks: [Track] {
+	private var allTracks: [MediaTrack] {
 		viewState.view(id: columnID)?.tracks ?? []
 	}
 	
 	private func updateDisplayedTracks() {
-		let base: [Track]
+		let base: [MediaTrack]
 		if filter.hasActiveFilters {
-			base = allTracks.filter { filter.matches($0, isOffline: { offline.isTrackOffline(track: $0) }) }
+			base = allTracks.filter { filter.matches($0, isOffline: { offline?.isOffline(track: $0.id) ?? false }) }
 		} else {
 			base = allTracks
 		}
@@ -99,7 +93,7 @@ struct LibraryTracks: View {
 						TrackList(tracks: displayedTracks,
 								  showCover: showsCovers, showAlbumTrackNumber: false,
 								  showArtist: true, showAlbum: true, playlist: nil,
-								  session: session, player: player,
+								  player: player,
 								  showsTrackNumbers: false)
 					}
 					Spacer(minLength: 0)

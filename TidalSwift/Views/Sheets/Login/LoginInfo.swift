@@ -1,14 +1,8 @@
-//
-//  LoginInfo.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
 @Observable
 final class LoginInfo {
-	var showModal = false
 	var addingKind: LoginKind?
 	var loginKinds: Set<LoginKind> = []
 }
@@ -32,13 +26,6 @@ extension LoginKind {
 		switch self {
 		case .device: ["No Hi-Res", "No Low qualities, plays High instead"]
 		case .pkce: ["No Dolby Atmos, tracks play in stereo"]
-		}
-	}
-	
-	var loginSteps: String {
-		switch self {
-		case .device: "Sign in and confirm the login right here in Tondal."
-		case .pkce: "Sign in right here in Tondal — no manual URL copying needed."
 		}
 	}
 	

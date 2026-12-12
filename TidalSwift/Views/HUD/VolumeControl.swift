@@ -1,10 +1,4 @@
-//
-//  VolumeControl.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct VolumeControl: View {
     let player: Player
@@ -21,7 +15,7 @@ struct VolumeControl: View {
                     .playerControl()
                     .accessibilityLabel("Mute")
                     .accessibilityAddTraits(
-                        playbackInfo.volume == 0 ? .isSelected : []
+                        playbackInfo.isMuted ? .isSelected : []
                     )
             }
             .buttonStyle(.plain)
@@ -39,14 +33,11 @@ struct VolumeControl: View {
 
     @ViewBuilder
     private var speakerSymbol: some View {
-        if playbackInfo.volume > 0.66 {
-            Image(systemName: "speaker.3.fill")
-        } else if playbackInfo.volume > 0.33 {
-            Image(systemName: "speaker.2.fill")
-        } else if playbackInfo.volume > 0 {
-            Image(systemName: "speaker.1.fill")
+        if playbackInfo.isMuted {
+            Image(systemName: "speaker.slash.fill")
+                .offset(y: 0.5)
         } else {
-            Image(systemName: "speaker.fill")
+            Image(systemName: "speaker.wave.3.fill", variableValue: Double(playbackInfo.volume))
         }
     }
 }

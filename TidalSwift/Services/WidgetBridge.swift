@@ -1,8 +1,3 @@
-//
-//  WidgetBridge.swift
-//  TidalSwift
-//
-
 import Foundation
 import OSLog
 import TidalSwiftLib
@@ -11,14 +6,14 @@ import notify
 
 private let logger = Logger(category: "WidgetBridge")
 
-/// What the app shares with the widget extension through their app group: the library's albums for the random album
-/// widget, whose interval is its own setting under Edit Widget, and whether the player plays, for the Play/Pause control.
-/// The controls reach the app back with Darwin notifications.
+/// What the app shares with the widget extension through their app group: the accounts and each one's library albums for the
+/// random album widget, whose account and interval are its settings under Edit Widget, and whether the player plays, for the
+/// Play/Pause control. The controls reach the app back with Darwin notifications.
 ///
 /// The extension has its own copy of these names and of `AlbumSnapshot` in `TidalWidget/WidgetShared.swift`,
 /// as the two targets don't share sources. Change both together.
 enum WidgetBridge {
-	/// `<team ID>.org.rcex.TidalSwift`, from the Info.plist, which fills in the team the app is signed with
+	/// `group.rcex.TidalSwift`, from the Info.plist, the same for the app and the widget extension
 	static let appGroup = Bundle.main.object(forInfoDictionaryKey: "TondalAppGroup") as? String
 	
 	static var defaults: UserDefaults? {
@@ -28,8 +23,24 @@ enum WidgetBridge {
 	static let randomAlbumKind = "org.rcex.TidalSwift.RandomAlbum"
 	static let playPauseKind = "org.rcex.TidalSwift.PlayPause"
 	static let isPlayingKey = "IsPlaying"
-	private static let albumsFileName = "LibraryAlbums.json"
+	private static let accountsFileName = "Accounts.json"
 	private static let playAlbumFileName = "PlayAlbumRequest"
+	
+	private static func albumsFileName(for accountID: StreamingAccount.ID) -> String {
+		"LibraryAlbums-\(accountID.uuidString).json"
+	}
+	
+	/// An account, as the widget offers it
+	struct AccountSnapshot: Codable, Equatable {
+		let id: UUID
+		let name: String
+	}
+	
+	/// An album a widget's Play button asks for, and the account it showed it for
+	struct PlayAlbumRequest: Codable {
+		let albumID: Int
+		let accountID: UUID?
+	}
 	
 	/// An album of the library, as the widget shows it
 	struct AlbumSnapshot: Codable, Equatable {
@@ -52,22 +63,46 @@ enum WidgetBridge {
 		}
 	}
 	
-	private static var publishedAlbumIds: [Int]?
+	private static var publishedAlbumIds: [StreamingAccount.ID: [Int]] = [:]
+	private static var publishedAccounts: [AccountSnapshot]?
 	
-	/// Writes the library's albums for the random album widget, and has it pick again if they changed
-	static func publish(albums: [Album], session: Session) {
-		let ids = albums.map(\.id)
-		guard ids != publishedAlbumIds,
-			  let appGroup,
-			  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
+	private static var container: URL? {
+		appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+	}
+	
+	/// Writes the accounts the widget offers, and removes the albums of accounts that are gone
+	static func publish(accounts: [StreamingAccount]) {
+		let snapshots = accounts.map { AccountSnapshot(id: $0.id, name: $0.displayName) }
+		guard snapshots != publishedAccounts, let container else { return }
+		do {
+			try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+			try JSONEncoder().encode(snapshots).write(to: container.appending(path: accountsFileName), options: .atomic)
+			publishedAccounts = snapshots
+			let current = Set(snapshots.map { albumsFileName(for: $0.id) })
+			let files = (try? FileManager.default.contentsOfDirectory(atPath: container.path(percentEncoded: false))) ?? []
+			for file in files where file.hasPrefix("LibraryAlbums") && !current.contains(file) {
+				try? FileManager.default.removeItem(at: container.appending(path: file))
+			}
+			WidgetCenter.shared.reloadTimelines(ofKind: randomAlbumKind)
+		} catch {
+			logger.error("Couldn't write the accounts for the widget: \(error.localizedDescription, privacy: .public)")
+		}
+	}
+	
+	/// Writes an account's library albums for the random album widget, and has it pick again if they changed
+	/// Only Tidal's albums, which the widget can open by their ID
+	static func publish(albums: [MediaAlbum], service: any StreamingService, accountID: StreamingAccount.ID) {
+		let albums = albums.filter { $0.id.provider == .tidal && Int($0.id.value) != nil }
+		let ids = albums.compactMap { Int($0.id.value) }
+		guard ids != publishedAlbumIds[accountID], let container else {
 			return
 		}
 		let snapshots = albums.map { album in
 			AlbumSnapshot(
-				id: album.id,
+				id: Int(album.id.value) ?? 0,
 				title: album.title,
-				artist: album.artists?.formArtistString() ?? "",
-				coverUrl: album.getCoverUrl(session: session, resolution: 320)
+				artist: album.artists.map(\.name).joined(separator: ", "),
+				coverUrl: album.artwork.flatMap { service.artworkURL(for: $0, size: 320) }
 			)
 		}
 		// Small, and only written when the albums change
@@ -75,8 +110,8 @@ enum WidgetBridge {
 			let data = try JSONEncoder().encode(snapshots)
 			// The system hands out the container's path before the folder exists
 			try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
-			try data.write(to: container.appending(path: albumsFileName), options: .atomic)
-			publishedAlbumIds = ids
+			try data.write(to: container.appending(path: albumsFileName(for: accountID)), options: .atomic)
+			publishedAlbumIds[accountID] = ids
 			WidgetCenter.shared.reloadTimelines(ofKind: randomAlbumKind)
 		} catch {
 			logger.error("Couldn't write the albums for the widget: \(error.localizedDescription, privacy: .public)")
@@ -84,14 +119,14 @@ enum WidgetBridge {
 	}
 	
 	/// The album a widget's Play button asks for, taken so it plays once
-	static func takePlayAlbumRequest() -> Int? {
-		guard let appGroup,
-			  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) else {
-			return nil
-		}
+	static func takePlayAlbumRequest() -> PlayAlbumRequest? {
+		guard let container else { return nil }
 		let file = container.appending(path: playAlbumFileName)
 		defer { try? FileManager.default.removeItem(at: file) }
-		return (try? String(contentsOf: file, encoding: .utf8)).flatMap { Int($0) }
+		guard let data = try? Data(contentsOf: file) else { return nil }
+		// Widgets of older versions wrote just the album ID
+		return (try? JSONDecoder().decode(PlayAlbumRequest.self, from: data))
+			?? String(data: data, encoding: .utf8).flatMap(Int.init).map { PlayAlbumRequest(albumID: $0, accountID: nil) }
 	}
 	
 	/// Has the widgets make their timelines anew
@@ -123,10 +158,10 @@ enum WidgetBridge {
 	}
 	
 	/// The view a `tondal://` link from the widget opens, like `tondal://album/123`, the album it plays,
-	/// like `tondal://album/123?play`, or the command, like `tondal://play`
+	/// like `tondal://album/123?play&account=<UUID>`, or the command, like `tondal://play`
 	enum Link {
 		case tidal(TidalLink)
-		case playAlbum(id: Int)
+		case playAlbum(id: Int, accountID: UUID?)
 		case command(ControlCommand)
 		
 		init?(url: URL) {
@@ -135,9 +170,11 @@ enum WidgetBridge {
 				self = .command(command)
 				return
 			}
-			let plays = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "play" } ?? false
+			let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+			let plays = queryItems.contains { $0.name == "play" }
 			if plays, url.host()?.lowercased() == "album", let id = url.pathComponents.last.flatMap(Int.init) {
-				self = .playAlbum(id: id)
+				let accountID = queryItems.first { $0.name == "account" }?.value.flatMap(UUID.init(uuidString:))
+				self = .playAlbum(id: id, accountID: accountID)
 				return
 			}
 			// The rest is a Tidal link under the app's own scheme, which the official Tidal app doesn't claim

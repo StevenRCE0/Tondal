@@ -7,14 +7,12 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "MixGridItem")
 
 struct MixGridItem: View {
-	let mix: MixesItem
-	let session: Session
+	let mix: MediaMix
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
@@ -34,7 +32,7 @@ struct MixGridItem: View {
 			
 			Text(mix.title)
 				.frame(width: itemSize)
-			Text(mix.subTitle)
+			Text(mix.subtitle ?? "")
 				.fontWeight(.light)
 				.foregroundStyle(Color.secondary)
 				.lineLimit(1)
@@ -42,7 +40,7 @@ struct MixGridItem: View {
 		}
 		.selectableGridItem(key: mix.collectionKey, isOpen: isInHierarchy, open: open, play: play)
 		.contextMenu {
-			MixContextMenu(mix: mix, session: session, player: player)
+			MixContextMenu(mix: mix, player: player)
 		}
 	}
 
@@ -54,10 +52,6 @@ struct MixGridItem: View {
 	private func play() {
 		logger.debug("Second Click. \(mix.title)")
 		viewState.navigate(to: [.mix(mix)], openFirstTrackAsNowPlaying: true, from: columnID)
-		Task {
-			if let tracks = await session.mixPlaylistTracks(mixId: mix.id) {
-				player.add(tracks: tracks, .now)
-			}
-		}
+		player.add(mixes: [mix], .now)
 	}
 }

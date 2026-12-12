@@ -1,8 +1,3 @@
-//
-//  StateStore.swift
-//  TidalSwift
-//
-
 import Foundation
 
 /// Keeps the app's larger saved state in files.
@@ -16,34 +11,47 @@ nonisolated enum StateStore {
 		case viewCache = "ViewCache"
 	}
 
-	private static let folder: URL? = {
-		guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+	/// `storage` nil is the app's own state, the player's: only `.playbackInfo`, which lives in the top `State` folder.
+	/// `window` names one of the account's windows, whose columns and history are its own.
+	private static func url(for key: Key, in storage: AccountStorage?, window: UUID? = nil) -> URL? {
+		let folder = storage?.stateFolder ?? AccountStorage.appSupportFolder.appending(path: "State", directoryHint: .isDirectory)
+		do {
+			try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+		} catch {
 			return nil
 		}
-		let folder = appSupport
-			.appendingPathComponent("TidalSwift", isDirectory: true)
-			.appendingPathComponent("State", isDirectory: true)
-		try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-		return folder
-	}()
-
-	private static func url(for key: Key) -> URL? {
-		folder?.appendingPathComponent(key.rawValue + ".json")
+		let name = window.map { "\(key.rawValue)-\($0.uuidString)" } ?? key.rawValue
+		return folder.appendingPathComponent(name + ".json")
 	}
-
+	
 	/// Falls back to the value an earlier version left in UserDefaults, and moves it into a file.
-	static func data(for key: Key) -> Data? {
-		if let url = url(for: key), let data = try? Data(contentsOf: url) {
+	/// Only state of the app or of the account carried over from that version can be there.
+	static func data(for key: Key, in storage: AccountStorage?) -> Data? {
+		if let url = url(for: key, in: storage), let data = try? Data(contentsOf: url) {
 			removeLegacyValue(for: key)
 			return data
 		}
-		guard let legacy = UserDefaults.standard.data(forKey: key.rawValue) else { return nil }
-		set(legacy, for: key)
+		guard storage?.isLegacy ?? true, let legacy = UserDefaults.standard.data(forKey: key.rawValue) else { return nil }
+		set(legacy, for: key, in: storage)
 		return legacy
 	}
-
-	static func set(_ data: Data?, for key: Key) {
-		guard let url = url(for: key) else { return }
+	
+	/// The state of one of an account's windows
+	static func data(for key: Key, in storage: AccountStorage, window: UUID) -> Data? {
+		url(for: key, in: storage, window: window).flatMap { try? Data(contentsOf: $0) }
+	}
+	
+	static func set(_ data: Data?, for key: Key, in storage: AccountStorage, window: UUID) {
+		guard let url = url(for: key, in: storage, window: window) else { return }
+		if let data {
+			try? data.write(to: url, options: .atomic)
+		} else {
+			try? FileManager.default.removeItem(at: url)
+		}
+	}
+	
+	static func set(_ data: Data?, for key: Key, in storage: AccountStorage?) {
+		guard let url = url(for: key, in: storage) else { return }
 		if let data {
 			do {
 				try data.write(to: url, options: .atomic)
@@ -54,15 +62,11 @@ nonisolated enum StateStore {
 		} else {
 			try? FileManager.default.removeItem(at: url)
 		}
-		removeLegacyValue(for: key)
-	}
-
-	static func removeAll() {
-		for key in Key.allCases {
-			set(nil, for: key)
+		if storage?.isLegacy ?? true {
+			removeLegacyValue(for: key)
 		}
 	}
-
+	
 	private static func removeLegacyValue(for key: Key) {
 		if UserDefaults.standard.object(forKey: key.rawValue) != nil {
 			UserDefaults.standard.removeObject(forKey: key.rawValue)

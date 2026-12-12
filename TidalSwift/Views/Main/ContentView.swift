@@ -10,42 +10,40 @@ import SwiftUI
 import TidalSwiftLib
 
 struct ContentView: View {
-	@Bindable var loginInfo: LoginInfo
+	let loginInfo: LoginInfo?
 	@Bindable var playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
 	let sortingState: SortingState
 	
-	let session: Session
 	let player: Player
+	let windowValue: AccountWindowValue
 	
 	#if os(macOS)
 	@Environment(\.openWindow) private var openWindow
 	#endif
 	
 	var body: some View {
-		TopDetailView(session: session, player: player)
+		TopDetailView(player: player)
 			.environment(viewState)
 			.environment(sortingState)
 			.environment(playlistEditingValues)
 			.environment(player.playbackInfo)
 			.environment(player.queueInfo)
 			.environment(player.audioDeviceManager)
-			.environment(session.helpers.downloadStatus)
-			.background(EmptyView().sheet(isPresented: $loginInfo.showModal) {
-				LoginView(loginInfo: loginInfo, viewState: viewState, session: session)
-			})
+			.environment(viewState.session?.helpers.downloadStatus)
+			.environment(loginInfo)
 			#if os(macOS)
 			.onChange(of: playlistEditingValues.showAddTracksModal) { _, show in
 				guard show else { return }
 				playlistEditingValues.showAddTracksModal = false
-				openWindow(id: AddToPlaylistView.windowID)
+				openWindow(id: AddToPlaylistView.windowID, value: windowValue)
 			}
 			#else
 			.background(EmptyView().sheet(isPresented: $playlistEditingValues.showAddTracksModal) {
-				AddToPlaylistView(session: session, player: player)
+				AddToPlaylistView(player: player)
 			})
 			#endif
-			.modifier(PlaylistConfirmations(session: session, playlistEditingValues: playlistEditingValues, viewState: viewState))
+			.modifier(PlaylistConfirmations(playlistEditingValues: playlistEditingValues, viewState: viewState))
 			.background(EmptyView().sheet(item: $playlistEditingValues.folderSheet) { sheet in
 				PlaylistFolderSheetView(sheet: sheet, playlistEditingValues: playlistEditingValues, viewState: viewState)
 			})

@@ -1,8 +1,3 @@
-//
-//  RowDurationCell.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct RowDurationCell: View {

@@ -1,30 +1,20 @@
-//
-//  NewReleases.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 05.10.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct NewReleases: View {
-	let session: Session
 	let player: Player
 	
 	@Environment(ViewState.self) private var viewState
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = AlbumFilter()
 	
-	private var allAlbums: [Album] {
+	private var allAlbums: [MediaAlbum] {
 		viewState.view(id: columnID)?.albums ?? []
 	}
 	
-	private var filteredAlbums: [Album] {
-		allAlbums.filter { filter.matches($0, isOffline: { offline.isAlbumOffline(album: $0) }) }
+	private var filteredAlbums: [MediaAlbum] {
+		allAlbums.filter { filter.matches($0, isOffline: { offline?.isOffline(album: $0.id) ?? false }) }
 	}
 	
 	private var summaryDescription: String {
@@ -60,7 +50,7 @@ struct NewReleases: View {
 				VStack(alignment: .leading) {
 					if viewState.view(id: columnID)?.albums != nil {
 						CollectionGrid(rowSpacing: 28, items: .albums(albums)) {
-							ForEach(albums) { AlbumGridItem(album: $0, showArtists: true, showReleaseDate: true, session: session, player: player) }
+							ForEach(albums) { AlbumGridItem(album: $0, showArtists: true, showReleaseDate: true, player: player) }
 						}
 					}
 					Spacer(minLength: 0)

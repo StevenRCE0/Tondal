@@ -1,13 +1,8 @@
-//
-//  MoveToFolderMenu.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
 struct MoveToFolderMenu: View {
-	let item: PlaylistFolderItem
+	let item: LibraryPlaylistItem
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(PlaylistEditingValues.self) private var playlistEditingValues
@@ -15,7 +10,7 @@ struct MoveToFolderMenu: View {
 	private var currentFolderId: String?? {
 		switch item {
 		case let .playlist(playlist, _, _):
-			viewState.cache.playlistFolderItems?.folderId(ofPlaylist: playlist.uuid)
+			viewState.cache.playlistFolderItems?.folderId(ofPlaylist: playlist.id)
 		case let .folder(folder):
 			.some(folder.parentId)
 		}
@@ -55,7 +50,7 @@ struct MoveToFolderMenu: View {
 }
 
 struct FolderMenuLevel: View {
-	let items: [PlaylistFolderItem]
+	let items: [LibraryPlaylistItem]
 	let parentId: String?
 	let currentFolderId: String?
 	let movingFolderId: String?

@@ -9,9 +9,37 @@
 import Foundation
 import TidalSwiftLib
 
+/// A folder or a playlist among the library's playlists. Only Tidal has folders; every other provider's playlists are at the root.
+enum LibraryPlaylistItem: Codable, Equatable {
+	case folder(PlaylistFolder)
+	/// - Parameters:
+	///   - folderId: The folder it is in, nil at the root
+	///   - addedAt: When it was put into its folder
+	case playlist(MediaPlaylist, folderId: String?, addedAt: Date?)
+	
+	/// The folder it is in, nil at the root
+	var folderId: String? {
+		switch self {
+		case let .folder(folder): folder.parentId
+		case let .playlist(_, folderId, _): folderId
+		}
+	}
+}
+
+extension PlaylistFolderItem {
+	func media(userId: Int?) -> LibraryPlaylistItem {
+		switch self {
+		case let .folder(folder):
+			.folder(folder)
+		case let .playlist(playlist, folderId, addedAt):
+			.playlist(playlist.media(userId: userId), folderId: folderId, addedAt: addedAt)
+		}
+	}
+}
+
 /// Reading the tree of the library's playlists and their folders
-extension Array where Element == PlaylistFolderItem {
-	var playlists: [Playlist] {
+extension Array where Element == LibraryPlaylistItem {
+	var playlists: [MediaPlaylist] {
 		compactMap { item in
 			if case let .playlist(playlist, _, _) = item { playlist } else { nil }
 		}
@@ -24,7 +52,7 @@ extension Array where Element == PlaylistFolderItem {
 	}
 	
 	/// The playlists directly in a folder, or at the root for nil
-	func playlists(in folderId: String?) -> [Playlist] {
+	func playlists(in folderId: String?) -> [MediaPlaylist] {
 		filter { $0.folderId == folderId }.playlists
 	}
 	
@@ -39,9 +67,9 @@ extension Array where Element == PlaylistFolderItem {
 	}
 	
 	/// The folder a playlist is in, `.some(nil)` at the root, nil if it isn't among the library's playlists
-	func folderId(ofPlaylist uuid: String) -> String?? {
+	func folderId(ofPlaylist id: MediaID) -> String?? {
 		for item in self {
-			if case let .playlist(playlist, folderId, _) = item, playlist.uuid == uuid {
+			if case let .playlist(playlist, folderId, _) = item, playlist.id == id {
 				return .some(folderId)
 			}
 		}
@@ -57,10 +85,5 @@ extension Array where Element == PlaylistFolderItem {
 			id = folder.parentId
 		}
 		return path
-	}
-	
-	/// Whether a folder is the other one or inside it
-	func isFolder(_ folderId: String, within otherId: String) -> Bool {
-		path(to: folderId).contains { $0.id == otherId }
 	}
 }

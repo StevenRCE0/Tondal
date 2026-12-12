@@ -1,25 +1,15 @@
-//
-//  TopDetailView.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 20.08.19.
-//  Copyright © 2019 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct TopDetailView: View {
-    let session: Session
     let player: Player
 
     @Environment(ViewState.self) private var viewState
     @Environment(QueueInfo.self) private var queueInfo
+    @Environment(AccountBrowser.self) private var accountModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var titlebarControlsEnd: CGFloat = 0
 
-    init(session: Session, player: Player) {
-        self.session = session
+    init(player: Player) {
         self.player = player
     }
 
@@ -43,14 +33,14 @@ struct TopDetailView: View {
         )
         return VStack(spacing: 0) {
             NavigationSplitView(columnVisibility: $columnVisibility) {
-                TopView(selection: selectionBinding, session: session, player: player)
+                TopView(selection: selectionBinding, player: player)
                     .navigationSplitViewColumnWidth(
                         min: 200,
                         ideal: 230,
                         max: 280
                     )
             } detail: {
-                DetailView(session: session, player: player)
+                DetailView(player: player)
                     .environment(
                         \.leadingTitlebarControlsEnd,
                         titlebarControlsEnd
@@ -68,15 +58,17 @@ struct TopDetailView: View {
             #if os(macOS)
                 .modifier(HiddenTitleToolbarModifier())
             #endif
-            PlayerInfoView(session: session, player: player)
+            PlayerInfoView(player: player)
         }
         .frame(minHeight: 540)
-        .onChange(of: queueInfo.currentItem, initial: true) { _, newTrack in
-            viewState.syncNowPlaying(with: newTrack)
+        .onChange(of: queueInfo.currentItem, initial: true) { _, newItem in
+            guard accountModel.ownsPlayer else { return }
+            viewState.syncNowPlaying(with: newItem)
         }
         .onChange(
             of: viewState.stack.last(where: { $0.viewType == .track })?.track
         ) { _, _ in
+            guard accountModel.ownsPlayer else { return }
             viewState.syncNowPlaying(with: queueInfo.currentItem, followsTrack: false)
         }
         .tracksTitlebarControls(columnVisibility: columnVisibility, end: $titlebarControlsEnd)

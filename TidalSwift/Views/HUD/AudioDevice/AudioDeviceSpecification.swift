@@ -1,8 +1,3 @@
-//
-//  AudioDeviceSpecification.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct AudioDeviceSpecification: View {
@@ -83,7 +78,9 @@ struct AudioDeviceSpecification: View {
 	private func bitDepthOptions(for device: AudioOutputDevice)
 		-> [FormatOption]
 	{
-		let playingLabel = playingFormat?.bitDepth.map { "\($0)-Bit" }
+		let playingLabel = playingFormat.flatMap { format in
+			format.bitDepth.map { format.isFloat ? "\($0)-Bit Float" : "\($0)-Bit" }
+		}
 		var options = device.bitDepths.map { depth in
 			FormatOption(
 				label: depth,

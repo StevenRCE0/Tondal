@@ -7,26 +7,25 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 import OSLog
 
 private let logger = Logger(category: "TrackGridItem")
 
 struct TrackGridItem: View {
-	let track: Track
+	let track: MediaTrack
 	let showArtist: Bool
-	let session: Session
 	let player: Player
 	
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
+	@Environment(AccountBrowser.self) private var browser
 	
 	private var isOffline: Bool {
-		offline.isTrackOffline(track: track)
+		offline?.isOffline(track: track.id) ?? false
 	}
 	
 	var body: some View {
 		VStack {
-			GridArtwork(url: track.album.getCoverUrl(session: session, resolution: 320), title: track.title, size: 160, contentMode: .fit, placeholderLineLimit: 5)
+			GridArtwork(url: browser.artworkURL(track.album?.artwork, size: 320), title: track.title, size: 160, contentMode: .fit, placeholderLineLimit: 5)
 			titleTextWithBadges(
 				track.title,
 				subtitle: track.version,
@@ -47,7 +46,7 @@ struct TrackGridItem: View {
 		.accessibilityAddTraits(.isButton)
 		.accessibilityAction(.default, play)
 		.contextMenu {
-			TrackContextMenu(track: track, session: session, player: player)
+			TrackContextMenu(track: track, player: player)
 		}
 	}
 	

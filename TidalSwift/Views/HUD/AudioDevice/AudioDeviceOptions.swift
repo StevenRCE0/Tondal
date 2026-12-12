@@ -1,8 +1,3 @@
-//
-//  AudioDeviceOptions.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct AudioDeviceOptions: View {
@@ -32,6 +27,12 @@ struct AudioDeviceOptions: View {
 			#endif
 			.controlSize(.small)
 			.disabled(!audioDeviceManager.isDirectModeEnabled)
+
+			#if canImport(AppKit)
+			if TrackpadBassSettings.shared.isActive {
+				trackpadBassStrength
+			}
+			#endif
 
 			Divider()
 
@@ -63,6 +64,25 @@ struct AudioDeviceOptions: View {
 		}
 		.padding(Popover.padding)
 	}
+
+	#if canImport(AppKit)
+	private var trackpadBassStrength: some View {
+		@Bindable var settings = TrackpadBassSettings.shared
+
+		return VStack(alignment: .leading, spacing: Metadata.fieldSpacing) {
+			HStack {
+				Text("Trackpad Bass")
+				Spacer()
+				Text(settings.strength, format: .percent.precision(.fractionLength(0)))
+					.monospacedDigit()
+					.foregroundStyle(.secondary)
+			}
+			.font(.system(size: 11))
+			Slider(value: $settings.strength, in: 0.25...2)
+				.controlSize(.small)
+		}
+	}
+	#endif
 
 	private func statusColor(for manager: AudioDeviceManager) -> Color {
 		if manager.isDirectModeEnabled && manager.isHogModeActive {

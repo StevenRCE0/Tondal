@@ -1,13 +1,7 @@
-//
-//  TrackRow.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct TrackRow: View {
-    let track: Track
+    let track: MediaTrack
     let showCover: Bool
     let showsTrackNumber: Bool
     let showArtist: Bool
@@ -19,7 +13,7 @@ struct TrackRow: View {
     let isInLibrary: Bool
     let movementTitle: String?
     let opensLinks: Bool
-    let session: Session
+    let editing: RowEditing?
 
     private let widths: ColumnWidths
 
@@ -27,11 +21,11 @@ struct TrackRow: View {
 
     @Environment(ViewState.self) private var viewState
     @Environment(\.columnID) private var columnID
-    @Environment(Offline.self) private var offline
     @Environment(LibraryState.self) private var library
+    @Environment(AccountBrowser.self) private var browser
 
     init(
-        track: Track,
+        track: MediaTrack,
         showCover: Bool = false,
         showsTrackNumber: Bool = true,
         showArtist: Bool,
@@ -43,8 +37,9 @@ struct TrackRow: View {
         isInLibrary: Bool,
         movementTitle: String? = nil,
         opensLinks: Bool = true,
-        session: Session
+        editing: RowEditing? = nil
     ) {
+        self.editing = editing
         self.track = track
         self.showCover = showCover
         self.showsTrackNumber = showsTrackNumber
@@ -61,9 +56,8 @@ struct TrackRow: View {
         self.isInLibrary = isInLibrary
         self.movementTitle = movementTitle
         self.opensLinks = opensLinks
-        self.session = session
         self.widths = ColumnWidths(
-            rowWidth: rowWidth,
+            rowWidth: rowWidth - (editing != nil ? ColumnWidths.editingControlsWidth : 0),
             showArtist: showArtist,
             showAlbum: showAlbum,
             showCover: showCover
@@ -72,6 +66,9 @@ struct TrackRow: View {
 
     var body: some View {
         HStack {
+            if let editing {
+                RowDragHandle(editing: editing)
+            }
             HStack {
                 HStack(spacing: ListRow.spacing) {
                     leadingIndicator
@@ -102,11 +99,14 @@ struct TrackRow: View {
             }
             Spacer(minLength: 0)
             RowDurationCell(
-                duration: track.duration,
+                duration: Int(track.duration.rounded()),
                 isInLibrary: isInLibrary,
-                isHovered: isHovered
+                isHovered: isHovered && editing == nil
             ) {
                 library.add(track: track)
+            }
+            if let editing {
+                RowRemoveButton(title: track.title, editing: editing)
             }
         }
         .foregroundStyle(track.isPlayable ? .primary : .secondary)
@@ -124,10 +124,7 @@ struct TrackRow: View {
     @ViewBuilder private var leadingIndicator: some View {
         if widths.showsCover {
             ZStack {
-                if let coverUrl = track.getCoverUrl(
-                    session: session,
-                    resolution: 80
-                ) {
+                if let coverUrl = browser.artworkURL(track.album?.artwork, size: 80) {
                     AsyncImage(url: coverUrl, maxPixelSize: 80)
                         .frame(width: 30, height: 30)
                         .cornerRadius(Artwork.cornerRadius)
@@ -168,7 +165,7 @@ struct TrackRow: View {
                 .accessibilityLabel("Now Playing")
                 .frame(width: 16, height: 16)
         } else if showsTrackNumber {
-            Text("\(trackNumber ?? track.trackNumber)")
+            Text("\(trackNumber ?? track.trackNumber ?? 0)")
                 .font(
                     .system(size: 10, weight: .medium).monospaced()
                 )
@@ -185,7 +182,7 @@ struct TrackRow: View {
     }
 
     @ViewBuilder private var artistColumn: some View {
-        if opensLinks {
+        if opensLinks && editing == nil {
             HeaderArtistsLink(artists: track.artists, placement: .listRow)
         } else {
             Text(track.artists.formArtistString())
@@ -194,21 +191,23 @@ struct TrackRow: View {
     }
 
     @ViewBuilder private var albumColumn: some View {
-        if opensLinks {
-            Button {
-                viewState.navigate(
-                    to: [.album(id: track.album.id, album: track.album)],
-                    from: columnID
-                )
-            } label: {
-                Text(track.album.title)
-                    .multilineTextAlignment(.leading)
+        if let album = track.album {
+            if opensLinks && editing == nil {
+                Button {
+                    viewState.navigate(
+                        to: [.album(album)],
+                        from: columnID
+                    )
+                } label: {
+                    Text(album.title)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.hoverUnderline)
+            } else {
+                Text(album.title)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.hoverUnderline)
-        } else {
-            Text(track.album.title)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -1,11 +1,5 @@
-//
-//  PlaybackControls.swift
-//  TidalSwift
-//
-
 import OSLog
 import SwiftUI
-import TidalSwiftLib
 
 private let logger = Logger(category: "PlaybackControls")
 
@@ -14,7 +8,6 @@ struct PlaybackControls: View {
 
     @Environment(PlaybackInfo.self) private var playbackInfo
     @Environment(QueueInfo.self) private var queueInfo
-    @Environment(ViewState.self) private var viewState
 
     var body: some View {
         HStack(spacing: PlayerBar.buttonSpacing) {

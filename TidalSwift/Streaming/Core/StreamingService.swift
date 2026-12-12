@@ -2,10 +2,11 @@ import Foundation
 
 /// Everything the app needs from a music streaming provider.
 ///
-/// To add a provider, implement this protocol in `Streaming/Providers/<Name>/` and register it in ``StreamingServiceRegistry/makeDefault(keychainService:)``.
+/// To add a provider, implement this protocol in `Streaming/Providers/<Name>/` with a ``StreamingProvider`` that makes it per account, registered in ``StreamingProviders/all``.
 /// The requirements grouped under an optional ``StreamingCapabilities`` member have defaults that throw ``StreamingServiceError/unsupported(_:)``:
 /// leave out what the provider lacks and its descriptor doesn't claim. See `docs/streaming-services.md`.
-protocol StreamingService: StreamingAuthentication, StreamingCatalog, StreamingLibrary, StreamingPlaylistEditing, StreamingPlayback, StreamingArtwork {
+/// Services are main-actor classes, so they can be handed to concurrent loads.
+protocol StreamingService: StreamingAuthentication, StreamingCatalog, StreamingLibrary, StreamingPlaylistEditing, StreamingPlayback, StreamingArtwork, Sendable {
 	var descriptor: StreamingProviderDescriptor { get }
 }
 

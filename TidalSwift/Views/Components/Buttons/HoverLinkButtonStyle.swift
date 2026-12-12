@@ -1,11 +1,3 @@
-//
-//  HoverLinkButtonStyle.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 22.10.26.
-//  Copyright © 2026 Melvin Gundlach. All rights reserved.
-//
-
 import SwiftUI
 
 extension ButtonStyle where Self == HoverLinkButtonStyle {

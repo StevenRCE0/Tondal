@@ -1,8 +1,3 @@
-//
-//  NativeSearchField.swift
-//  TidalSwift
-//
-
 #if canImport(AppKit)
 import AppKit
 import SwiftUI
@@ -16,6 +11,7 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 	let onSubmit: () -> Void
 	var onClear: () -> Void = {}
 	var iconCenterX: CGFloat? = nil
+	var offersSuggestions = true
 	
 	func makeCoordinator() -> NativeSearchFieldCoordinator {
 		NativeSearchFieldCoordinator(callbacks: makeCallbacks())
@@ -27,7 +23,7 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 		field.placeholderString = prompt
 		field.stringValue = text
 		field.delegate = context.coordinator
-		field.suggestionsDelegate = context.coordinator
+		field.suggestionsDelegate = offersSuggestions ? context.coordinator : nil
 		field.target = context.coordinator
 		field.action = #selector(NativeSearchFieldCoordinator.searchFieldAction(_:))
 		(field.cell as? FlatSearchFieldCell)?.onClear = { [weak coordinator = context.coordinator] in
@@ -102,6 +98,27 @@ struct NativeSearchField<Value: Hashable>: NSViewRepresentable {
 			},
 			onSubmit: onSubmit,
 			onClear: onClear
+		)
+	}
+}
+
+extension NativeSearchField where Value == String {
+	init(
+		prompt: String,
+		text: Binding<String>,
+		isFocused: Binding<Bool>,
+		iconCenterX: CGFloat? = nil,
+		onSubmit: @escaping () -> Void = {}
+	) {
+		self.init(
+			prompt: prompt,
+			text: text,
+			isFocused: isFocused,
+			suggestions: { _ in [] },
+			onSelect: { _ in },
+			onSubmit: onSubmit,
+			iconCenterX: iconCenterX,
+			offersSuggestions: false
 		)
 	}
 }

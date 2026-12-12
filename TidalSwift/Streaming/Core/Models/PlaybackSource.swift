@@ -13,6 +13,8 @@ struct PlaybackSource {
 	/// In Hz
 	var sampleRate: Double?
 	var bitDepth: Int?
+	/// Only an excerpt of the track, see ``MediaAvailability/previewOnly``
+	var isPreview = false
 	/// An asset AVPlayer can play
 	let makeAsset: (_ options: [String: Any]?) -> AVURLAsset
 	/// Stores the whole stream in one file at the URL, replacing an existing one

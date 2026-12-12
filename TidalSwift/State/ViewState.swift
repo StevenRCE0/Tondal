@@ -69,19 +69,20 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 	var id: String { viewType.rawValue +
 		String(describing: artist?.id) +
 		String(describing: album?.id) +
-		String(describing: playlist?.uuid) +
+		String(describing: playlist?.id) +
 		String(describing: folder?.id) +
 		String(describing: mix?.id) +
 		String(describing: track?.id)
 	}
 	
 	var viewType: ViewType
-	var artist: Artist?
-	var album: Album?
-	var playlist: Playlist?
+	var artist: MediaArtist?
+	var album: MediaAlbum?
+	var playlist: MediaPlaylist?
+	/// Only Tidal has playlist folders
 	var folder: PlaylistFolder?
-	var mix: MixesItem?
-	var track: Track?
+	var mix: MediaMix?
+	var track: MediaTrack?
 	
 	var loadingState: LoadingState = .loading
 	var isNowPlaying: Bool = false
@@ -92,19 +93,19 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 		case playlists, tracks, videos, playlistItems, folderItems
 	}
 	
-	var searchResponse: SearchResponse?
-	var mixes: [MixesItem]?
-	var artists: [Artist]?
-	var albums: [Album]?
-	var albumsEpsAndSingles: [Album]?	// Artist EPS & Singles
-	var albumsAppearances: [Album]?		// Artist Appearances
-	var playlists: [Playlist]?
-	var tracks: [Track]?
-	var videos: [Video]?
+	var searchResponse: MediaSearchResults?
+	var mixes: [MediaMix]?
+	var artists: [MediaArtist]?
+	var albums: [MediaAlbum]?
+	var albumsEpsAndSingles: [MediaAlbum]?	// Artist EPS & Singles
+	var albumsAppearances: [MediaAlbum]?		// Artist Appearances
+	var playlists: [MediaPlaylist]?
+	var tracks: [MediaTrack]?
+	var videos: [MediaVideo]?
 	/// Of a playlist, in their order, while `tracks` has only its tracks
-	var playlistItems: [PlaylistItem]?
+	var playlistItems: [MediaPlaylistEntry]?
 	/// The library's playlists with their folders. Nil if they couldn't be loaded, then `playlists` has them without folders.
-	var folderItems: [PlaylistFolderItem]?
+	var folderItems: [LibraryPlaylistItem]?
 	
 	static func == (lhs: TidalSwiftView, rhs: TidalSwiftView) -> Bool {
 		lhs.viewType == rhs.viewType && lhs.artist == rhs.artist &&
@@ -128,13 +129,6 @@ struct TidalSwiftView: Codable, Equatable, Identifiable {
 	var displayTitle: String {
 		album?.title ?? artist?.name ?? playlist?.title ?? folder?.name ?? mix?.title ?? track?.title ?? viewType.title
 	}
-	
-	func isBase() -> Bool {
-		viewType == .newReleases || viewType == .myMixes ||
-			viewType == .libraryArtists || viewType == .libraryAlbums ||
-			viewType == .libraryPlaylists || viewType == .libraryTracks ||
-			viewType == .libraryVideos
-	}
 }
 
 struct ColumnScrollRequest: Equatable {
@@ -147,8 +141,12 @@ struct ColumnScrollRequest: Equatable {
 
 @Observable
 final class ViewState {
-	let session: Session
-	let offline: Offline
+	/// The account's service, which loads every column
+	let service: any StreamingService
+	/// Tidal's own session, for what only Tidal has, like playlist folders. Nil for other providers.
+	let session: Session?
+	/// Tidal's downloads. Nil for other providers.
+	let offline: Offline?
 	/// Plays videos opened by a link
 	@ObservationIgnored let player: Player
 	@ObservationIgnored var cache: ViewCache
@@ -174,7 +172,6 @@ final class ViewState {
 	/// The navigation whose new columns are loading, which a later one replaces,
 	/// as does a change of the columns by the user. Columns updating themselves, as when they load or follow the player, don't.
 	@ObservationIgnored private var pendingNavigation: UUID?
-	@ObservationIgnored var lastSearchTerm: String = ""
 	
 	@ObservationIgnored var hasUnsavedChanges = false
 	
@@ -196,7 +193,8 @@ final class ViewState {
 	@ObservationIgnored weak var window: NSWindow?
 	#endif
 	
-	init(session: Session, offline: Offline, player: Player, cache: ViewCache) {
+	init(service: any StreamingService, session: Session?, offline: Offline?, player: Player, cache: ViewCache) {
+		self.service = service
 		self.session = session
 		self.offline = offline
 		self.player = player
@@ -255,11 +253,23 @@ final class ViewState {
 	}
 	
 	enum NavigationTarget {
-		case artist(id: Int, artist: Artist? = nil)
-		case album(id: Int, album: Album? = nil)
-		case playlist(uuid: String, playlist: Playlist? = nil)
-		case mix(MixesItem)
-		case track(Track, isNowPlaying: Bool = false)
+		case artist(id: MediaID, artist: MediaArtist? = nil)
+		case album(id: MediaID, album: MediaAlbum? = nil)
+		case playlist(id: MediaID, playlist: MediaPlaylist? = nil)
+		case mix(MediaMix)
+		case track(MediaTrack, isNowPlaying: Bool = false)
+		
+		static func artist(_ artist: MediaArtist) -> NavigationTarget {
+			.artist(id: artist.id, artist: artist)
+		}
+		
+		static func album(_ album: MediaAlbum) -> NavigationTarget {
+			.album(id: album.id, album: album)
+		}
+		
+		static func playlist(_ playlist: MediaPlaylist) -> NavigationTarget {
+			.playlist(id: playlist.id, playlist: playlist)
+		}
 		
 		var tier: Int {
 			switch self {
@@ -275,8 +285,8 @@ final class ViewState {
 				return view.viewType == .artist && view.artist?.id == id
 			case .album(let id, _):
 				return view.viewType == .album && view.album?.id == id
-			case .playlist(let uuid, _):
-				return view.viewType == .playlist && view.playlist?.uuid == uuid
+			case .playlist(let id, _):
+				return view.viewType == .playlist && view.playlist?.id == id
 			case .mix(let mix):
 				return view.viewType == .mix && view.mix?.id == mix.id
 			case .track(let track, _):
@@ -307,7 +317,7 @@ final class ViewState {
 			if stack.contains(where: matches) {
 				return true
 			}
-			if case .album(_, let album) = self, let artistIds = album?.artists?.map(\.id) {
+			if case .album(_, let album) = self, let artistIds = album?.artists.map(\.id), !artistIds.isEmpty {
 				return stack.contains { $0.viewType == .artist && $0.artist.map { artistIds.contains($0.id) } == true }
 			}
 			return false
@@ -426,7 +436,7 @@ final class ViewState {
 	
 	/// Shows the track as playing in its column, opening the column if needed
 	/// - Returns: Where the column is
-	private static func openAsNowPlaying(_ track: Track, in stack: inout [TidalSwiftView]) -> Int {
+	private static func openAsNowPlaying(_ track: MediaTrack, in stack: inout [TidalSwiftView]) -> Int {
 		let target = NavigationTarget.track(track, isNowPlaying: true)
 		if let index = stack.lastIndex(where: target.matches) {
 			stack[index].isNowPlaying = true
@@ -463,7 +473,7 @@ final class ViewState {
 	/// - Parameter followsTrack: Whether a Now Playing column of another track switches to the current one.
 	///   Not when the column itself changed: a navigation may have opened a track as playing that the player is still
 	///   loading, and switching it back would also cancel the navigation's scroll to it. The player switching follows.
-	func syncNowPlaying(with currentTrack: Track?, followsTrack: Bool = true) {
+	func syncNowPlaying(with currentTrack: MediaTrack?, followsTrack: Bool = true) {
 		guard let currentTrack, let idx = stack.lastIndex(where: { $0.viewType == .track }) else {
 			return
 		}
@@ -537,7 +547,7 @@ final class ViewState {
 			
 			var updatedStack = newStack
 			var newColumnIDs = placedColumnIDs
-			var firstTrack: Track?
+			var firstTrack: MediaTrack?
 			for (node, loadedNode) in zip(nodes, loaded.nodes) {
 				guard let loadedNode, let index = updatedStack.lastIndex(where: loadedNode.matches) else { continue }
 				loadedNode.apply(&updatedStack[index])
@@ -579,11 +589,12 @@ final class ViewState {
 	}
 	
 	private func loadedNode(for target: NavigationTarget) async -> LoadedNode? {
+		let service = service
 		switch target {
 		case .artist(let artistId, let artist):
-			async let artistData = session.artist(artistId: artistId)
-			async let topTracks = session.artistTopTracks(artistId: artistId)
-			async let albums = session.artistAlbums(artistId: artistId)
+			async let artistData = try? service.artist(artistId)
+			async let topTracks = try? service.artistTopTracks(artistId)
+			async let albums = try? service.artistAlbums(artistId, filter: .albums)
 			let loaded = await (artistData, topTracks, albums)
 			return LoadedNode(
 				matches: { $0.viewType == .artist && ($0.artist?.id == artistId || $0.artist == nil) },
@@ -596,33 +607,43 @@ final class ViewState {
 			)
 		case .album(let albumId, let album):
 			let needsAlbumFetch = album?.releaseDate == nil
-			async let albumData = needsAlbumFetch ? session.album(albumId: albumId) : nil
-			async let tracks = session.albumTracks(albumId: albumId)
+			async let albumData = needsAlbumFetch ? try? service.album(albumId) : nil
+			async let tracks = try? service.albumTracks(albumId)
 			let loaded = await (albumData, tracks)
+			var tracksOrOffline = loaded.1
+			if tracksOrOffline == nil {
+				tracksOrOffline = await offline?.getTracks(forAlbum: albumId)
+			}
+			let resolvedTracks = tracksOrOffline
 			return LoadedNode(
 				matches: { $0.viewType == .album && ($0.album?.id == albumId || $0.album == nil) },
 				apply: { view in
 					view.album = loaded.0 ?? album
-					view.tracks = loaded.1
+					view.tracks = resolvedTracks
 					view.loadingState = loaded.1 != nil ? .successful : .error
 				}
 			)
-		case .playlist(let playlistUuid, let playlist):
+		case .playlist(let playlistId, let playlist):
 			let needsPlaylistFetch = playlist == nil
-			async let fetchedPlaylist = needsPlaylistFetch ? session.playlist(playlistId: playlistUuid) : nil
-			async let items = session.playlistItems(playlistId: playlistUuid)
+			async let fetchedPlaylist = needsPlaylistFetch ? try? service.playlist(playlistId) : nil
+			async let items = try? service.playlistItems(playlistId)
 			let resolvedPlaylist = await fetchedPlaylist ?? playlist
-			let resolvedItems = await items
+			var resolvedItems = await items
+			let loadedItems = resolvedItems != nil
+			if resolvedItems == nil {
+				resolvedItems = await offline?.getItems(forPlaylist: playlistId)
+			}
+			let shownItems = resolvedItems
 			return LoadedNode(
-				matches: { $0.viewType == .playlist && ($0.playlist?.uuid == playlistUuid || $0.playlist == nil) },
+				matches: { $0.viewType == .playlist && ($0.playlist?.id == playlistId || $0.playlist == nil) },
 				apply: { view in
 					view.playlist = resolvedPlaylist
-					view.setPlaylistItems(resolvedItems)
-					view.loadingState = resolvedItems != nil ? .successful : .error
+					view.setPlaylistItems(shownItems)
+					view.loadingState = loadedItems ? .successful : .error
 				}
 			)
 		case .mix(let mix):
-			let tracks = await session.mixPlaylistTracks(mixId: mix.id)
+			let tracks = try? await service.mixTracks(mix.id)
 			return LoadedNode(
 				matches: { $0.viewType == .mix && $0.mix?.id == mix.id },
 				apply: { view in
@@ -637,10 +658,11 @@ final class ViewState {
 	}
 	
 	/// The artist's EPs and singles, appearances and videos, which its column shows below the rest
-	private func loadArtistDetails(artistId: Int) async {
-		async let eps = session.artistAlbums(artistId: artistId, filter: .epsAndSingles)
-		async let appearances = session.artistAlbums(artistId: artistId, filter: .appearances)
-		async let videos = session.artistVideos(artistId: artistId)
+	private func loadArtistDetails(artistId: MediaID) async {
+		let service = service
+		async let eps = try? service.artistAlbums(artistId, filter: .epsAndSingles)
+		async let appearances = try? service.artistAlbums(artistId, filter: .appearances)
+		async let videos = service.supports(.videos) ? try? service.artistVideos(artistId) : nil
 		let loaded = await (eps, appearances, videos)
 		guard !Task.isCancelled,
 			  let index = stack.lastIndex(where: { $0.viewType == .artist && ($0.artist?.id == artistId || $0.artist == nil) })

@@ -1,16 +1,9 @@
-//
-//  DetailView.swift
-//  TidalSwift
-//
-
 import OSLog
 import SwiftUI
-import TidalSwiftLib
 
 private let logger = Logger(category: "DetailView")
 
 struct DetailView: View {
-    let session: Session
     let player: Player
 
     @Environment(ViewState.self) private var viewState
@@ -24,8 +17,7 @@ struct DetailView: View {
     @State private var dragStartWidth: CGFloat = 0
     @State private var availableWidth: CGFloat = 800
 
-    init(session: Session, player: Player) {
-        self.session = session
+    init(player: Player) {
         self.player = player
         logger.debug("init DetailView")
     }
@@ -51,7 +43,7 @@ struct DetailView: View {
                                 : baseWidth
                             let isLastColumn = item.id == viewState.stack.last?.id
 
-                            ColumnContent(item: item, session: session, player: player)
+                            ColumnContent(item: item, player: player)
                             .environment(\.columnID, item.id)
                             .environment(\.isFirstColumn, index == 0)
                             .frame(width: liveWidth)

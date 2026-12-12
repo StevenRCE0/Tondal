@@ -1,8 +1,3 @@
-//
-//  WindowChrome.swift
-//  TidalSwift
-//
-
 import OSLog
 import SwiftUI
 

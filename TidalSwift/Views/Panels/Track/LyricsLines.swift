@@ -1,14 +1,8 @@
-//
-//  LyricsLines.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct LyricsLines: View {
 	let lyrics: String
-	let syncedLines: [SyncedLyricsLine]?
+	let syncedLines: [MediaLyricsLine]?
 	let isLive: Bool
 	let activeLine: Int?
 	let seek: ((Double) -> Void)?

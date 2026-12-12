@@ -1,8 +1,3 @@
-//
-//  ColumnHeaderBar.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 struct ColumnHeaderBar<TitleContent: View, SubtitleContent: View, TrailingContent: View>: View {

@@ -9,34 +9,35 @@
 import Foundation
 import GRDB
 import OSLog
-import TidalSwiftLib
 
 private let logger = Logger(category: "LibraryState")
 
 /// The library, the gate into its copy in the offline database.
 ///
-/// Its rows are the truth: loading from Tidal and editing write them, and each kind's observation sets the IDs,
+/// Its rows are the truth: loading from the account's service and editing write them, and each kind's observation sets the IDs,
 /// which views and context menus check right away, and the lists of `ViewState`.
 /// An edit writes its row first, then asks Tidal, one request after the other, and puts back the row there was if Tidal refuses.
 @Observable
 final class LibraryState {
-	@ObservationIgnored private let session: Session
+	@ObservationIgnored private let service: any StreamingService
 	@ObservationIgnored private let streaming: StreamingServiceRegistry
-	@ObservationIgnored private let offline: Offline
-	/// Gets the lists the observations decode
-	@ObservationIgnored weak var viewState: ViewState?
+	/// Tidal's downloads, which a deleted playlist leaves. Nil for other providers.
+	@ObservationIgnored private let offline: Offline?
+	/// The column states of the account's windows, which get the lists the observations decode
+	@ObservationIgnored var viewStates: () -> [ViewState] = { [] }
 	
-	private(set) var trackIds: Set<Int> = []
-	private(set) var albumIds: Set<Int> = []
-	private(set) var artistIds: Set<Int> = []
-	private(set) var videoIds: Set<Int> = []
+	/// By each kind's ``MediaID/value``
+	private(set) var trackIds: Set<String> = []
+	private(set) var albumIds: Set<String> = []
+	private(set) var artistIds: Set<String> = []
+	private(set) var videoIds: Set<String> = []
 	private(set) var playlistIds: Set<String> = []
 	/// Newest first, for the sidebar
-	private(set) var playlists: [Playlist] = []
+	private(set) var playlists: [MediaPlaylist] = []
 	
-	@ObservationIgnored private(set) var tracks: [Track] = []
-	@ObservationIgnored private(set) var albums: [Album] = []
-	@ObservationIgnored private(set) var artists: [Artist] = []
+	@ObservationIgnored private(set) var tracks: [MediaTrack] = []
+	@ObservationIgnored private(set) var albums: [MediaAlbum] = []
+	@ObservationIgnored private(set) var artists: [MediaArtist] = []
 	
 	@ObservationIgnored private var database: OfflineDatabase?
 	@ObservationIgnored private var setupTask: Task<Void, Never>?
@@ -44,11 +45,11 @@ final class LibraryState {
 	/// The last write. Each waits for the one before, so loads and edits reach the database in order.
 	@ObservationIgnored private var lastWrite: Task<Void, Never>?
 	
-	@ObservationIgnored private var decodedTracks = DecodedItems<Track>()
-	@ObservationIgnored private var decodedAlbums = DecodedItems<Album>()
-	@ObservationIgnored private var decodedArtists = DecodedItems<Artist>()
-	@ObservationIgnored private var decodedVideos = DecodedItems<Video>()
-	@ObservationIgnored private var decodedPlaylists = DecodedItems<Playlist>()
+	@ObservationIgnored private var decodedTracks = DecodedItems<MediaTrack>()
+	@ObservationIgnored private var decodedAlbums = DecodedItems<MediaAlbum>()
+	@ObservationIgnored private var decodedArtists = DecodedItems<MediaArtist>()
+	@ObservationIgnored private var decodedVideos = DecodedItems<MediaVideo>()
+	@ObservationIgnored private var decodedPlaylists = DecodedItems<MediaPlaylist>()
 	
 	@ObservationIgnored private var refreshTask: Task<Void, Never>?
 	@ObservationIgnored private var lastRefreshTime: ContinuousClock.Instant?
@@ -73,14 +74,16 @@ final class LibraryState {
 	@ObservationIgnored private var confirmationCount = 0
 	/// The last request to Tidal. Each waits for the one before, so Tidal gets them in order.
 	@ObservationIgnored private var lastRequest: Task<Void, Never>?
+	@ObservationIgnored private let accountID: StreamingAccount.ID
 	
-	init(session: Session, streaming: StreamingServiceRegistry, offline: Offline) {
-		self.session = session
+	/// - Parameter database: Opens the database the library is kept in
+	init(service: any StreamingService, streaming: StreamingServiceRegistry, offline: Offline?, accountID: StreamingAccount.ID, database: @escaping () async -> OfflineDatabase?) {
+		self.accountID = accountID
+		self.service = service
 		self.streaming = streaming
 		self.offline = offline
-		// The local library is in the offline database
-		setupTask = Task { [weak self, offline] in
-			guard let database = await offline.libraryDatabase() else {
+		setupTask = Task { [weak self] in
+			guard let database = await database() else {
 				logger.error("The library database isn't there")
 				return
 			}
@@ -90,24 +93,22 @@ final class LibraryState {
 		}
 	}
 	
-	func contains(track: Track) -> Bool {
-		trackIds.contains(track.id)
+	/// Whether the item of any kind is in the library
+	func contains(_ id: MediaID) -> Bool {
+		guard id.provider == service.providerID else { return false }
+		return switch id.kind {
+		case .track: trackIds.contains(id.value)
+		case .album: albumIds.contains(id.value)
+		case .artist: artistIds.contains(id.value)
+		case .video: videoIds.contains(id.value)
+		case .playlist: playlistIds.contains(id.value)
+		case .mix: false
+		}
 	}
 	
-	func contains(album: Album) -> Bool {
-		albumIds.contains(album.id)
-	}
-	
-	func contains(artist: Artist) -> Bool {
-		artistIds.contains(artist.id)
-	}
-	
-	func contains(video: Video) -> Bool {
-		videoIds.contains(video.id)
-	}
-	
-	func contains(playlist: Playlist) -> Bool {
-		playlistIds.contains(playlist.uuid)
+	/// Whether the service lets the library be changed, which a read-only library like the Music app's doesn't
+	var isEditable: Bool {
+		service.supports(.libraryEditing)
 	}
 	
 	// MARK: - Observing
@@ -131,34 +132,35 @@ final class LibraryState {
 	private func rowsChanged(_ kind: LibraryKind, _ rows: [LibraryRow]) {
 		switch kind {
 		case .track:
-			let ids = Set(rows.compactMap { Int($0.id) })
+			let ids = Set(rows.map(\.id))
 			if ids != trackIds { trackIds = ids }
 			let items = decodedTracks.items(for: rows)
 			tracks = items
-			viewState?.libraryChanged(tracks: items)
+			viewStates().forEach { $0.libraryChanged(tracks: items) }
 		case .album:
-			let ids = Set(rows.compactMap { Int($0.id) })
+			let ids = Set(rows.map(\.id))
 			if ids != albumIds { albumIds = ids }
 			let items = decodedAlbums.items(for: rows)
 			albums = items
-			viewState?.libraryChanged(albums: items)
-			WidgetBridge.publish(albums: items, session: session)
+			viewStates().forEach { $0.libraryChanged(albums: items) }
+			WidgetBridge.publish(albums: items, service: service, accountID: accountID)
 		case .artist:
-			let ids = Set(rows.compactMap { Int($0.id) })
+			let ids = Set(rows.map(\.id))
 			if ids != artistIds { artistIds = ids }
 			let items = decodedArtists.items(for: rows)
 			artists = items
-			viewState?.libraryChanged(artists: items)
+			viewStates().forEach { $0.libraryChanged(artists: items) }
 		case .video:
-			let ids = Set(rows.compactMap { Int($0.id) })
+			let ids = Set(rows.map(\.id))
 			if ids != videoIds { videoIds = ids }
-			viewState?.libraryChanged(videos: decodedVideos.items(for: rows))
+			let items = decodedVideos.items(for: rows)
+			viewStates().forEach { $0.libraryChanged(videos: items) }
 		case .playlist:
 			let ids = Set(rows.map(\.id))
 			if ids != playlistIds { playlistIds = ids }
 			let items = decodedPlaylists.items(for: rows)
 			if items != playlists { playlists = items }
-			viewState?.libraryChanged(playlists: items)
+			viewStates().forEach { $0.libraryChanged(playlists: items) }
 		}
 	}
 	
@@ -172,7 +174,7 @@ final class LibraryState {
 		lastRefreshTime = .now
 		refreshTask?.cancel()
 		refreshTask = Task {
-			if let viewState {
+			if let viewState = viewStates().first {
 				await viewState.loading(loadAll)
 			} else {
 				await loadAll()
@@ -188,39 +190,45 @@ final class LibraryState {
 		}
 	}
 	
-	/// Loads one kind of library items from Tidal into the database, newest first
+	/// Loads one kind of library items from the service into the database, newest first
 	/// - Returns: Whether they were loaded and stored
 	@discardableResult
 	func load(_ kind: LibraryKind) async -> Bool {
-		guard let favorites = session.favorites else { return false }
 		let confirmedBefore = confirmationCount
 		let rows: [LibraryRow]
-		switch kind {
-		case .track:
-			guard let items = await favorites.tracks(order: .dateAdded, orderDirection: .descending) else { return false }
-			rows = items.map { Self.row(id: String($0.item.id), addedAt: $0.created, item: $0.item) }
-		case .album:
-			guard let items = await favorites.albums(order: .dateAdded, orderDirection: .descending) else { return false }
-			rows = items.map { Self.row(id: String($0.item.id), addedAt: $0.created, item: $0.item) }
-		case .artist:
-			guard let items = await favorites.artists(order: .dateAdded, orderDirection: .descending) else { return false }
-			rows = items.map { Self.row(id: String($0.item.id), addedAt: $0.created, item: $0.item) }
-		case .video:
-			guard let items = await favorites.videos(order: .dateAdded, orderDirection: .descending) else { return false }
-			rows = items.map { Self.row(id: String($0.item.id), addedAt: $0.created, item: $0.item) }
-		case .playlist:
-			guard let items = await favorites.playlists(order: .dateAdded, orderDirection: .descending) else { return false }
-			rows = items.map { Self.row(id: $0.playlist.uuid, addedAt: $0.created, item: $0.playlist) }
+		do {
+			switch kind {
+			case .track:
+				rows = Self.rows(try await service.libraryTracks(), id: \.id, addedAt: \.dateAdded)
+			case .album:
+				rows = Self.rows(try await service.libraryAlbums(), id: \.id, addedAt: \.dateAdded)
+			case .artist:
+				rows = Self.rows(try await service.libraryArtists(), id: \.id, addedAt: \.dateAdded)
+			case .video:
+				rows = service.supports(.videos) ? Self.rows(try await service.libraryVideos(), id: \.id, addedAt: \.dateAdded) : []
+			case .playlist:
+				rows = Self.rows(try await service.libraryPlaylists(), id: \.id, addedAt: \.dateAdded)
+			}
+		} catch {
+			logger.error("Couldn't load the library's \(kind.rawValue, privacy: .public)s: \(error.localizedDescription, privacy: .public)")
+			return false
 		}
 		return await store(kind, rows: rows, confirmedBefore: confirmedBefore)
 	}
 	
+	/// Items without a date keep the service's order, newest first
+	private static func rows<Item: Encodable>(_ items: [Item], id: KeyPath<Item, MediaID>, addedAt: KeyPath<Item, Date?>) -> [LibraryRow] {
+		items.enumerated().map { index, item in
+			row(id: item[keyPath: id].value, addedAt: item[keyPath: addedAt] ?? Date(timeIntervalSince1970: TimeInterval(items.count - index)), item: item)
+		}
+	}
+	
 	/// Stores the library's playlists the folders were loaded with, so they don't have to be loaded again
 	/// - Parameter confirmedBefore: `confirmationCount` from before the folders were requested
-	func store(playlistsIn items: [PlaylistFolderItem], confirmedBefore: Int) async {
+	func store(playlistsIn items: [LibraryPlaylistItem], confirmedBefore: Int) async {
 		let rows = items.compactMap { item -> LibraryRow? in
 			guard case let .playlist(playlist, _, addedAt) = item else { return nil }
-			return Self.row(id: playlist.uuid, addedAt: addedAt ?? .distantPast, item: playlist)
+			return Self.row(id: playlist.id.value, addedAt: addedAt ?? .distantPast, item: playlist)
 		}
 		await store(.playlist, rows: rows, confirmedBefore: confirmedBefore)
 	}
@@ -256,78 +264,63 @@ final class LibraryState {
 	
 	// MARK: - Editing
 	
-	func add(track: Track) {
-		setInLibrary(true, track: track)
+	func add(track: MediaTrack) {
+		edit(.track, of: track.id, to: Self.row(id: track.id.value, addedAt: .now, item: track), request: { try await $0.addToLibrary($1) })
 	}
 	
-	func remove(track: Track) {
-		setInLibrary(false, track: track)
+	func remove(track: MediaTrack) {
+		edit(.track, of: track.id, to: nil, request: { try await $0.removeFromLibrary($1) })
 	}
 	
 	/// - Parameter isPartial: For an album as a track has it, which lacks the artists, so it isn't listed until the next load
-	func add(album: Album, isPartial: Bool = false) {
+	func add(album: MediaAlbum, isPartial: Bool = false) {
 		edit(
 			.album,
-			of: album.streamingID,
-			to: Self.row(id: String(album.id), addedAt: .now, item: isPartial ? nil : album),
+			of: album.id,
+			to: Self.row(id: album.id.value, addedAt: .now, item: isPartial ? nil : album),
 			request: { try await $0.addToLibrary($1) }
 		)
 	}
 	
-	func remove(album: Album) {
-		edit(.album, of: album.streamingID, to: nil, request: { try await $0.removeFromLibrary($1) })
+	func remove(album: MediaAlbum) {
+		edit(.album, of: album.id, to: nil, request: { try await $0.removeFromLibrary($1) })
 	}
 	
-	func add(artist: Artist) {
-		edit(
-			.artist,
-			of: artist.streamingID,
-			to: Self.row(id: String(artist.id), addedAt: .now, item: artist),
-			request: { try await $0.addToLibrary($1) }
-		)
+	func add(artist: MediaArtist) {
+		edit(.artist, of: artist.id, to: Self.row(id: artist.id.value, addedAt: .now, item: artist), request: { try await $0.addToLibrary($1) })
 	}
 	
-	func remove(artist: Artist) {
-		edit(.artist, of: artist.streamingID, to: nil, request: { try await $0.removeFromLibrary($1) })
+	func remove(artist: MediaArtist) {
+		edit(.artist, of: artist.id, to: nil, request: { try await $0.removeFromLibrary($1) })
 	}
 	
-	func add(video: Video) {
-		edit(
-			.video,
-			of: video.streamingID,
-			to: Self.row(id: String(video.id), addedAt: .now, item: video),
-			request: { try await $0.addToLibrary($1) }
-		)
+	func add(video: MediaVideo) {
+		edit(.video, of: video.id, to: Self.row(id: video.id.value, addedAt: .now, item: video), request: { try await $0.addToLibrary($1) })
 	}
 	
-	func remove(video: Video) {
-		edit(.video, of: video.streamingID, to: nil, request: { try await $0.removeFromLibrary($1) })
+	func remove(video: MediaVideo) {
+		edit(.video, of: video.id, to: nil, request: { try await $0.removeFromLibrary($1) })
 	}
 	
-	func add(playlist: Playlist) {
-		edit(
-			.playlist,
-			of: playlist.streamingID,
-			to: Self.row(id: playlist.uuid, addedAt: .now, item: playlist),
-			request: { try await $0.addToLibrary($1) }
-		)
+	func add(playlist: MediaPlaylist) {
+		edit(.playlist, of: playlist.id, to: Self.row(id: playlist.id.value, addedAt: .now, item: playlist), request: { try await $0.addToLibrary($1) })
 	}
 	
-	func remove(playlist: Playlist) {
-		edit(.playlist, of: playlist.streamingID, to: nil, request: { try await $0.removeFromLibrary($1) })
+	func remove(playlist: MediaPlaylist) {
+		edit(.playlist, of: playlist.id, to: nil, request: { try await $0.removeFromLibrary($1) })
 	}
 	
-	/// Deletes an own playlist. It leaves the library right away, and its offline copy once Tidal deleted it.
-	func delete(playlist: Playlist) {
+	/// Deletes an own playlist. It leaves the library right away, and its offline copy once the service deleted it.
+	func delete(playlist: MediaPlaylist) {
 		let offline = offline
 		edit(
 			.playlist,
-			of: playlist.streamingID,
+			of: playlist.id,
 			to: nil,
 			request: { try await $0.deletePlaylist($1) },
 			completion: { accepted, _ in
 				if accepted {
-					await offline.remove(playlist: playlist)
+					await offline?.remove(playlist: playlist.id)
 				}
 			}
 		)
@@ -335,21 +328,12 @@ final class LibraryState {
 	
 	/// A new own playlist is in the library at once. Tidal created it already, so there's nothing to ask or undo.
 	/// - Parameter folderId: The folder it was created in, nil for the root
-	func playlistCreated(_ playlist: Playlist, in folderId: String? = nil) {
-		viewState?.playlistCreated(playlist, in: folderId)
-		let row = Self.row(id: playlist.uuid, addedAt: .now, item: playlist)
+	func playlistCreated(_ playlist: MediaPlaylist, in folderId: String? = nil) {
+		viewStates().forEach { $0.playlistCreated(playlist, in: folderId) }
+		let row = Self.row(id: playlist.id.value, addedAt: .now, item: playlist)
 		write { database in
 			try await database.setLibrary(.playlist, id: row.id, to: row)
 		}
-	}
-	
-	private func setInLibrary(_ isInLibrary: Bool, track: Track) {
-		edit(
-			.track,
-			of: track.streamingID,
-			to: isInLibrary ? Self.row(id: String(track.id), addedAt: .now, item: track) : nil,
-			request: { isInLibrary ? try await $0.addToLibrary($1) : try await $0.removeFromLibrary($1) }
-		)
 	}
 	
 	/// Writes an edit's row right away, then asks the service that owns the item. Puts back the row there was if it refuses and no later edit of the item came since.
@@ -385,7 +369,7 @@ final class LibraryState {
 					confirmationCount += 1
 					edits[key]?.confirmation = confirmationCount
 				} else {
-					logger.error("Tidal refused to \(row == nil ? "remove" : "add", privacy: .public) library \(kind.rawValue, privacy: .public) \(id, privacy: .public), putting back what was there")
+					logger.error("The service refused to \(row == nil ? "remove" : "add", privacy: .public) library \(kind.rawValue, privacy: .public) \(id, privacy: .public), putting back what was there")
 					edits[key] = nil
 					if let previousRow {
 						write { database in
@@ -394,7 +378,7 @@ final class LibraryState {
 					}
 				}
 			} else if !accepted {
-				logger.error("Tidal refused an earlier edit of library \(kind.rawValue, privacy: .public) \(id, privacy: .public), a later one stays")
+				logger.error("The service refused an earlier edit of library \(kind.rawValue, privacy: .public) \(id, privacy: .public), a later one stays")
 			}
 			await completion(accepted, isLatest)
 		}

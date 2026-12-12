@@ -7,35 +7,29 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 nonisolated struct ViewCache: Codable {
-	var searchResponses: [String: SearchResponse] = [:]
+	var searchResponses: [String: MediaSearchResults] = [:]
 	
-	var newReleases: [Album]?
-	var mixes: [MixesItem]?
+	var newReleases: [MediaAlbum]?
+	var mixes: [MediaMix]?
 	
-	var libraryArtists: [Artist]?
-	var libraryAlbums: [Album]?
-	var libraryPlaylists: [Playlist]?
-	/// The library's playlists with their folders, as the library has the playlists
-	var playlistFolderItems: [PlaylistFolderItem]?
+	var libraryArtists: [MediaArtist]?
+	var libraryAlbums: [MediaAlbum]?
+	var libraryPlaylists: [MediaPlaylist]?
+	/// The library's playlists with their folders, as the library has the playlists. Only Tidal has folders.
+	var playlistFolderItems: [LibraryPlaylistItem]?
 	/// The folders as Tidal had them when they were loaded, which `playlistFolderItems` is made from
-	var loadedPlaylistFolderItems: [PlaylistFolderItem]?
-	var libraryTracks: [Track]?
-	var libraryVideos: [Video]?
+	var loadedPlaylistFolderItems: [LibraryPlaylistItem]?
+	var libraryTracks: [MediaTrack]?
+	var libraryVideos: [MediaVideo]?
 	
-//	var artist: [Int: Artist] = [:]
-//	var album: [Int: Album] = [:]
-//	var playlist: [String: Playlist] = [:]
-//	var video: [Int: Video] = [:]
-	
-	var mixTracks: [String: [Track]] = [:]
-	var artistTopTracks: [Int: [Track]] = [:]
-	var artistAlbums: [Int: [Album]] = [:]
-	var artistAlbumsEpsAndSingles: [Int: [Album]] = [:]
-	var artistAlbumsAppearances: [Int: [Album]] = [:]
-	var artistVideos: [Int: [Video]] = [:]
-	var albumTracks: [Int: [Track]] = [:]
-	var playlistItems: [String: [PlaylistItem]] = [:]
+	var mixTracks: [MediaID: [MediaTrack]] = [:]
+	var artistTopTracks: [MediaID: [MediaTrack]] = [:]
+	var artistAlbums: [MediaID: [MediaAlbum]] = [:]
+	var artistAlbumsEpsAndSingles: [MediaID: [MediaAlbum]] = [:]
+	var artistAlbumsAppearances: [MediaID: [MediaAlbum]] = [:]
+	var artistVideos: [MediaID: [MediaVideo]] = [:]
+	var albumTracks: [MediaID: [MediaTrack]] = [:]
+	var playlistItems: [MediaID: [MediaPlaylistEntry]] = [:]
 }

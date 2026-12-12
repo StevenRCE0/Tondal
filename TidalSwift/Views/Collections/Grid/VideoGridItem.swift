@@ -7,24 +7,23 @@
 //
 
 import SwiftUI
-import TidalSwiftLib
 
 struct VideoGridItem: View {
-	let video: Video
+	let video: MediaVideo
 	let showArtist: Bool
-	let session: Session
 	let player: Player
 	
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
+	@Environment(AccountBrowser.self) private var browser
 	@GridItemWidth private var itemSize
 	
 	private var isOffline: Bool {
-		offline.isVideoOffline(video: video)
+		offline?.isOffline(video: video.id) ?? false
 	}
 	
 	var body: some View {
 		VStack {
-			GridArtwork(url: video.imageUrl(session: session, resolution: 320), title: video.title, size: itemSize, contentMode: .fit)
+			GridArtwork(url: browser.artworkURL(video.artwork, size: 320), title: video.title, size: itemSize, contentMode: .fit)
 			titleTextWithBadges(
 				video.title,
 				badges: Badges(for: video, isOffline: isOffline)
@@ -46,7 +45,7 @@ struct VideoGridItem: View {
 		.accessibilityAction(.default, play)
 		#endif
 		.contextMenu {
-			VideoContextMenu(video: video, session: session, player: player)
+			VideoContextMenu(video: video, player: player)
 		}
 	}
 	

@@ -1,11 +1,11 @@
 import Foundation
 import TidalSwiftLib
 
-extension StreamingProviderID {
+nonisolated extension StreamingProviderID {
 	static let tidal: StreamingProviderID = "tidal"
 }
 
-extension MediaID {
+nonisolated extension MediaID {
 	static func tidal(_ kind: MediaKind, _ value: Int) -> MediaID {
 		MediaID(provider: .tidal, kind: kind, value: String(value))
 	}
@@ -71,7 +71,7 @@ extension Artist {
 	}
 	
 	var media: MediaArtist {
-		MediaArtist(id: streamingID, name: name, artwork: .tidalImage(picture), role: type, webURL: url)
+		MediaArtist(id: streamingID, name: name, artwork: .tidalImage(picture), role: type, popularity: popularity, webURL: url)
 	}
 }
 
@@ -93,9 +93,11 @@ extension Album {
 			discCount: numberOfVolumes,
 			duration: duration.map(TimeInterval.init),
 			isExplicit: explicit ?? false,
+			availability: streamReady == true ? .available : .unavailable,
 			bestQuality: hasHiRes ? .hiResLossless : audioQuality.map(AudioQualityTier.init),
 			hasSpatialAudio: audioModes?.contains(.dolbyAtmos) ?? false,
 			copyright: copyright,
+			popularity: popularity,
 			webURL: url
 		)
 	}
@@ -129,10 +131,12 @@ extension Track {
 			artists: artists.map(\.media),
 			album: album.media,
 			isExplicit: explicit,
-			isPlayable: isPlayable,
+			availability: isPlayable ? .available : .unavailable,
 			isrc: isrc,
+			popularity: popularity,
 			bestQuality: hasHiRes ? .hiResLossless : audioQuality.map(AudioQualityTier.init),
 			hasSpatialAudio: hasDolbyAtmos,
+			isSpatialAudioOnly: hasDolbyAtmos && !hasStereo,
 			replayGain: replayGain,
 			peak: peak,
 			dateAdded: dateAdded,
@@ -155,7 +159,9 @@ extension Video {
 			artwork: .tidalImage(imageId),
 			releaseDate: releaseDate,
 			isExplicit: explicit,
+			availability: streamReady && allowStreaming ? .available : .unavailable,
 			quality: quality,
+			popularity: popularity,
 			dateAdded: dateAdded
 		)
 	}
@@ -172,6 +178,7 @@ extension Playlist {
 			title: title,
 			description: description,
 			creatorName: creator.name,
+			kind: type == .editorial ? .editorial : type == .artist ? .artist : .user,
 			artwork: squareImage.map { .providerToken($0) } ?? image.map { .tidalImage($0, width: 480, height: 320) },
 			trackCount: numberOfTracks,
 			videoCount: numberOfVideos,
@@ -179,6 +186,7 @@ extension Playlist {
 			created: created,
 			lastUpdated: lastUpdated,
 			isPublic: publicPlaylist,
+			popularity: popularity,
 			isOwnedByUser: userId != nil && creator.id == userId,
 			webURL: url
 		)
@@ -186,6 +194,15 @@ extension Playlist {
 }
 
 extension PlaylistItem {
+	/// The entry's UUID, which Tidal edits entries by
+	var entryID: MediaPlaylistEntry.ID {
+		MediaPlaylistEntry.ID(id)
+	}
+	
+	var entry: MediaPlaylistEntry {
+		MediaPlaylistEntry(id: entryID, item: media)
+	}
+	
 	var media: MediaPlaylistItem {
 		switch self {
 		case let .track(track): .track(track.media)

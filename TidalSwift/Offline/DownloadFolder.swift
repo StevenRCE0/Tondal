@@ -1,10 +1,3 @@
-//
-//  DownloadFolder.swift
-//  TidalSwift
-//
-//  Created by Claude on 08.12.26.
-//
-
 import Foundation
 import OSLog
 import TidalSwiftLib
@@ -46,7 +39,7 @@ nonisolated struct DownloadFolder: Sendable, Equatable {
 		musicDirectory.appending(path: "TidalSwift Offline Library", directoryHint: .isDirectory)
 	}
 	
-	private static var musicDirectory: URL {
+	static var musicDirectory: URL {
 		let url = (try? FileManager.default.url(for: .musicDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
 			?? URL.documentsDirectory
 		return url.resolvingSymlinksInPath()

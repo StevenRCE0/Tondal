@@ -1,8 +1,3 @@
-//
-//  GridItemStyle.swift
-//  TidalSwift
-//
-
 import SwiftUI
 
 @propertyWrapper

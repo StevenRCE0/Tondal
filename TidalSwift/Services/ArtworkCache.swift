@@ -1,10 +1,3 @@
-//
-//  ArtworkCache.swift
-//  TidalSwift
-//
-//  Created by Melvin Gundlach on 08.12.26.
-//
-
 import CryptoKit
 import Foundation
 import ImageIO

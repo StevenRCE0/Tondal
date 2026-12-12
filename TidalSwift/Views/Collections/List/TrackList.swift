@@ -8,83 +8,82 @@
 
 import OSLog
 import SwiftUI
-import TidalSwiftLib
+import UniformTypeIdentifiers
 
 private let logger = Logger(category: "TrackList")
 
 struct TrackList: View {
-    let items: [PlaylistItem]
-    private let tracks: [Track]
+    let items: [MediaPlaylistEntry]
+    private let tracks: [MediaTrack]
     let showCover: Bool
     let showAlbumTrackNumber: Bool
     let showsTrackNumbers: Bool
     let showArtist: Bool
     let showAlbum: Bool
-    let playlist: Playlist?
-    let session: Session
+    let playlist: MediaPlaylist?
     let player: Player
     private let worksByStart: [Int: WorkGroup]
     private let movementTitles: [Int: String]
     private let showsComposers: Bool
     private let opensTracks: Bool
+    private let editing: Binding<[MediaPlaylistEntry]>?
 
     @Environment(ViewState.self) private var viewState
     @Environment(QueueInfo.self) private var queueInfo
-    @Environment(Offline.self) private var offline
+    @Environment(Offline.self) private var offline: Offline?
     @Environment(LibraryState.self) private var library
     @Environment(\.columnID) private var columnID
     @State private var listWidth: CGFloat = 700
     @State private var selection = CollectionSelection()
+    @State private var draggedID: MediaPlaylistEntry.ID?
 
     init(
-        tracks: [Track],
+        tracks: [MediaTrack],
         showCover: Bool,
         showAlbumTrackNumber: Bool,
         showArtist: Bool,
         showAlbum: Bool,
-        playlist: Playlist?,
-        session: Session,
+        playlist: MediaPlaylist?,
         player: Player,
         groupsWorks: Bool = false,
         showsTrackNumbers: Bool = true
     ) {
         self.init(
-            items: tracks.map(PlaylistItem.track),
+            items: tracks.map { MediaPlaylistEntry(id: .init($0.id.description), item: .track($0)) },
             showCover: showCover,
             showAlbumTrackNumber: showAlbumTrackNumber,
             showsTrackNumbers: showsTrackNumbers,
             showArtist: showArtist,
             showAlbum: showAlbum,
             playlist: playlist,
-            session: session,
             player: player,
             groupsWorks: groupsWorks
         )
     }
 
     init(
-        items: [PlaylistItem],
+        items: [MediaPlaylistEntry],
         showCover: Bool,
         showAlbumTrackNumber: Bool,
         showsTrackNumbers: Bool = true,
         showArtist: Bool,
         showAlbum: Bool,
-        playlist: Playlist?,
-        session: Session,
+        playlist: MediaPlaylist?,
         player: Player,
         groupsWorks: Bool = false,
-        opensTracks: Bool = true
+        opensTracks: Bool = true,
+        editing: Binding<[MediaPlaylistEntry]>? = nil
     ) {
         self.items = items
         self.opensTracks = opensTracks
-        self.tracks = items.compactMap(\.track)
+        self.editing = editing
+        self.tracks = items.compactMap(\.item.track)
         self.showCover = showCover
         self.showAlbumTrackNumber = showAlbumTrackNumber
         self.showsTrackNumbers = showsTrackNumbers
         self.showArtist = showArtist
         self.showAlbum = showAlbum
         self.playlist = playlist
-        self.session = session
         self.player = player
 
         var worksByStart: [Int: WorkGroup] = [:]
@@ -103,39 +102,47 @@ struct TrackList: View {
             Set(worksByStart.values.compactMap(\.composer)).count > 1
     }
 
+    private var shownItems: [MediaPlaylistEntry] {
+        editing?.wrappedValue ?? items
+    }
+
+    private var isEditing: Bool {
+        editing != nil
+    }
+
     var body: some View {
+        let items = shownItems
+        let rowIDs = Self.rowIDs(for: items)
         let inspectedTrackIds = Set(
             viewState.stack.compactMap {
                 $0.viewType == .track ? $0.track?.id : nil
             }
         )
-        let currentTrackId: Int? =
-            !queueInfo.queue.isEmpty
-            ? queueInfo.queue[queueInfo.currentIndex].id : nil
+        let currentTrackId = queueInfo.currentItem?.id
         let keys = items.indices.map { index in
-            items[index].track.map { Self.key(for: $0, at: index) }
+            items[index].item.track.map { _ in Self.key(for: rowIDs[index]) }
         }
         let navigation = CollectionNavigation(
             keys: keys,
-            values: items.map(\.track),
+            values: items.map(\.item.track),
             openKey: items.indices.first { index in
-                items[index].track.map { inspectedTrackIds.contains($0.id) }
+                items[index].item.track.map { inspectedTrackIds.contains($0.id) }
                     ?? false
             }.flatMap { keys[$0] },
             open: { index in
-                if let track = items[index].track {
+                if let track = items[index].item.track {
                     open(track, scrollsToTarget: false)
                 }
             }
         )
         LazyVStack(spacing: 0) {
-            ForEach(items.indices, id: \.self) { index in
+            ForEach(Array(zip(items.indices, rowIDs)), id: \.1) { index, rowID in
                 let item = items[index]
                 Group {
-                    switch item {
+                    switch item.item {
                     case .track(let track):
-                        let key = Self.key(for: track, at: index)
-                        if let group = worksByStart[index],
+                        let key = Self.key(for: rowID)
+                        if !isEditing, let group = worksByStart[index],
                             let work = group.work
                         {
                             workHeader(work: work, group: group)
@@ -149,27 +156,30 @@ struct TrackList: View {
                             trackNumber: showAlbumTrackNumber ? nil : index,
                             rowWidth: listWidth,
                             isCurrentTrack: currentTrackId == track.id,
-                            isOffline: offline.isTrackOffline(track: track),
-                            isInLibrary: library.contains(track: track),
+                            isOffline: offline?.isOffline(track: track.id) ?? false,
+                            isInLibrary: !library.isEditable || library.contains(track.id),
                             movementTitle: movementTitles[index],
                             opensLinks: opensTracks,
-                            session: session
+                            editing: rowEditing(for: item)
                         )
-                        .selectableListRow(key: key, selection: selection) { scrollsToTarget in
+                        .selectableListRow(key: key, selection: selection, isEnabled: !isEditing) { scrollsToTarget in
                             open(track, scrollsToTarget: scrollsToTarget)
                         } play: {
                             play(track, at: index)
                             open(track, isNowPlaying: true)
                         }
                         .contextMenu {
-                            TrackContextMenu(
-                                track: track,
-                                indexInPlaylist: playlist != nil ? index : nil,
-                                playlist: playlist,
-                                collectionKey: key,
-                                session: session,
-                                player: player
-                            )
+                            if isEditing {
+                                editingMenu(for: item)
+                            } else {
+                                TrackContextMenu(
+                                    track: track,
+                                    indexInPlaylist: playlist != nil ? index : nil,
+                                    playlist: playlist,
+                                    collectionKey: key,
+                                    player: player
+                                )
+                            }
                         }
                     case .video(let video):
                         VideoRow(
@@ -177,30 +187,53 @@ struct TrackList: View {
                             showArtist: showArtist,
                             showAlbum: showAlbum,
                             rowWidth: listWidth,
-                            session: session
+                            editing: rowEditing(for: item)
                         )
                         .contentShape(.rect)
                         .onTapGesture(count: 2) {
-                            play(video)
+                            if !isEditing {
+                                play(video)
+                            }
                         }
                         .accessibilityAction {
                             play(video)
                         }
                         .contextMenu {
-                            VideoContextMenu(
-                                video: video,
-                                indexInPlaylist: playlist != nil ? index : nil,
-                                playlist: playlist,
-                                session: session,
-                                player: player
-                            )
+                            if isEditing {
+                                editingMenu(for: item)
+                            } else {
+                                VideoContextMenu(
+                                    video: video,
+                                    indexInPlaylist: playlist != nil ? index : nil,
+                                    playlist: playlist,
+                                    player: player
+                                )
+                            }
                         }
                     }
                 }
                 .overlay(alignment: .bottom) {
                     Divider()
                 }
+                .opacity(draggedID == item.id ? 0.4 : 1)
+                .onDrop(
+                    of: [.text],
+                    delegate: ListReorderDropDelegate(
+                        targetID: item.id,
+                        items: editing ?? .constant(items),
+                        draggedID: $draggedID
+                    )
+                )
             }
+        }
+        .onDrop(of: [.text], isTargeted: nil) { _ in
+            guard draggedID != nil else { return false }
+            draggedID = nil
+            return true
+        }
+        .onChange(of: isEditing) {
+            draggedID = nil
+            selection.follow(openKey: nil)
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.width
@@ -212,8 +245,64 @@ struct TrackList: View {
         .collectionNavigation(navigation, selection: selection, layout: .list)
     }
 
-    private static func key(for track: Track, at index: Int) -> String {
-        "track-\(track.id)-\(index)"
+    private static func key(for rowID: String) -> String {
+        "track-\(rowID)"
+    }
+
+    private static func rowIDs(for items: [MediaPlaylistEntry]) -> [String] {
+        var seen: [String: Int] = [:]
+        return items.map { item in
+            let id = item.id.value
+            let count = seen[id, default: 0]
+            seen[id] = count + 1
+            return count == 0 ? id : "\(id)#\(count)"
+        }
+    }
+
+    private func rowEditing(for item: MediaPlaylistEntry) -> RowEditing? {
+        guard let editing else { return nil }
+        return RowEditing(
+            remove: {
+                withAnimation(Expansion.animation) {
+                    editing.wrappedValue.removeAll { $0.id == item.id }
+                }
+            },
+            drag: {
+                draggedID = item.id
+                return NSItemProvider(object: item.id.value as NSString)
+            },
+            dragPreviewTitle: item.item.title
+        )
+    }
+
+    @ViewBuilder
+    private func editingMenu(for item: MediaPlaylistEntry) -> some View {
+        if let editing {
+            Button("Move to Top") {
+                move(item, in: editing, toTop: true)
+            }
+            .disabled(editing.wrappedValue.first?.id == item.id)
+            Button("Move to Bottom") {
+                move(item, in: editing, toTop: false)
+            }
+            .disabled(editing.wrappedValue.last?.id == item.id)
+            Divider()
+            Button("Remove from Playlist", role: .destructive) {
+                rowEditing(for: item)?.remove()
+            }
+        }
+    }
+
+    private func move(_ item: MediaPlaylistEntry, in editing: Binding<[MediaPlaylistEntry]>, toTop: Bool) {
+        guard let index = editing.wrappedValue.firstIndex(where: { $0.id == item.id }) else { return }
+        withAnimation(Expansion.animation) {
+            let moved = editing.wrappedValue.remove(at: index)
+            if toTop {
+                editing.wrappedValue.insert(moved, at: 0)
+            } else {
+                editing.wrappedValue.append(moved)
+            }
+        }
     }
 
     private func workHeader(work: String, group: WorkGroup) -> some View {
@@ -229,7 +318,7 @@ struct TrackList: View {
         }
     }
 
-    private func open(_ track: Track, isNowPlaying: Bool = false, scrollsToTarget: Bool = true) {
+    private func open(_ track: MediaTrack, isNowPlaying: Bool = false, scrollsToTarget: Bool = true) {
         guard opensTracks else { return }
         viewState.navigate(
             to: [.track(track, isNowPlaying: isNowPlaying)],
@@ -238,15 +327,15 @@ struct TrackList: View {
         )
     }
 
-    private func play(_ track: Track, at index: Int) {
+    private func play(_ track: MediaTrack, at index: Int) {
         guard track.isPlayable else { return }
         logger.debug("\(track.id) \(track.title)")
-        let trackIndex = items[..<index].count { $0.track != nil }
+        let trackIndex = items[..<index].count { $0.item.track != nil }
         player.add(tracks: tracks, .now, playAt: trackIndex)
     }
 
-    private func play(_ video: Video) {
-        guard video.streamReady else { return }
+    private func play(_ video: MediaVideo) {
+        guard video.availability.isPlayable else { return }
         logger.debug("Video \(video.id) \(video.title)")
         #if canImport(AppKit)
             Task {

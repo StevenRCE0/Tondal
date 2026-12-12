@@ -13,12 +13,11 @@ import OSLog
 private let logger = Logger(category: "PlaylistConfirmations")
 
 struct PlaylistConfirmations: ViewModifier {
-	let session: Session
 	@Bindable var playlistEditingValues: PlaylistEditingValues
 	let viewState: ViewState
 	
 	@Environment(LibraryState.self) private var library
-	@Environment(Offline.self) private var offline
+	@Environment(Offline.self) private var offline: Offline?
 	
 	func body(content: Content) -> some View {
 		content
@@ -34,7 +33,7 @@ struct PlaylistConfirmations: ViewModifier {
 				}
 				Button("Cancel", role: .cancel) {}
 			} message: { _ in
-				Text("This deletes the playlist from your Tidal account.")
+				Text("This deletes the playlist from your \(viewState.service.descriptor.displayName) account.")
 			}
 			.confirmationDialog(
 				Text("Remove “\(playlistEditingValues.items.first?.title ?? "")” from “\(playlistEditingValues.playlist?.title ?? "")”?"),
@@ -78,7 +77,7 @@ struct PlaylistConfirmations: ViewModifier {
 			) {
 				Button("OK", role: .cancel) {}
 			} message: {
-				Text("Tidal didn't accept the change. Try again later.")
+				Text("\(viewState.service.descriptor.displayName) didn't accept the change. Try again later.")
 			}
 	}
 	
@@ -89,15 +88,18 @@ struct PlaylistConfirmations: ViewModifier {
 		)
 	}
 	
-	private func remove(at index: Int?, from playlist: Playlist) {
-		guard let index else { return }
+	private func remove(at index: Int?, from playlist: MediaPlaylist) {
+		let entries = viewState.stack.last { $0.viewType == .playlist && $0.playlist?.id == playlist.id }?.playlistItems
+			?? viewState.cache.playlistItems[playlist.id]
+		guard let index, let entry = entries?.element(at: index) else { return }
+		let service = viewState.service
 		Task {
 			logger.debug("Remove index \(index) from \(playlist.title)")
-			if await playlist.removeItem(atIndex: index, session: session) {
-				offline.syncPlaylist(playlist)
+			if (try? await service.removeEntries([entry.id], from: playlist.id)) != nil {
+				offline?.syncPlaylist(playlist.id)
 				viewState.refreshCurrentView()
 			} else {
-				logger.error("Tidal didn't remove index \(index) from \(playlist.title)")
+				logger.error("The service didn't remove index \(index) from \(playlist.title)")
 				playlistEditingValues.failedChange = "Couldn't Remove from Playlist"
 			}
 		}

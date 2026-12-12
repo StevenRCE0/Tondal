@@ -1,13 +1,8 @@
-//
-//  Track+ClassicalWork.swift
-//  TidalSwift
-//
 //  Tidal has no work or movement fields, so classical tracks carry both in the title,
 //  e.g. "Symphony No. 5 in C Minor, Op. 67: I. Allegro con brio".
 //
 
 import Foundation
-import TidalSwiftLib
 
 /// A track title split into the composer, the work and the movement (or number, scene, variation) within it
 struct ClassicalTitle: Equatable {
@@ -78,7 +73,7 @@ private enum Patterns {
 	static let namedMovement = #/(?i)(?:(?:No|Nr|Var|Act|Akt|Scene|Szene)\.?\s*(?:\d|[IVX]+\b)|(?:Aria|Recitative|Recitativo|Chorus|Chorale|Coro|Duet|Finale|Overture|Ouverture)\b)/#
 }
 
-extension Track {
+extension MediaTrack {
 	var classicalTitle: ClassicalTitle? {
 		ClassicalTitle(parsing: title)
 	}
@@ -94,7 +89,7 @@ struct WorkGroup {
 	let movements: [String]
 }
 
-extension Array<Track> {
+extension Array<MediaTrack> {
 	func groupedByWork() -> [WorkGroup] {
 		let titles = map(\.classicalTitle)
 		var groups: [WorkGroup] = []
@@ -102,7 +97,7 @@ extension Array<Track> {
 		while start < endIndex {
 			var end = start + 1
 			if let title = titles[start] {
-				while end < endIndex, case let next? = titles[end], next.work == title.work, next.composer == title.composer, self[end].album.id == self[start].album.id {
+				while end < endIndex, case let next? = titles[end], next.work == title.work, next.composer == title.composer, self[end].album?.id == self[start].album?.id {
 					end += 1
 				}
 			}
@@ -120,12 +115,12 @@ extension Array<Track> {
 	
 	/// Shuffles whole works, keeping their movements together and in order.
 	/// Movements that continue the work of `current` stay in front, so a work that is playing isn't cut off.
-	func shuffledByWork(continuing current: Track?) -> [Track] {
+	func shuffledByWork(continuing current: MediaTrack?) -> [MediaTrack] {
 		var groups = groupedByWork().map { Array(self[$0.range]) }
-		var leading: [Track] = []
+		var leading: [MediaTrack] = []
 		if let current, let work = current.classicalTitle?.work,
 		   let first = groups.first,
-		   first.allSatisfy({ $0.album.id == current.album.id && $0.classicalTitle?.work == work }) {
+		   first.allSatisfy({ $0.album?.id == current.album?.id && $0.classicalTitle?.work == work }) {
 			leading = groups.removeFirst()
 		}
 		return leading + groups.shuffled().joined()

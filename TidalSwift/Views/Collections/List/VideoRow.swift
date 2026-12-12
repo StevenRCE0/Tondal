@@ -1,27 +1,22 @@
-//
-//  VideoRow.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct VideoRow: View {
-    let video: Video
+    let video: MediaVideo
     let showArtist: Bool
     let showAlbum: Bool
     let rowWidth: CGFloat
-    let session: Session
+    var editing: RowEditing? = nil
 
     @Environment(ViewState.self) private var viewState
-    @Environment(Offline.self) private var offline
+    @Environment(Offline.self) private var offline: Offline?
     @Environment(LibraryState.self) private var library
+    @Environment(AccountBrowser.self) private var browser
 
     @State private var isHovered = false
 
     private var widths: ColumnWidths {
         ColumnWidths(
-            rowWidth: rowWidth,
+            rowWidth: rowWidth - (editing != nil ? ColumnWidths.editingControlsWidth : 0),
             showArtist: showArtist,
             showAlbum: showAlbum,
             showCover: true
@@ -30,21 +25,19 @@ struct VideoRow: View {
 
     var body: some View {
         HStack {
+            if let editing {
+                RowDragHandle(editing: editing)
+            }
             HStack {
                 HStack {
-                    if !widths.showsCover {
-                        // Too narrow for the artwork
-                    } else if let imageUrl = video.imageUrl(
-                        session: session,
-                        resolution: 160
-                    ) {
+                    if widths.showsCover, let imageUrl = browser.artworkURL(video.artwork, size: 160) {
                         AsyncImage(url: imageUrl, maxPixelSize: 80)
                             .aspectRatio(contentMode: .fill)
                             .frame(width: 30, height: 30)
                             .clipped()
                             .cornerRadius(Artwork.cornerRadius)
                             .accessibilityHidden(true)
-                    } else {
+                    } else if widths.showsCover {
                         Rectangle()
                             .fill(.black)
                             .frame(width: 30, height: 30)
@@ -52,7 +45,7 @@ struct VideoRow: View {
                     }
                     titleTextWithBadges(
                         video.title,
-                        badges: Badges(for: video, showsVideoIcon: true, isOffline: offline.isVideoOffline(video: video))
+                        badges: Badges(for: video, showsVideoIcon: true, isOffline: offline?.isOffline(video: video.id) ?? false)
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,14 +70,17 @@ struct VideoRow: View {
             }
             Spacer(minLength: 0)
             RowDurationCell(
-                duration: video.duration,
-                isInLibrary: library.contains(video: video),
-                isHovered: isHovered
+                duration: Int(video.duration.rounded()),
+                isInLibrary: !library.isEditable || library.contains(video.id),
+                isHovered: isHovered && editing == nil
             ) {
                 library.add(video: video)
             }
+            if let editing {
+                RowRemoveButton(title: video.title, editing: editing)
+            }
         }
-        .foregroundStyle(video.streamReady ? .primary : .secondary)
+        .foregroundStyle(video.availability.isPlayable ? .primary : .secondary)
         .frame(minHeight: 30)
         .padding(.vertical, ListRow.verticalPadding)
         .contentShape(.rect)

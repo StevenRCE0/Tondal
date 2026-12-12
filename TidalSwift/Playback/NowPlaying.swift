@@ -12,17 +12,11 @@ import AppKit
 import UIKit
 #endif
 import MediaPlayer
-import TidalSwiftLib
 
 /// Publishes the current track to the system's Now Playing info and receives its remote commands,
 /// which is how the media keys, Control Center and headphone buttons reach the app
 final class NowPlaying {
-	private let session: Session
-	private var artworkTrackID: Int?
-	
-	init(session: Session) {
-		self.session = session
-	}
+	private var artworkTrackID: MediaID?
 	
 	struct Commands {
 		let play: @MainActor () -> Void
@@ -57,25 +51,27 @@ final class NowPlaying {
 		}
 	}
 	
-	func update(track: Track) {
+	/// - Parameter artworkURL: The cover, which the player resolves through the service that owns the track
+	func update(track: MediaTrack, artworkURL: URL?) {
+		let trackID = track.id
 		var info: [String: Any] = [
 			MPMediaItemPropertyTitle: track.title,
-			MPMediaItemPropertyArtist: track.artists.formArtistString(),
-			MPMediaItemPropertyAlbumTitle: track.album.title,
-			MPMediaItemPropertyPlaybackDuration: Double(track.duration),
+			MPMediaItemPropertyArtist: track.artists.map(\.name).joined(separator: ", "),
+			MPMediaItemPropertyAlbumTitle: track.album?.title ?? "",
+			MPMediaItemPropertyPlaybackDuration: track.duration,
 			MPNowPlayingInfoPropertyElapsedPlaybackTime: 0.0,
 			MPNowPlayingInfoPropertyPlaybackRate: 0.0,
 		]
 		// Keep the artwork while the same track is set again, e.g. after a failed load
-		if artworkTrackID == track.id, let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] {
+		if artworkTrackID == trackID, let artwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] {
 			info[MPMediaItemPropertyArtwork] = artwork
 		}
 		
-		guard artworkTrackID != track.id, let url = track.getCoverUrl(session: session, resolution: 640) else {
+		guard artworkTrackID != trackID, let url = artworkURL else {
 			MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 			return
 		}
-		artworkTrackID = track.id
+		artworkTrackID = trackID
 		if let cached = ArtworkCache.shared.cachedPlatformImage(for: url, maxPixelSize: 640) {
 			info[MPMediaItemPropertyArtwork] = Self.artwork(from: cached)
 			MPNowPlayingInfoCenter.default().nowPlayingInfo = info
@@ -84,7 +80,7 @@ final class NowPlaying {
 		MPNowPlayingInfoCenter.default().nowPlayingInfo = info
 		Task {
 			guard let image = await ArtworkCache.shared.platformImage(from: url, maxPixelSize: 640),
-				  artworkTrackID == track.id,
+				  artworkTrackID == trackID,
 				  var info = MPNowPlayingInfoCenter.default().nowPlayingInfo else {
 				return
 			}

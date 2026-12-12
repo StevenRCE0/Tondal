@@ -1,8 +1,3 @@
-//
-//  MenuItems.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -26,7 +21,7 @@ struct QueueButtons: View {
 }
 
 struct GoToArtistButtons: View {
-	let artists: [Artist]
+	let artists: [MediaArtist]
 	
 	@Environment(ViewState.self) private var viewState
 	@Environment(\.columnID) private var columnID
@@ -35,7 +30,7 @@ struct GoToArtistButtons: View {
 		if let first = artists.first, first.name != "Various Artists" {
 			ForEach(artists) { artist in
 				Button("Go to \(artist.name)", systemImage: "music.mic") {
-					viewState.navigate(to: [.artist(id: artist.id, artist: artist)], from: columnID)
+					viewState.navigate(to: [.artist(artist)], from: columnID)
 				}
 			}
 			.labelStyle(.titleAndIcon)
@@ -80,7 +75,7 @@ struct CopyURLButton: View {
 
 struct RadioButton: View {
 	let player: Player
-	let tracks: () async -> [Track]?
+	let tracks: () async -> [MediaTrack]?
 	
 	var body: some View {
 		Button("Radio") {

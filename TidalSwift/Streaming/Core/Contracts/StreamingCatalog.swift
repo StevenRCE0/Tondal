@@ -14,7 +14,7 @@ protocol StreamingCatalog: AnyObject {
 	func track(_ id: MediaID) async throws -> MediaTrack
 	func playlist(_ id: MediaID) async throws -> MediaPlaylist
 	func albumTracks(_ id: MediaID) async throws -> [MediaTrack]
-	func playlistItems(_ id: MediaID) async throws -> [MediaPlaylistItem]
+	func playlistItems(_ id: MediaID) async throws -> [MediaPlaylistEntry]
 	func artistAlbums(_ id: MediaID, filter: ArtistReleaseFilter) async throws -> [MediaAlbum]
 	func artistTopTracks(_ id: MediaID) async throws -> [MediaTrack]
 	func search(_ term: String) async throws -> MediaSearchResults

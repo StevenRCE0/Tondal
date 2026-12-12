@@ -1,10 +1,4 @@
-//
-//  HeaderButtons.swift
-//  TidalSwift
-//
-
 import SwiftUI
-import TidalSwiftLib
 
 struct HeaderPlayButton: View {
 	let action: () -> Void
@@ -78,7 +72,7 @@ struct AddToLibraryButton: View {
 }
 
 extension HeaderPlayButton {
-	init(tracks: [Track], player: Player, viewState: ViewState) {
+	init(tracks: [MediaTrack], player: Player, viewState: ViewState) {
 		self.init {
 			player.add(tracks: tracks, .now, playAt: 0)
 			if let firstTrack = tracks.first {

@@ -21,6 +21,8 @@ nonisolated struct StreamingCapabilities: OptionSet, Hashable, Sendable {
 	static let spatialAudio = StreamingCapabilities(rawValue: 1 << 9)
 	/// Streams may be stored as files for offline playback, as the provider's terms allow
 	static let downloads = StreamingCapabilities(rawValue: 1 << 10)
+	/// Items can be added to and removed from the library, which a read-only library like the Music app's can't
+	static let libraryEditing = StreamingCapabilities(rawValue: 1 << 11)
 }
 
 nonisolated extension StreamingCapabilities: CustomStringConvertible {
@@ -36,6 +38,7 @@ nonisolated extension StreamingCapabilities: CustomStringConvertible {
 		(.artistBios, "artist bios"),
 		(.spatialAudio, "spatial audio"),
 		(.downloads, "downloads"),
+		(.libraryEditing, "library editing"),
 	]
 	
 	var description: String {

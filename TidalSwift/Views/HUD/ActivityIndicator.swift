@@ -1,8 +1,3 @@
-//
-//  ActivityIndicator.swift
-//  TidalSwift
-//
-
 import SwiftUI
 import TidalSwiftLib
 
@@ -10,15 +5,15 @@ struct ActivityIndicator: View {
 	var isDownloadsExpanded = false
 	var toggleDownloads: () -> Void = {}
 	
-	@Environment(DownloadStatus.self) private var downloadStatus
-	@Environment(Offline.self) private var offline
+	@Environment(DownloadStatus.self) private var downloadStatus: DownloadStatus?
+	@Environment(Offline.self) private var offline: Offline?
 	@Environment(ViewState.self) private var viewState
 	
 	@State private var showsLoading = false
 	
 	var body: some View {
 		ZStack {
-			if offline.isSyncing || !downloadStatus.tasks.isEmpty {
+			if offline?.isSyncing == true || downloadStatus?.tasks.isEmpty == false {
 				DownloadIndicator(isExpanded: isDownloadsExpanded, action: toggleDownloads)
 			} else if showsLoading {
 				ProgressView()

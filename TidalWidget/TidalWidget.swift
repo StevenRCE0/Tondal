@@ -1,10 +1,3 @@
-//
-//  TidalWidget.swift
-//  TidalWidget
-//
-//  Created by 砚渤 on 10/12/2026.
-//
-
 import AppIntents
 import AppKit
 import SwiftUI
@@ -33,25 +26,31 @@ struct PlayAlbumIntent: AppIntent {
     @Parameter(title: "Album")
     var albumId: Int
 
+    @Parameter(title: "Account")
+    var accountId: String?
+
     init() {}
 
-    init(albumId: Int) {
+    init(albumId: Int, accountId: UUID?) {
         self.albumId = albumId
+        self.accountId = accountId?.uuidString
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetShared.play(albumId: albumId)
+        WidgetShared.play(albumId: albumId, accountID: accountId.flatMap(UUID.init(uuidString:)))
         return .result()
     }
 }
 
 struct RandomAlbumEntry: TimelineEntry {
     let date: Date
+    let accountId: UUID?
     let album: WidgetShared.AlbumSnapshot?
     let cover: NSImage?
 
     static let placeholder = RandomAlbumEntry(
         date: .now,
+        accountId: nil,
         album: WidgetShared.AlbumSnapshot(
             id: 0,
             title: "Album Title",
@@ -75,13 +74,15 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
         in context: Context
     ) async -> RandomAlbumEntry {
         let minutes = configuration.refresh.minutes
+        let accountId = WidgetShared.resolvedAccountID(configuration.account?.id)
         let album = Self.album(
             inSlot: Self.slot(of: .now, minutes: minutes),
             minutes: minutes,
-            from: Self.libraryAlbums
+            from: Self.libraryAlbums(for: accountId)
         )
         return RandomAlbumEntry(
             date: .now,
+            accountId: accountId,
             album: album,
             cover: await Self.cover(of: album)
         )
@@ -93,7 +94,8 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
     ) async -> Timeline<RandomAlbumEntry> {
         let minutes = configuration.refresh.minutes
         let count = max(1, min(Self.maxEntries, Self.timelineMinutes / minutes))
-        let albums = Self.libraryAlbums
+        let accountId = WidgetShared.resolvedAccountID(configuration.account?.id)
+        let albums = Self.libraryAlbums(for: accountId)
         let firstSlot = Self.slot(of: .now, minutes: minutes)
         var entries: [RandomAlbumEntry] = []
         for slot in firstSlot..<firstSlot + count {
@@ -101,6 +103,7 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
             entries.append(
                 RandomAlbumEntry(
                     date: Self.start(ofSlot: slot, minutes: minutes),
+                    accountId: accountId,
                     album: album,
                     cover: await Self.cover(of: album)
                 )
@@ -114,8 +117,8 @@ struct RandomAlbumProvider: AppIntentTimelineProvider {
         )
     }
 
-    private static var libraryAlbums: [WidgetShared.AlbumSnapshot] {
-        WidgetShared.albums.sorted { $0.id < $1.id }
+    private static func libraryAlbums(for accountId: UUID?) -> [WidgetShared.AlbumSnapshot] {
+        WidgetShared.albums(for: accountId).sorted { $0.id < $1.id }
     }
 
     private static func slot(of date: Date, minutes: Int) -> Int {
@@ -223,7 +226,7 @@ struct RandomAlbumView: View {
         cover
             .overlay(alignment: .topTrailing) {
                 ZStack {
-                    Button(intent: PlayAlbumIntent(albumId: album.id)) {
+                    Button(intent: PlayAlbumIntent(albumId: album.id, accountId: entry.accountId)) {
                         smallPlayGlyph
                             .foregroundStyle(.white)
                             .blendMode(.exclusion)
@@ -292,7 +295,7 @@ struct RandomAlbumView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                Button(intent: PlayAlbumIntent(albumId: album.id)) {
+                Button(intent: PlayAlbumIntent(albumId: album.id, accountId: entry.accountId)) {
                     Label("Play", systemImage: "play.fill")
                         .font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 12)
@@ -368,6 +371,7 @@ struct RandomAlbumView: View {
 } timeline: {
     RandomAlbumEntry(
         date: .now,
+        accountId: nil,
         album: WidgetShared.AlbumSnapshot(
             id: 0,
             title: "大乌苏",
