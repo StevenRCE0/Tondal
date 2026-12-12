@@ -142,11 +142,6 @@ struct TrackRow: View {
                     Image(systemName: "waveform.mid")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color.white)
-                        .symbolEffect(
-                            .variableColor.iterative
-                                .dimInactiveLayers.nonReversing,
-                            options: .repeat(.continuous)
-                        )
                         .help("Now Playing")
                         .accessibilityLabel("Now Playing")
                         .frame(width: 16, height: 16)
@@ -156,11 +151,6 @@ struct TrackRow: View {
             Image(systemName: "waveform.mid")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.accentColor)
-                .symbolEffect(
-                    .variableColor.iterative.dimInactiveLayers
-                        .nonReversing,
-                    options: .repeat(.continuous)
-                )
                 .help("Now Playing")
                 .accessibilityLabel("Now Playing")
                 .frame(width: 16, height: 16)
