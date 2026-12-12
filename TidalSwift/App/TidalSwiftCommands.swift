@@ -44,15 +44,6 @@ struct TidalSwiftCommands: Commands {
 			}
 		}
 
-		#if canImport(AppKit)
-		CommandGroup(replacing: .appTermination) {
-			Button("Quit TidalSwift") {
-				appModel.quit()
-			}
-			.keyboardShortcut("q", modifiers: .command)
-		}
-		#endif
-
 		CommandGroup(replacing: .newItem) {
 			Menu("New Window") {
 				ForEach(appModel.accounts.accounts) { account in

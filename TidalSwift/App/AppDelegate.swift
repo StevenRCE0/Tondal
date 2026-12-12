@@ -82,6 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate,
 	}
 
 	@MainActor
+	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+		appModel?.prepareForTermination()
+		return .terminateNow
+	}
+
 	func reenterFullScreenIfRestored(_ window: NSWindow) {
 		if window.styleMask.contains(.fullScreen) {
 			shouldRestoreFullScreen = false

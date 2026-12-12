@@ -304,7 +304,8 @@ final class TidalSwiftAppModel {
 	}
 
 	#if canImport(AppKit)
-	private func prepareForTermination() {
+	/// Saves everything before the app quits, however it quits: called by the app delegate and again, harmlessly, at willTerminate
+	func prepareForTermination() {
 		guard !isTerminating else { return }
 		isTerminating = true
 		saveTask?.cancel()
@@ -314,11 +315,6 @@ final class TidalSwiftAppModel {
 		saveOpenWindows(openWindows)
 		saveState()
 		player.prepareForTermination()
-	}
-
-	func quit() {
-		prepareForTermination()
-		NSApp.terminate(nil)
 	}
 
 	private func registerTerminationBehavior() {
@@ -358,7 +354,7 @@ final class TidalSwiftAppModel {
 		guard !isTerminating else { return }
 		let hasOtherVisibleWindow = NSApp.windows.contains { $0.isVisible && $0 !== closingWindow }
 		if !hasOtherVisibleWindow {
-			quit()
+			NSApp.terminate(nil)
 		}
 	}
 	#endif
