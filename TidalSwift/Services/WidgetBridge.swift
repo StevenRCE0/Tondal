@@ -13,7 +13,7 @@ private let logger = Logger(category: "WidgetBridge")
 /// The extension has its own copy of these names and of `AlbumSnapshot` in `TidalWidget/WidgetShared.swift`,
 /// as the two targets don't share sources. Change both together.
 enum WidgetBridge {
-	/// `group.rcex.TidalSwift`, from the Info.plist, the same for the app and the widget extension
+	/// `$(TeamIdentifierPrefix)org.rcex.TidalSwift`, from the Info.plist, the same for the app and the widget extension
 	static let appGroup = Bundle.main.object(forInfoDictionaryKey: "TondalAppGroup") as? String
 	
 	static var defaults: UserDefaults? {

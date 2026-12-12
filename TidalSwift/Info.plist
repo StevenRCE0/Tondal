@@ -16,7 +16,7 @@
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Tondal plays the songs of your Music library that are stored on this Mac.</string>
 	<key>TondalAppGroup</key>
-	<string>group.rcex.TidalSwift</string>
+	<string>$(TeamIdentifierPrefix)org.rcex.TidalSwift</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSExceptionDomains</key>
