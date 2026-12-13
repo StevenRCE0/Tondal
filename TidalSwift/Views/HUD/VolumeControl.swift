@@ -24,7 +24,7 @@ struct VolumeControl: View {
             }
             .labelsHidden()
             .controlSize(.small)
-            .tint(.secondary)
+            .tint(playbackInfo.isMuted ? .quaternary : .secondary)
             .frame(minWidth: 80, idealWidth: 120)
             .frame(height: 30)
             .layoutPriority(1)
@@ -35,9 +35,12 @@ struct VolumeControl: View {
     private var speakerSymbol: some View {
         if playbackInfo.isMuted {
             Image(systemName: "speaker.slash.fill")
-                .offset(y: 0.5)
         } else {
-            Image(systemName: "speaker.wave.3.fill", variableValue: Double(playbackInfo.volume))
+            Image(
+                systemName: "speaker.wave.3.fill",
+                variableValue: Double(playbackInfo.volume)
+            )
+            .offset(y: -0.5)
         }
     }
 }
