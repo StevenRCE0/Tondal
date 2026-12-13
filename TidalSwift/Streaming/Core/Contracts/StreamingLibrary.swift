@@ -10,6 +10,8 @@ protocol StreamingLibrary: AnyObject {
 	func isInLibrary(_ id: MediaID) async throws -> Bool
 	func addToLibrary(_ id: MediaID) async throws
 	func removeFromLibrary(_ id: MediaID) async throws
+	/// Brings the library the service keeps up to date with its source, keeping the one it has if that fails
+	func syncLibrary() async throws
 }
 
 extension StreamingLibrary {
@@ -44,4 +46,6 @@ extension StreamingLibrary {
 	func removeFromLibrary(_ id: MediaID) async throws {
 		throw StreamingServiceError.unsupported(.library)
 	}
+
+	func syncLibrary() async throws {}
 }

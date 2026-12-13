@@ -261,6 +261,16 @@ struct TidalSwiftCommands: Commands {
 			.disabled(appModel.player.queueInfo.queue.isEmpty)
 		}
 
+		CommandGroup(after: .newItem) {
+			Divider()
+			let focusedBrowser = appModel.focusedModel?.browser
+			Button("Refresh Library") {
+				focusedBrowser?.syncLibrary()
+			}
+			.keyboardShortcut("r", modifiers: .command)
+			.disabled(focusedBrowser == nil)
+		}
+
 		#if canImport(AppKit)
 		CommandGroup(after: .newItem) {
 			Divider()

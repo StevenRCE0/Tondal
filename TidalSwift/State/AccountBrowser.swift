@@ -131,6 +131,10 @@ final class AccountBrowser {
 		library.refresh()
 	}
 
+	func syncLibrary() {
+		library.sync()
+	}
+
 	func closeModals() {
 		for window in windows.values {
 			window.closeModals()

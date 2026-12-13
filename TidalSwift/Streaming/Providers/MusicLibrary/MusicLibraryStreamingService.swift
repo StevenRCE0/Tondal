@@ -63,6 +63,14 @@ final class MusicLibraryStreamingService: StreamingService {
 		return snapshot
 	}
 
+	/// Reads the Music library again now, rather than once the snapshot is older than ``snapshotLifetime``
+	func syncLibrary() async throws {
+		guard isLoggedIn else {
+			throw StreamingServiceError.notLoggedIn
+		}
+		snapshot = try await reader.load()
+	}
+
 	// MARK: - Authentication
 
 	func restoreSession() -> Bool {

@@ -171,13 +171,32 @@ final class LibraryState {
 		if !force, let lastRefreshTime, ContinuousClock.now - lastRefreshTime < .seconds(10) {
 			return
 		}
+		startLoading(syncing: false)
+	}
+
+	/// Has the service sync its library with its source first, then loads the whole library
+	func sync() {
+		startLoading(syncing: true)
+	}
+
+	private func startLoading(syncing: Bool) {
 		lastRefreshTime = .now
 		refreshTask?.cancel()
 		refreshTask = Task {
-			if let viewState = viewStates().first {
-				await viewState.loading(loadAll)
-			} else {
+			let work = { [self] in
+				if syncing {
+					do {
+						try await service.syncLibrary()
+					} catch {
+						logger.error("Couldn't sync the library: \(error.localizedDescription, privacy: .public)")
+					}
+				}
 				await loadAll()
+			}
+			if let viewState = viewStates().first {
+				await viewState.loading(work)
+			} else {
+				await work()
 			}
 			logger.debug("Loaded \(self.trackIds.count) tracks, \(self.albumIds.count) albums, \(self.artistIds.count) artists, \(self.videoIds.count) videos and \(self.playlistIds.count) playlists")
 		}
