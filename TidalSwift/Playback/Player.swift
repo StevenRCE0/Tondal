@@ -120,6 +120,9 @@ class Player {
 		exclusiveEngine.onTrackFinished = { [weak self] in
 			self?.next()
 		}
+		exclusiveEngine.onOpeningChanged = { [weak self] in
+			self?.updateLoading()
+		}
 		exclusiveEngine.onDeviceDisconnected = { [weak self] in
 			guard let self else { return }
 			self.stopExclusiveTimePolling()
@@ -847,7 +850,7 @@ class Player {
 		let isBuffering: Bool
 		#if canImport(AppKit)
 		if isUsingExclusiveEngine {
-			isBuffering = false
+			isBuffering = exclusiveEngine.isOpening
 		} else {
 			isBuffering = avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
 				&& avPlayer.reasonForWaitingToPlay != .noItemToPlay

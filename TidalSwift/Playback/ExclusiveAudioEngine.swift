@@ -74,6 +74,8 @@ final class ExclusiveAudioEngine {
 	var onTrackFinished: (() -> Void)?
 	var onDeviceDisconnected: (() -> Void)?
 	var onPlaybackFailed: ((Error) -> Void)?
+	/// Called when `isOpening` may have changed
+	var onOpeningChanged: (() -> Void)?
 	
 	private(set) var isLoaded: Bool = false
 	private(set) var isPlaying: Bool = false
@@ -95,9 +97,13 @@ final class ExclusiveAudioEngine {
 	/// Bumped by every load, play, pause and stop. `startHAL` suspends while it negotiates the device, and a start
 	/// whose generation is no longer current gives up instead of registering a second IOProc over the newer state.
 	private var operationGeneration = 0
-	private var startsInFlight = 0
+	private var startsInFlight = 0 {
+		didSet { onOpeningChanged?() }
+	}
 	/// While a load reads its file off the main actor: whether it starts playing once read, as pause and play since asked
-	private var pendingStartPlaying: Bool?
+	private var pendingStartPlaying: Bool? {
+		didSet { onOpeningChanged?() }
+	}
 	
 	private var halContext: HALRenderContext?
 	private var ioProcID: AudioDeviceIOProcID?
