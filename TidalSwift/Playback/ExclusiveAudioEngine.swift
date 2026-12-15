@@ -96,6 +96,8 @@ final class ExclusiveAudioEngine {
 	/// whose generation is no longer current gives up instead of registering a second IOProc over the newer state.
 	private var operationGeneration = 0
 	private var startsInFlight = 0
+	/// While a load reads its file off the main actor: whether it starts playing once read, as pause and play since asked
+	private var pendingStartPlaying: Bool?
 	
 	private var halContext: HALRenderContext?
 	private var ioProcID: AudioDeviceIOProcID?
@@ -119,6 +121,11 @@ final class ExclusiveAudioEngine {
 		totalDurationSeconds
 	}
 	
+	/// A load or start is opening the file and the device, and takes no seek until it has
+	var isOpening: Bool {
+		pendingStartPlaying != nil || startsInFlight > 0
+	}
+	
 	init() {
 		Self.restorePendingMixableFormat()
 	}
@@ -138,24 +145,34 @@ final class ExclusiveAudioEngine {
 		startAt seconds: Double = 0,
 		startPlaying: Bool
 	) async throws -> SessionInfo {
-		operationGeneration &+= 1
 		if startPlaying, isHogActive, currentDeviceID == deviceID {
 			// Track change on the hogged device: keep hog mode and the exclusive format, so the system mixer
 			// never gets the device back between tracks and the next track doesn't have to win it again
-			teardownHAL(restoreMixable: false, releaseHog: false)
-			isPlaying = false
-			activeSession = nil
+			stopKeepingDevice()
 		} else {
 			stopAndRelease()
 		}
+		let generation = operationGeneration
+		pendingStartPlaying = startPlaying
 		
 		// Probe file metadata first so we know exact duration and native rate/depth before hogging hardware
 		let probe: FileProbe
 		do {
-			probe = try Self.probeFile(at: fileURL)
+			probe = try await Self.probe(fileURL: fileURL)
 		} catch {
+			guard generation == operationGeneration else { throw EngineError.superseded }
+			pendingStartPlaying = nil
 			stopAndRelease()
 			throw error
+		}
+		guard generation == operationGeneration else {
+			throw EngineError.superseded
+		}
+		let shouldStart = pendingStartPlaying ?? startPlaying
+		pendingStartPlaying = nil
+		if !shouldStart, isHogActive {
+			// Paused while the file was read: a paused engine gives the device back
+			teardownHAL(restoreMixable: true)
 		}
 		currentFileURL = fileURL
 		currentDeviceID = deviceID
@@ -165,7 +182,7 @@ final class ExclusiveAudioEngine {
 		pausedPositionSeconds = min(max(seconds, 0), probe.durationSeconds)
 		isLoaded = true
 		
-		if startPlaying {
+		if shouldStart {
 			do {
 				return try await startHAL()
 			} catch EngineError.superseded where isLoaded && !isPlaying && startsInFlight == 0 && currentFileURL == fileURL {
@@ -196,6 +213,10 @@ final class ExclusiveAudioEngine {
 	/// Starts or resumes exclusive HAL playback from the current position.
 	@discardableResult
 	func play() async throws -> SessionInfo? {
+		if pendingStartPlaying != nil {
+			pendingStartPlaying = true
+			throw EngineError.superseded
+		}
 		guard isLoaded else { return nil }
 		if isPlaying, isHogActive, let activeSession {
 			return activeSession
@@ -205,6 +226,10 @@ final class ExclusiveAudioEngine {
 	
 	/// Pauses playback, stops the HAL IOProc, and releases hog mode so other apps can use the audio device while paused.
 	func pause() {
+		if pendingStartPlaying != nil {
+			pendingStartPlaying = false
+			return
+		}
 		guard isLoaded else { return }
 		operationGeneration &+= 1
 		if let halContext {
@@ -216,7 +241,7 @@ final class ExclusiveAudioEngine {
 	
 	/// Seeks to `seconds` with sample accuracy.
 	func seek(toSeconds seconds: Double) {
-		guard isLoaded else { return }
+		guard isLoaded, !isOpening else { return }
 		let clamped = min(max(seconds, 0), totalDurationSeconds)
 		pausedPositionSeconds = clamped
 		guard let halContext, let decoder, isHogActive else {
@@ -241,6 +266,7 @@ final class ExclusiveAudioEngine {
 	/// The next `load` with `startPlaying` on that device reuses them; any other `load` or `stopAndRelease` releases them.
 	func stopKeepingDevice() {
 		operationGeneration &+= 1
+		pendingStartPlaying = nil
 		guard isHogActive else {
 			stopAndRelease()
 			return
@@ -257,6 +283,7 @@ final class ExclusiveAudioEngine {
 	/// Stops playback, tears down the HAL IOProc, releases hog mode, and clears the loaded file.
 	func stopAndRelease() {
 		operationGeneration &+= 1
+		pendingStartPlaying = nil
 		isPlaying = false
 		isLoaded = false
 		teardownHAL(restoreMixable: true)
@@ -271,7 +298,7 @@ final class ExclusiveAudioEngine {
 	
 	// MARK: - CoreAudio HAL Lifecycle
 	
-	/// Starts the HAL IOProc at `pausedPositionSeconds`, read after negotiating the device so a seek meanwhile counts.
+	/// Starts the HAL IOProc at `pausedPositionSeconds`. Seeks are refused until it has opened the file and the device.
 	private func startHAL() async throws -> SessionInfo {
 		guard let fileURL = currentFileURL, let deviceID = currentDeviceID else {
 			throw EngineError.invalidStreamFormat
@@ -282,6 +309,12 @@ final class ExclusiveAudioEngine {
 		defer { startsInFlight -= 1 }
 		
 		teardownHAL(restoreMixable: false, releaseHog: false)
+		
+		// A cleanup queued by an earlier pause or stop may still hold or be about to release the device
+		await Self.onHALQueue {}
+		guard generation == operationGeneration else {
+			throw EngineError.superseded
+		}
 		
 		// 1. Acquire Exclusive Hog Mode for our PID (with brief retry while previous mixer stream tears down)
 		do {
@@ -320,56 +353,42 @@ final class ExclusiveAudioEngine {
 			throw EngineError.superseded
 		}
 		
-		// From here on nothing suspends, so no other request can run until the IOProc is registered or torn down
 		do {
 			// Keep the mixable format saved by an earlier track while hog was held across the track change
 			if let previousMixableFormat = configResult.previousMixableFormat {
 				savedMixableFormat = previousMixableFormat
 			}
 			
-			// 3. Read the settled HAL virtual stream format that AudioDeviceCreateIOProcID will hand us
-			guard let halFormat = Self.activeHALFormat(on: deviceID) else {
-				throw EngineError.invalidStreamFormat
-			}
-			if let expectedFormat = configResult.expectedExclusiveFormat {
-				let expectsNonMixable = (expectedFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
-				// A mixable stream's virtual format is always float32, so only compare its rate
-				let virtualMatches = expectsNonMixable
-					? Self.formatsMatch(halFormat.asbd, expectedFormat)
-					: abs(halFormat.asbd.mSampleRate - expectedFormat.mSampleRate) < 1.0
-				let physicalMatches = Self.formatsMatch(halFormat.physicalFormat, expectedFormat)
-				if !virtualMatches || !physicalMatches {
-					logger.warning("HAL stream format mismatch after switch (virtual flags=\(halFormat.asbd.mFormatFlags), physical flags=\(halFormat.physicalFormat.mFormatFlags), expected flags=\(expectedFormat.mFormatFlags))")
-					throw EngineError.exclusiveFormatUnavailable(kAudioHardwareUnspecifiedError)
-				}
-			}
-			
-			// 4. Open ExtAudioFile configured to decode directly into the HAL's exact PCM layout
-			let fileDecoder = try FileDecoder(fileURL: fileURL, halFormat: halFormat)
-			totalDurationSeconds = fileDecoder.durationSeconds
-			let clampedStart = min(max(pausedPositionSeconds, 0), fileDecoder.durationSeconds)
-			
-			// 5. Create real-time render context & lock-free ring buffer (4 MiB)
-			let context = HALRenderContext(
-				ringCapacityBytes: 4 * 1024 * 1024,
-				halSampleRate: halFormat.asbd.mSampleRate,
-				clientChannels: fileDecoder.clientChannels,
-				bytesPerSample: fileDecoder.bytesPerSample,
-				ringBytesPerFrame: fileDecoder.ringBytesPerFrame,
-				halBytesPerFrame: Int(halFormat.asbd.mBytesPerFrame),
-				halIsNonInterleaved: (halFormat.asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0,
-				sampleFormat: halFormat.asbd
+			// 3–5. Read the settled HAL format, open the decoder for it and prefill the ring, off the main actor
+			let prepared = try await Self.prepareDecoder(
+				fileURL: fileURL,
+				deviceID: deviceID,
+				expectedFormat: configResult.expectedExclusiveFormat,
+				startSeconds: pausedPositionSeconds
 			)
-			
-			// Pre-fill ring buffer before starting the HAL clock so the first render cycle has zero underrun
-			try fileDecoder.prepareAndPrefill(atSeconds: clampedStart, into: context)
+			guard generation == operationGeneration else {
+				abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+				throw EngineError.superseded
+			}
+			let halFormat = prepared.halFormat
+			let fileDecoder = prepared.decoder
+			let context = prepared.context
+			totalDurationSeconds = fileDecoder.durationSeconds
 			
 			// 6. Register raw CoreAudio HAL IOProc directly on the AudioDeviceID
-			var procID: AudioDeviceIOProcID?
-			let contextPointer = Unmanaged.passUnretained(context).toOpaque()
-			let createStatus = AudioDeviceCreateIOProcID(deviceID, exclusiveHALIOProc, contextPointer, &procID)
-			guard createStatus == noErr, let procID else {
-				throw EngineError.ioProcCreationFailed(createStatus)
+			let created = await Self.createIOProc(on: deviceID, context: context)
+			guard generation == operationGeneration else {
+				if let procID = created.procID {
+					Self.halQueue.async {
+						AudioDeviceDestroyIOProcID(deviceID, procID)
+						withExtendedLifetime(context) {}
+					}
+				}
+				abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+				throw EngineError.superseded
+			}
+			guard created.status == noErr, let procID = created.procID else {
+				throw EngineError.ioProcCreationFailed(created.status)
 			}
 			
 			self.decoder = fileDecoder
@@ -381,7 +400,23 @@ final class ExclusiveAudioEngine {
 			context.playing.store(true, ordering: .releasing)
 			fileDecoder.startDecodingLoop(into: context)
 			
-			let startStatus = AudioDeviceStart(deviceID, procID)
+			// AudioDeviceStart answers EAGAIN while a USB device is still reconfiguring after a rate or format switch
+			var startStatus = await Self.startDevice(deviceID, procID: procID)
+			var startRetries = 0
+			while true {
+				guard generation == operationGeneration else {
+					abandonSupersededStart(on: deviceID, previousMixableFormat: nil)
+					throw EngineError.superseded
+				}
+				guard startStatus == OSStatus(EAGAIN), startRetries < 8 else { break }
+				startRetries += 1
+				try? await Task.sleep(for: .milliseconds(25 * startRetries))
+				guard generation == operationGeneration else { continue }
+				startStatus = await Self.startDevice(deviceID, procID: procID)
+			}
+			if startRetries > 0 {
+				logger.debug("AudioDeviceStart on device \(deviceID) returned \(startStatus) after \(startRetries) busy retries")
+			}
 			guard startStatus == noErr else {
 				throw EngineError.deviceStartFailed(startStatus)
 			}
@@ -414,6 +449,8 @@ final class ExclusiveAudioEngine {
 			activeSession = session
 			logger.info("Started CoreAudio HAL exclusive playback on device \(deviceID): \(summary, privacy: .public) (integerMode=\(isIntegerMode))")
 			return session
+		} catch EngineError.superseded {
+			throw EngineError.superseded
 		} catch {
 			teardownHAL(restoreMixable: true)
 			throw error
@@ -434,11 +471,14 @@ final class ExclusiveAudioEngine {
 			}
 			return
 		}
-		if let previousMixableFormat {
-			Self.restorePhysicalFormat(previousMixableFormat.format, on: previousMixableFormat.streamID)
-		}
-		if Self.isHogModeOwnedBySelf(on: deviceID) {
-			Self.releaseHogMode(on: deviceID)
+		Self.halQueue.async {
+			if let previousMixableFormat {
+				Self.restorePhysicalFormat(previousMixableFormat.format, on: previousMixableFormat.streamID)
+			}
+			if Self.isHogModeOwnedBySelf(on: deviceID, maxAge: .zero) {
+				Self.releaseHogMode(on: deviceID)
+			}
+			PropertyCache.shared.invalidateAll()
 		}
 	}
 	
@@ -452,27 +492,46 @@ final class ExclusiveAudioEngine {
 			halContext.playing.store(false, ordering: .releasing)
 		}
 		
-		if let deviceID = currentDeviceID, let ioProcID {
-			AudioDeviceStop(deviceID, ioProcID)
-			AudioDeviceDestroyIOProcID(deviceID, ioProcID)
-		}
+		let deviceID = currentDeviceID
+		let stoppingProcID = ioProcID
+		// The muted IOProc keeps reading its context until the queued stop, so the queue holds it until then
+		let retiredContext = halContext
 		ioProcID = nil
 		
-		// Stop and drain the decoder queue before releasing halContext (which the IOProc no longer references)
 		decoder?.stop()
 		decoder = nil
 		halContext = nil
 		
-		if restoreMixable, let saved = savedMixableFormat {
-			Self.restorePhysicalFormat(saved.format, on: saved.streamID)
+		let restoreFormat = restoreMixable ? savedMixableFormat : nil
+		if restoreFormat != nil {
 			savedMixableFormat = nil
 		}
-		
-		guard releaseHog else { return }
-		if isHogActive, let deviceID = currentDeviceID {
-			Self.releaseHogMode(on: deviceID)
+		let shouldReleaseHog = releaseHog && isHogActive
+		if releaseHog {
+			isHogActive = false
 		}
-		isHogActive = false
+		
+		guard let deviceID, stoppingProcID != nil || restoreFormat != nil || shouldReleaseHog else { return }
+		// Stopping, switching the format back and releasing hog wait on coreaudiod, so they run in order on the HAL queue
+		Self.halQueue.async {
+			if let stoppingProcID {
+				AudioDeviceStop(deviceID, stoppingProcID)
+				AudioDeviceDestroyIOProcID(deviceID, stoppingProcID)
+			}
+			withExtendedLifetime(retiredContext) {}
+			if let restoreFormat {
+				Self.restorePhysicalFormat(restoreFormat.format, on: restoreFormat.streamID)
+			}
+			if shouldReleaseHog {
+				Self.releaseHogMode(on: deviceID)
+			}
+			PropertyCache.shared.invalidateAll()
+		}
+	}
+	
+	/// Blocks until queued device cleanup has reached coreaudiod, so quitting doesn't leave the device hogged or non-mixable.
+	func waitForPendingCleanup() {
+		Self.halQueue.sync {}
 	}
 	
 	private func startMonitorTask(deviceID: AudioDeviceID) {
@@ -570,62 +629,33 @@ final class ExclusiveAudioEngine {
 	// MARK: - CoreAudio HAL Property Helpers
 	
 	nonisolated private static func isDeviceAlive(_ deviceID: AudioDeviceID) -> Bool {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyDeviceIsAlive,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var alive: UInt32 = 0
-		var size = UInt32(MemoryLayout<UInt32>.size)
-		let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &alive)
-		return status == noErr && alive != 0
+		cachedValue(UInt32.self, of: deviceID, kAudioDevicePropertyDeviceIsAlive, maxAge: steadyMaxAge).map { $0 != 0 } ?? false
 	}
 	
-	nonisolated private static func isHogModeOwnedBySelf(on deviceID: AudioDeviceID) -> Bool {
-		hogModeOwner(on: deviceID) == getpid()
+	nonisolated private static func isHogModeOwnedBySelf(on deviceID: AudioDeviceID, maxAge: Duration = steadyMaxAge) -> Bool {
+		hogModeOwner(on: deviceID, maxAge: maxAge) == getpid()
 	}
 	
 	/// The PID holding hog mode on the device, -1 when nobody does, or nil when it can't be read
-	nonisolated private static func hogModeOwner(on deviceID: AudioDeviceID) -> pid_t? {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyHogMode,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var currentPID: pid_t = -1
-		var size = UInt32(MemoryLayout<pid_t>.size)
-		guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID) == noErr else {
-			return nil
-		}
-		return currentPID
+	nonisolated private static func hogModeOwner(on deviceID: AudioDeviceID, maxAge: Duration = steadyMaxAge) -> pid_t? {
+		cachedValue(pid_t.self, of: deviceID, kAudioDevicePropertyHogMode, maxAge: maxAge)
 	}
 	
-	private static func acquireHogMode(on deviceID: AudioDeviceID) async throws {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyHogMode,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var currentPID: pid_t = -1
-		var size = UInt32(MemoryLayout<pid_t>.size)
+	@concurrent
+	nonisolated private static func acquireHogMode(on deviceID: AudioDeviceID) async throws {
 		let myPID = getpid()
-		
-		if AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID) == noErr,
-		   currentPID == myPID {
+		if hogModeOwner(on: deviceID, maxAge: settleMaxAge) == myPID {
 			return
 		}
 		
 		var lastStatus: OSStatus = kAudioDevicePermissionsError
 		for attempt in 0..<6 {
-			var pid = myPID
-			let setStatus = AudioObjectSetPropertyData(deviceID, &address, 0, nil, size, &pid)
+			let setStatus = await setHogOwner(myPID, on: deviceID)
 			if setStatus == noErr {
-				currentPID = -1
-				let verifyStatus = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &currentPID)
-				if verifyStatus == noErr, currentPID == myPID {
+				if hogModeOwner(on: deviceID, maxAge: settleMaxAge) == myPID {
 					return
 				}
-				lastStatus = verifyStatus == noErr ? kAudioDevicePermissionsError : verifyStatus
+				lastStatus = kAudioDevicePermissionsError
 			} else {
 				lastStatus = setStatus
 			}
@@ -671,42 +701,16 @@ final class ExclusiveAudioEngine {
 	
 	nonisolated private static func activeHALFormat(on deviceID: AudioDeviceID) -> HALFormatResult? {
 		guard let streamID = outputStreamIDs(on: deviceID).first else { return nil }
-		
-		var virtualAddr = AudioObjectPropertyAddress(
-			mSelector: kAudioStreamPropertyVirtualFormat,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var virtualASBD = AudioStreamBasicDescription()
-		var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-		if AudioObjectGetPropertyData(streamID, &virtualAddr, 0, nil, &size, &virtualASBD) != noErr {
-			var devAddr = AudioObjectPropertyAddress(
-				mSelector: kAudioDevicePropertyStreamFormat,
-				mScope: kAudioDevicePropertyScopeOutput,
-				mElement: kAudioObjectPropertyElementMain
-			)
-			size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-			guard AudioObjectGetPropertyData(deviceID, &devAddr, 0, nil, &size, &virtualASBD) == noErr else {
-				return nil
-			}
-		}
-		
-		var physicalAddr = AudioObjectPropertyAddress(
-			mSelector: kAudioStreamPropertyPhysicalFormat,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var physicalASBD = virtualASBD
-		size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-		_ = AudioObjectGetPropertyData(streamID, &physicalAddr, 0, nil, &size, &physicalASBD)
-		
-		guard virtualASBD.mSampleRate > 0, virtualASBD.mChannelsPerFrame > 0, virtualASBD.mBytesPerFrame > 0 else {
+		let virtualASBD = currentVirtualFormat(on: streamID)
+			?? cachedValue(AudioStreamBasicDescription.self, of: deviceID, kAudioDevicePropertyStreamFormat, scope: kAudioDevicePropertyScopeOutput, maxAge: steadyMaxAge)
+		guard let virtualASBD, virtualASBD.mSampleRate > 0, virtualASBD.mChannelsPerFrame > 0, virtualASBD.mBytesPerFrame > 0 else {
 			return nil
 		}
+		let physicalASBD = currentPhysicalFormat(on: streamID) ?? virtualASBD
 		return HALFormatResult(asbd: virtualASBD, physicalFormat: physicalASBD)
 	}
 	
-	private struct FormatConfigResult {
+	nonisolated private struct FormatConfigResult: Sendable {
 		let previousMixableFormat: (streamID: AudioStreamID, format: AudioStreamBasicDescription)?
 		let expectedExclusiveFormat: AudioStreamBasicDescription?
 	}
@@ -724,7 +728,8 @@ final class ExclusiveAudioEngine {
 	}
 	
 	/// Negotiates the hardware stream's physical format for exclusive playback, preferring non-mixable PCM when offered.
-	private static func configureExclusiveFormat(
+	@concurrent
+	nonisolated private static func configureExclusiveFormat(
 		on deviceID: AudioDeviceID,
 		targetSampleRate: Double?,
 		targetBitDepth: Int?
@@ -745,8 +750,8 @@ final class ExclusiveAudioEngine {
 		let maxPolls = knownNonMixable ? 80 : 24
 		for attempt in 0..<maxPolls {
 			// Read the mixer state before the list, so a list read after the mixer stopped is known to be final
-			let mixerRunning = isDeviceRunningSomewhere(on: deviceID)
-			physicalFormats = availablePhysicalFormats(on: streamID)
+			let mixerRunning = isDeviceRunningSomewhere(on: deviceID, maxAge: settleMaxAge)
+			physicalFormats = availablePhysicalFormats(on: streamID, maxAge: settleMaxAge)
 			pcmFormats = physicalFormats.filter { $0.mFormat.mFormatID == kAudioFormatLinearPCM }
 			nonMixableFormats = pcmFormats.filter { ($0.mFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0 }
 			if !nonMixableFormats.isEmpty || (!mixerRunning && !knownNonMixable) {
@@ -763,7 +768,7 @@ final class ExclusiveAudioEngine {
 		}
 		// A device that has offered non-mixable formats before never gets a mixable stream instead
 		if knownNonMixable && nonMixableFormats.isEmpty {
-			logger.error("Device \(deviceID) withheld its non-mixable formats (mixer running: \(isDeviceRunningSomewhere(on: deviceID))); refusing a mixable stream")
+			logger.error("Device \(deviceID) withheld its non-mixable formats (mixer running: \(isDeviceRunningSomewhere(on: deviceID, maxAge: settleMaxAge))); refusing a mixable stream")
 			throw EngineError.nonMixableFormatsWithheld
 		}
 		// Apple's built-in and most virtual drivers never offer non-mixable formats on current macOS. Hog mode alone
@@ -777,7 +782,7 @@ final class ExclusiveAudioEngine {
 			logger.info("Device \(deviceID) has never offered non-mixable formats; exclusive through hog mode alone")
 		}
 		
-		let currentPhysical = currentPhysicalFormat(on: streamID)
+		let currentPhysical = currentPhysicalFormat(on: streamID, maxAge: settleMaxAge)
 		var savedMixable: (AudioStreamID, AudioStreamBasicDescription)?
 		
 		// Pick the best supported rate among the candidate formats using exact/integer-multiple preference
@@ -813,16 +818,9 @@ final class ExclusiveAudioEngine {
 		}
 		
 		if needsChange {
-			var address = AudioObjectPropertyAddress(
-				mSelector: kAudioStreamPropertyPhysicalFormat,
-				mScope: kAudioObjectPropertyScopeGlobal,
-				mElement: kAudioObjectPropertyElementMain
-			)
-			let size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
 			var lastStatus: OSStatus = noErr
 			for attempt in 0..<6 {
-				var mutableBest = best
-				lastStatus = AudioObjectSetPropertyData(streamID, &address, 0, nil, size, &mutableBest)
+				lastStatus = await setPhysicalFormat(best, on: streamID)
 				if lastStatus == noErr {
 					expectedFormat = best
 					expectedRate = best.mSampleRate
@@ -843,16 +841,16 @@ final class ExclusiveAudioEngine {
 		
 		// Wait for the DAC hardware clock, physical format, and HAL virtual format to settle before starting IOProc
 		for _ in 0..<30 {
-			let rateOK = expectedRate > 0 ? abs(nominalSampleRate(on: deviceID) - expectedRate) < 1.0 : true
+			let rateOK = expectedRate > 0 ? abs(nominalSampleRate(on: deviceID, maxAge: settleMaxAge) - expectedRate) < 1.0 : true
 			let physicalOK: Bool
-			if let expectedFormat, let current = currentPhysicalFormat(on: streamID) {
+			if let expectedFormat, let current = currentPhysicalFormat(on: streamID, maxAge: settleMaxAge) {
 				physicalOK = formatsMatch(current, expectedFormat)
 			} else {
 				physicalOK = false
 			}
 			// A mixable stream's virtual format stays float32 whatever the physical one is, so only its rate has to settle
 			let virtualOK: Bool
-			if let expectedFormat, let virtual = currentVirtualFormat(on: streamID) {
+			if let expectedFormat, let virtual = currentVirtualFormat(on: streamID, maxAge: settleMaxAge) {
 				virtualOK = bestIsNonMixable
 					? formatsMatch(virtual, expectedFormat)
 					: abs(virtual.mSampleRate - expectedFormat.mSampleRate) < 1.0
@@ -867,7 +865,7 @@ final class ExclusiveAudioEngine {
 		
 		// Give coreaudiod a brief window to tear down any active system mixer stream after hog + non-mixable switch
 		for attempt in 0..<10 {
-			if !isDeviceRunningSomewhere(on: deviceID) {
+			if !isDeviceRunningSomewhere(on: deviceID, maxAge: settleMaxAge) {
 				break
 			}
 			if attempt == 9 {
@@ -939,14 +937,14 @@ final class ExclusiveAudioEngine {
 		return status == noErr && deviceID != kAudioObjectUnknown ? deviceID : nil
 	}
 	
-	private static let nonMixableDeviceUIDsKey = "ExclusiveNonMixableDeviceUIDs"
+	nonisolated private static let nonMixableDeviceUIDsKey = "ExclusiveNonMixableDeviceUIDs"
 	
 	/// UIDs of devices that have listed non-mixable formats, which the engine then always requires for them
-	private static var knownNonMixableDeviceUIDs: Set<String> {
+	nonisolated private static var knownNonMixableDeviceUIDs: Set<String> {
 		Set(UserDefaults.standard.stringArray(forKey: nonMixableDeviceUIDsKey) ?? [])
 	}
 	
-	private static func rememberNonMixableDevice(uid: String) {
+	nonisolated private static func rememberNonMixableDevice(uid: String) {
 		var uids = knownNonMixableDeviceUIDs
 		guard uids.insert(uid).inserted else { return }
 		UserDefaults.standard.set(Array(uids), forKey: nonMixableDeviceUIDsKey)
@@ -966,16 +964,52 @@ final class ExclusiveAudioEngine {
 		return uid.takeRetainedValue() as String
 	}
 	
-	nonisolated private static func isDeviceRunningSomewhere(on deviceID: AudioDeviceID) -> Bool {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var running: UInt32 = 0
-		var size = UInt32(MemoryLayout<UInt32>.size)
-		let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &running)
-		return status == noErr && running != 0
+	/// Every HAL call that changes the device waits on coreaudiod, so they all run here in order, off the main actor.
+	/// A start then always lands after the cleanup that an earlier pause or stop queued.
+	nonisolated private static let halQueue = DispatchQueue(label: "ExclusiveAudioEngine.HAL", qos: .userInitiated)
+	
+	nonisolated private static func onHALQueue<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+		await withCheckedContinuation { continuation in
+			halQueue.async {
+				let result = work()
+				PropertyCache.shared.invalidateAll()
+				continuation.resume(returning: result)
+			}
+		}
+	}
+	
+	nonisolated private static func setHogOwner(_ pid: pid_t, on deviceID: AudioDeviceID) async -> OSStatus {
+		await onHALQueue {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioDevicePropertyHogMode,
+				mScope: kAudioObjectPropertyScopeGlobal,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			var owner = pid
+			return AudioObjectSetPropertyData(deviceID, &address, 0, nil, UInt32(MemoryLayout<pid_t>.size), &owner)
+		}
+	}
+	
+	nonisolated private static func setPhysicalFormat(_ format: AudioStreamBasicDescription, on streamID: AudioStreamID) async -> OSStatus {
+		await onHALQueue {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioStreamPropertyPhysicalFormat,
+				mScope: kAudioObjectPropertyScopeGlobal,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			var mutable = format
+			return AudioObjectSetPropertyData(streamID, &address, 0, nil, UInt32(MemoryLayout<AudioStreamBasicDescription>.size), &mutable)
+		}
+	}
+	
+	nonisolated private static func startDevice(_ deviceID: AudioDeviceID, procID: AudioDeviceIOProcID) async -> OSStatus {
+		await onHALQueue {
+			AudioDeviceStart(deviceID, procID)
+		}
+	}
+	
+	nonisolated private static func isDeviceRunningSomewhere(on deviceID: AudioDeviceID, maxAge: Duration = steadyMaxAge) -> Bool {
+		cachedValue(UInt32.self, of: deviceID, kAudioDevicePropertyDeviceIsRunningSomewhere, maxAge: maxAge).map { $0 != 0 } ?? false
 	}
 	
 	/// Picks the optimal physical format when hog mode is held:
@@ -1038,108 +1072,28 @@ final class ExclusiveAudioEngine {
 	}
 	
 	nonisolated private static func outputStreamIDs(on deviceID: AudioDeviceID) -> [AudioStreamID] {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyStreams,
-			mScope: kAudioDevicePropertyScopeOutput,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var size: UInt32 = 0
-		guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr, size > 0 else {
-			return []
-		}
-		let count = Int(size) / MemoryLayout<AudioStreamID>.size
-		guard count > 0 else { return [] }
-		var ids = [AudioStreamID](repeating: 0, count: count)
-		let status = ids.withUnsafeMutableBytes { bytes -> OSStatus in
-			guard let base = bytes.baseAddress else { return kAudioHardwareUnspecifiedError }
-			var bufSize = UInt32(bytes.count)
-			return AudioObjectGetPropertyData(deviceID, &address, 0, nil, &bufSize, base)
-		}
-		return status == noErr ? ids : []
+		cachedArray(AudioStreamID.self, of: deviceID, kAudioDevicePropertyStreams, scope: kAudioDevicePropertyScopeOutput, maxAge: steadyMaxAge)
 	}
 	
-	nonisolated private static func availablePhysicalFormats(on streamID: AudioStreamID) -> [AudioStreamRangedDescription] {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioStreamPropertyAvailablePhysicalFormats,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var size: UInt32 = 0
-		guard AudioObjectGetPropertyDataSize(streamID, &address, 0, nil, &size) == noErr, size > 0 else {
-			return []
-		}
-		let count = Int(size) / MemoryLayout<AudioStreamRangedDescription>.size
-		guard count > 0 else { return [] }
-		var descriptions = [AudioStreamRangedDescription](repeating: AudioStreamRangedDescription(), count: count)
-		let status = descriptions.withUnsafeMutableBytes { bytes -> OSStatus in
-			guard let base = bytes.baseAddress else { return kAudioHardwareUnspecifiedError }
-			var bufSize = UInt32(bytes.count)
-			return AudioObjectGetPropertyData(streamID, &address, 0, nil, &bufSize, base)
-		}
-		return status == noErr ? descriptions : []
+	nonisolated private static func availablePhysicalFormats(on streamID: AudioStreamID, maxAge: Duration = steadyMaxAge) -> [AudioStreamRangedDescription] {
+		cachedArray(AudioStreamRangedDescription.self, of: streamID, kAudioStreamPropertyAvailablePhysicalFormats, maxAge: maxAge)
 	}
 	
-	nonisolated private static func currentPhysicalFormat(on streamID: AudioStreamID) -> AudioStreamBasicDescription? {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioStreamPropertyPhysicalFormat,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var asbd = AudioStreamBasicDescription()
-		var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-		guard AudioObjectGetPropertyData(streamID, &address, 0, nil, &size, &asbd) == noErr else {
-			return nil
-		}
-		return asbd
+	nonisolated private static func currentPhysicalFormat(on streamID: AudioStreamID, maxAge: Duration = steadyMaxAge) -> AudioStreamBasicDescription? {
+		cachedValue(AudioStreamBasicDescription.self, of: streamID, kAudioStreamPropertyPhysicalFormat, maxAge: maxAge)
 	}
 	
-	nonisolated private static func currentVirtualFormat(on streamID: AudioStreamID) -> AudioStreamBasicDescription? {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioStreamPropertyVirtualFormat,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var asbd = AudioStreamBasicDescription()
-		var size = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
-		guard AudioObjectGetPropertyData(streamID, &address, 0, nil, &size, &asbd) == noErr else {
-			return nil
-		}
-		return asbd
+	nonisolated private static func currentVirtualFormat(on streamID: AudioStreamID, maxAge: Duration = steadyMaxAge) -> AudioStreamBasicDescription? {
+		cachedValue(AudioStreamBasicDescription.self, of: streamID, kAudioStreamPropertyVirtualFormat, maxAge: maxAge)
 	}
 	
-	nonisolated private static func nominalSampleRate(on deviceID: AudioDeviceID) -> Double {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyNominalSampleRate,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var rate: Float64 = 0
-		var size = UInt32(MemoryLayout<Float64>.size)
-		guard AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &rate) == noErr else {
-			return 0
-		}
-		return rate
+	nonisolated private static func nominalSampleRate(on deviceID: AudioDeviceID, maxAge: Duration = steadyMaxAge) -> Double {
+		cachedValue(Float64.self, of: deviceID, kAudioDevicePropertyNominalSampleRate, maxAge: maxAge) ?? 0
 	}
 	
 	nonisolated private static func availableNominalSampleRates(on deviceID: AudioDeviceID) -> [Double] {
-		var address = AudioObjectPropertyAddress(
-			mSelector: kAudioDevicePropertyAvailableNominalSampleRates,
-			mScope: kAudioObjectPropertyScopeGlobal,
-			mElement: kAudioObjectPropertyElementMain
-		)
-		var size: UInt32 = 0
-		guard AudioObjectGetPropertyDataSize(deviceID, &address, 0, nil, &size) == noErr, size > 0 else {
-			return []
-		}
-		let count = Int(size) / MemoryLayout<AudioValueRange>.size
-		guard count > 0 else { return [] }
-		var ranges = [AudioValueRange](repeating: AudioValueRange(), count: count)
-		let status = ranges.withUnsafeMutableBytes { bytes -> OSStatus in
-			guard let base = bytes.baseAddress else { return kAudioHardwareUnspecifiedError }
-			var bufSize = UInt32(bytes.count)
-			return AudioObjectGetPropertyData(deviceID, &address, 0, nil, &bufSize, base)
-		}
-		guard status == noErr else { return [] }
+		let ranges = cachedArray(AudioValueRange.self, of: deviceID, kAudioDevicePropertyAvailableNominalSampleRates, maxAge: steadyMaxAge)
+		guard !ranges.isEmpty else { return [] }
 		let standardRates: [Double] = [44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000]
 		var result = Set<Double>()
 		for range in ranges {
@@ -1246,6 +1200,230 @@ final class ExclusiveAudioEngine {
 			bitDepth = nil
 		}
 		return FileProbe(sampleRate: sampleRate, bitDepth: bitDepth, durationSeconds: duration)
+	}
+	
+	// MARK: - Off-Main Preparation
+	
+	nonisolated private struct PreparedDecoder: Sendable {
+		let halFormat: HALFormatResult
+		let decoder: FileDecoder
+		let context: HALRenderContext
+	}
+	
+	nonisolated private static let preparationQueue = DispatchQueue(label: "ExclusiveAudioEngine.Preparation", qos: .userInitiated)
+	
+	/// Runs file and decoder work that blocks, opening and decoding, off the main actor and the cooperative pool
+	nonisolated private static func onPreparationQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+		try await withCheckedThrowingContinuation { continuation in
+			preparationQueue.async {
+				continuation.resume(with: Result { try work() })
+			}
+		}
+	}
+	
+	nonisolated private static func prepareDecoder(
+		fileURL: URL,
+		deviceID: AudioDeviceID,
+		expectedFormat: AudioStreamBasicDescription?,
+		startSeconds: Double
+	) async throws -> PreparedDecoder {
+		try await onPreparationQueue {
+			guard let halFormat = activeHALFormat(on: deviceID) else {
+				throw EngineError.invalidStreamFormat
+			}
+			if let expectedFormat {
+				let expectsNonMixable = (expectedFormat.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0
+				// A mixable stream's virtual format is always float32, so only compare its rate
+				let virtualMatches = expectsNonMixable
+					? formatsMatch(halFormat.asbd, expectedFormat)
+					: abs(halFormat.asbd.mSampleRate - expectedFormat.mSampleRate) < 1.0
+				let physicalMatches = formatsMatch(halFormat.physicalFormat, expectedFormat)
+				if !virtualMatches || !physicalMatches {
+					logger.warning("HAL stream format mismatch after switch (virtual flags=\(halFormat.asbd.mFormatFlags), physical flags=\(halFormat.physicalFormat.mFormatFlags), expected flags=\(expectedFormat.mFormatFlags))")
+					throw EngineError.exclusiveFormatUnavailable(kAudioHardwareUnspecifiedError)
+				}
+			}
+			
+			// Decode straight into the HAL's exact PCM layout, through a 4 MiB lock-free ring
+			let decoder = try FileDecoder(fileURL: fileURL, halFormat: halFormat)
+			let context = HALRenderContext(
+				ringCapacityBytes: 4 * 1024 * 1024,
+				halSampleRate: halFormat.asbd.mSampleRate,
+				clientChannels: decoder.clientChannels,
+				bytesPerSample: decoder.bytesPerSample,
+				ringBytesPerFrame: decoder.ringBytesPerFrame,
+				halBytesPerFrame: Int(halFormat.asbd.mBytesPerFrame),
+				halIsNonInterleaved: (halFormat.asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0,
+				sampleFormat: halFormat.asbd
+			)
+			// Prefill before the HAL clock starts, so the first render cycle doesn't underrun
+			let clampedStart = min(max(startSeconds, 0), decoder.durationSeconds)
+			try decoder.prepareAndPrefill(atSeconds: clampedStart, into: context)
+			return PreparedDecoder(halFormat: halFormat, decoder: decoder, context: context)
+		}
+	}
+	
+	nonisolated private static func createIOProc(
+		on deviceID: AudioDeviceID,
+		context: HALRenderContext
+	) async -> (status: OSStatus, procID: AudioDeviceIOProcID?) {
+		await onHALQueue {
+			var procID: AudioDeviceIOProcID?
+			let contextPointer = Unmanaged.passUnretained(context).toOpaque()
+			let status = AudioDeviceCreateIOProcID(deviceID, exclusiveHALIOProc, contextPointer, &procID)
+			return (status, procID)
+		}
+	}
+	
+	nonisolated private static func probe(fileURL: URL) async throws -> FileProbe {
+		try await onPreparationQueue {
+			try probeFile(at: fileURL)
+		}
+	}
+	
+	// MARK: - HAL Property Cache
+	
+	/// HAL property reads for the polls, kept until coreaudiod reports a change. A listener on each property read drops
+	/// its entry, every change this engine makes drops them all, and an entry past its age is read again for a driver
+	/// that never reports a change.
+	nonisolated private final class PropertyCache: Sendable {
+		struct Key: Hashable, Sendable {
+			let object: AudioObjectID
+			let selector: AudioObjectPropertySelector
+			let scope: AudioObjectPropertyScope
+		}
+		
+		private struct Entry {
+			let bytes: [UInt8]
+			let readAt: ContinuousClock.Instant
+		}
+		
+		private struct State {
+			var entries: [Key: Entry] = [:]
+			var versions: [Key: Int] = [:]
+			var listened: Set<Key> = []
+			var epoch = 0
+		}
+		
+		static let shared = PropertyCache()
+		
+		private let state = Mutex(State())
+		private let listenerQueue = DispatchQueue(label: "ExclusiveAudioEngine.PropertyCache")
+		
+		private init() {
+			var address = AudioObjectPropertyAddress(
+				mSelector: kAudioHardwarePropertyDevices,
+				mScope: kAudioObjectPropertyScopeGlobal,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, listenerQueue) { [weak self] _, _ in
+				self?.invalidateAll()
+			}
+		}
+		
+		/// The cached bytes of `key` when younger than `maxAge`, else `fetch`'s. A read that a change overtook isn't kept.
+		func bytes(_ key: Key, maxAge: Duration, fetch: () -> [UInt8]?) -> [UInt8]? {
+			let now = ContinuousClock.now
+			let lookup = state.withLock { state -> (cached: [UInt8]?, needsListener: Bool, epoch: Int, version: Int) in
+				let version = state.versions[key, default: 0]
+				if let entry = state.entries[key], now - entry.readAt <= maxAge {
+					return (entry.bytes, false, state.epoch, version)
+				}
+				return (nil, state.listened.insert(key).inserted, state.epoch, version)
+			}
+			if let cached = lookup.cached {
+				return cached
+			}
+			// Listen before reading, so a change right after the read still drops it
+			if lookup.needsListener {
+				addListener(for: key)
+			}
+			guard let fresh = fetch() else { return nil }
+			state.withLock { state in
+				if state.epoch == lookup.epoch, state.versions[key, default: 0] == lookup.version {
+					state.entries[key] = Entry(bytes: fresh, readAt: now)
+				}
+			}
+			return fresh
+		}
+		
+		func invalidate(_ key: Key) {
+			state.withLock { state in
+				state.entries[key] = nil
+				state.versions[key, default: 0] += 1
+			}
+		}
+		
+		func invalidateAll() {
+			state.withLock { state in
+				state.entries.removeAll()
+				state.epoch += 1
+			}
+		}
+		
+		private func addListener(for key: Key) {
+			var address = AudioObjectPropertyAddress(
+				mSelector: key.selector,
+				mScope: key.scope,
+				mElement: kAudioObjectPropertyElementMain
+			)
+			let status = AudioObjectAddPropertyListenerBlock(key.object, &address, listenerQueue) { [weak self] _, _ in
+				self?.invalidate(key)
+			}
+			if status != noErr {
+				_ = state.withLock { $0.listened.remove(key) }
+			}
+		}
+	}
+	
+	/// How stale a cached read may be: the playback monitor's, and the negotiation's while it waits for the device to settle
+	nonisolated private static let steadyMaxAge: Duration = .seconds(1)
+	nonisolated private static let settleMaxAge: Duration = .milliseconds(100)
+	
+	nonisolated private static func cachedValue<T: BitwiseCopyable>(
+		_ type: T.Type,
+		of object: AudioObjectID,
+		_ selector: AudioObjectPropertySelector,
+		scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+		maxAge: Duration
+	) -> T? {
+		let key = PropertyCache.Key(object: object, selector: selector, scope: scope)
+		let bytes = PropertyCache.shared.bytes(key, maxAge: maxAge) {
+			var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+			var buffer = [UInt8](repeating: 0, count: MemoryLayout<T>.size)
+			var size = UInt32(buffer.count)
+			let status = buffer.withUnsafeMutableBytes { raw in
+				AudioObjectGetPropertyData(object, &address, 0, nil, &size, raw.baseAddress!)
+			}
+			return status == noErr && Int(size) == MemoryLayout<T>.size ? buffer : nil
+		}
+		return bytes?.withUnsafeBytes { $0.loadUnaligned(as: T.self) }
+	}
+	
+	nonisolated private static func cachedArray<T: BitwiseCopyable>(
+		_ type: T.Type,
+		of object: AudioObjectID,
+		_ selector: AudioObjectPropertySelector,
+		scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
+		maxAge: Duration
+	) -> [T] {
+		let key = PropertyCache.Key(object: object, selector: selector, scope: scope)
+		let bytes = PropertyCache.shared.bytes(key, maxAge: maxAge) {
+			var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+			var size: UInt32 = 0
+			guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return nil }
+			guard size > 0 else { return [] }
+			var buffer = [UInt8](repeating: 0, count: Int(size))
+			let status = buffer.withUnsafeMutableBytes { raw in
+				AudioObjectGetPropertyData(object, &address, 0, nil, &size, raw.baseAddress!)
+			}
+			return status == noErr ? Array(buffer.prefix(Int(size))) : nil
+		}
+		guard let bytes else { return [] }
+		let stride = MemoryLayout<T>.stride
+		return bytes.withUnsafeBytes { raw in
+			(0..<(raw.count / stride)).map { raw.loadUnaligned(fromByteOffset: $0 * stride, as: T.self) }
+		}
 	}
 	
 	// MARK: - Lock-Free Real-Time Audio Context

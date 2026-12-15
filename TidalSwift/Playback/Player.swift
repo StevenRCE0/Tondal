@@ -498,6 +498,7 @@ class Player {
 		}
 		#if canImport(AppKit)
 		if isUsingExclusiveEngine {
+			guard !exclusiveEngine.isOpening else { return }
 			exclusiveEngine.seek(toSeconds: seconds)
 			playbackInfo.fraction = CGFloat(fraction())
 			playbackInfo.playbackTimeInfo = playbackTimeInfo()
@@ -1439,6 +1440,7 @@ class Player {
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
 		exclusiveEngine.stopAndRelease()
+		exclusiveEngine.waitForPendingCleanup()
 		#endif
 	}
 	
