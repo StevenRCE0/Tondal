@@ -13,10 +13,10 @@
     {
       "identity" : "neteasecloudmusicapi-swift",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift.git",
+      "location" : "https://github.com/StevenRCE0/NeteaseCloudMusicAPI-Swift.git",
       "state" : {
-        "revision" : "53569d8554dc08e97f3b598dbbc44a41e178cf16",
-        "version" : "1.4.2"
+        "revision" : "0a5a9e55d5f266d22374f8b53d146255b626d347",
+        "version" : "2.0.0"
       }
     },
     {

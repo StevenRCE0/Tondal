@@ -652,10 +652,10 @@
 		};
 		B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift.git";
+			repositoryURL = "https://github.com/StevenRCE0/NeteaseCloudMusicAPI-Swift.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 1.4.2;
+				minimumVersion = 2.0.0;
 			};
 		};
 		B0D5F2B230E2000100000001 /* XCRemoteSwiftPackageReference "opensonos" */ = {

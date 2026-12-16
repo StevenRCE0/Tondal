@@ -73,7 +73,7 @@ A provider that only works in part sets `isExperimental` in its descriptor, and 
 
 ## NetEase Cloud Music (experimental)
 
-`NeteaseStreamingService` is built on [NeteaseCloudMusicAPI-Swift](https://github.com/Lincb522/NeteaseCloudMusicAPI-Swift), which signs requests the way NetEase's own apps do. It implements the whole contract for its capabilities: library (liked songs, collected albums and artists, own and collected playlists), playlist editing, the daily recommendations as a mix, similar songs as radio, lyrics and artist bios. It logs in by QR code and keeps the login cookies and the user ID in the account's `AccountCredentials`.
+`NeteaseStreamingService` is built on [a sanitized version of NeteaseCloudMusicAPI-Swift](https://github.com/StevenRCE0/NeteaseCloudMusicAPI-Swift), which signs requests the way NetEase's own apps do. It implements the whole contract for its capabilities: library (liked songs, collected albums and artists, own and collected playlists), playlist editing, the daily recommendations as a mix, similar songs as radio, lyrics and artist bios. It logs in by QR code and keeps the login cookies and the user ID in the account's `AccountCredentials`.
 
 What to know:
 
@@ -82,7 +82,7 @@ What to know:
 - A NetEase playlist holds each track once, so an entry's ID is its track's ID, `addTracks` leaves out tracks the playlist has, and moving an entry sends the playlist's whole new order.
 - NetEase answers some failures with HTTP 200 and its own `code`; `call(_:)` checks it, and code 301 means the login is gone.
 - Image URLs take a size suffix, so artwork is a `.providerToken` holding the URL. Stream and image URLs are moved to HTTPS, which NetEase's servers serve, as App Transport Security blocks plain HTTP.
-- The SDK's "unblock" feature, which looks for tracks NetEase can't stream on third-party sources, stays off.
+- The package is sanitized: "unblock" (third-party sources for tracks NetEase can't stream), download links, address spoofing and proxying are removed from its code. Don't add them back.
 
 ## Music Library (macOS, experimental)
 

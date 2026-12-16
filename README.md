@@ -87,6 +87,12 @@ Xcode resolves Swift Package Manager dependencies automatically, including Tonda
 
 ---
 
+## NetEase Cloud Music
+
+NetEase support is experimental and uses [a sanitized version of NeteaseCloudMusicAPI-Swift](https://github.com/StevenRCE0/NeteaseCloudMusicAPI-Swift). The features meant to get around NetEase's restrictions, such as "unblocking" tracks through third-party sources, download links and address spoofing, are removed from its code, not just turned off. Tondal plays only what NetEase streams to your own account. It is not affiliated with NetEase.
+
+---
+
 ## Contributing
 
 - Browse [docs/](docs) for architecture notes on offline sync, audio loudness, and UI patterns.
@@ -99,6 +105,7 @@ Xcode resolves Swift Package Manager dependencies automatically, including Tonda
 - **Melvin Gundlach ([@melgu](https://github.com/melgu))** — creator of [TidalSwift](https://github.com/melgu/TidalSwift) and [TidalSwiftLib](https://github.com/melgu/TidalSwiftLib).
 - **[Tonal](https://ton.al)** — the International Classical Music Database, whose design language inspired Tondal's interface.
 - **[GRDB.swift](https://github.com/groue/GRDB.swift)** by Gwendal Roué — powers the local offline database.
+- **Lincb522** — author of the original NeteaseCloudMusicAPI-Swift.
 
 ---
 

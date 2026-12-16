@@ -4,9 +4,9 @@ import OSLog
 
 private let logger = Logger(category: "NeteaseStreamingService")
 
-/// NetEase Cloud Music through NeteaseCloudMusicAPI-Swift, which signs and sends the requests of NetEase's own apps.
+/// NetEase Cloud Music through a sanitized NeteaseCloudMusicAPI-Swift, which signs and sends the requests of NetEase's own apps.
 /// Experimental: the app logs in and keeps the account, but can't browse or play it yet.
-/// The SDK's "unblock" feature, which looks for tracks NetEase can't stream on third-party sources, stays off.
+/// The package has no "unblock" code: a track NetEase won't stream to the account is unavailable.
 final class NeteaseStreamingService: StreamingService {
 	static let descriptor = StreamingProviderDescriptor(
 		id: .netease,
