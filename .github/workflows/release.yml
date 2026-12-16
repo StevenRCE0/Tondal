@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-and-notarize:
     name: Build, Sign & Notarize
-    runs-on: xcode-27
+    runs-on: osx
 
     steps:
       - name: Checkout repository
