@@ -50,7 +50,7 @@ struct AddAccountView: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Choose Service")
+        .settingsDetailToolbar(title: "Add Account")
     }
 
     private func loginPage(for providerID: StreamingProviderID) -> some View {
@@ -64,7 +64,11 @@ struct AddAccountView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .navigationTitle("Log In to \(StreamingProviders.provider(for: providerID)?.descriptor.displayName ?? "Service")")
+        .settingsDetailToolbar(
+            title: StreamingProviders.provider(for: providerID)?
+                .descriptor.displayName ?? providerID.rawValue,
+            onBack: { path = NavigationPath() }
+        )
         .onAppear {
             startPending(for: providerID)
         }

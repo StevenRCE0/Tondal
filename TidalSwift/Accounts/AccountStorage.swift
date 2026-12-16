@@ -41,7 +41,7 @@ nonisolated struct AccountStorage: Hashable, Sendable {
 	}
 
 	/// The UserDefaults keys an account writes, removed with it
-	static let defaultsKeys = ["SortingState", "NewReleasesIncludeEps", "ViewStateHistoryMaxItems", "DownloadFolderBookmark"]
+	static let defaultsKeys = ["SortingState", "NewReleasesIncludeEps", "ViewStateHistoryMaxItems", "DownloadFolderBookmark", "audioQuality", "preferDolbyAtmos"]
 
 	/// Removes the account's settings and files apart from downloads, which ``Offline/removeAll()`` deletes
 	func removeAll() {

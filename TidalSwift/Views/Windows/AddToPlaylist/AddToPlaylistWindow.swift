@@ -225,6 +225,7 @@ extension View {
 			.environment(appModel.player.playbackInfo)
 			.environment(appModel.player.queueInfo)
 			.environment(appModel.player.audioDeviceManager)
+			.environment(appModel.player.sonosManager)
 			.environment(browser.session?.helpers.downloadStatus)
 	}
 }

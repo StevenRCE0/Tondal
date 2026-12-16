@@ -1,5 +1,5 @@
 {
-  "originHash" : "0473fa07c8293ec676b4e866e0f70df579377f4ef46d72609f73fc0b11fb1695",
+  "originHash" : "0c5d4a14717f1b037d24385decf3840cfb79ed3aa09ef7656553dd04d980eb64",
   "pins" : [
     {
       "identity" : "grdb.swift",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "53569d8554dc08e97f3b598dbbc44a41e178cf16",
         "version" : "1.4.2"
+      }
+    },
+    {
+      "identity" : "opensonos",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/omerkunul/opensonos.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "f37bc450a16c8a10e54cb05606884a4c74ed9276"
       }
     },
     {

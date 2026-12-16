@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AudioDevicePanelView: View {
 	let player: Player
+	@Environment(SonosManager.self) private var sonosManager
 
 	private var panelBackground: Color {
 		#if canImport(AppKit)
@@ -23,8 +24,14 @@ struct AudioDevicePanelView: View {
 
 			Divider()
 
-			AudioDeviceOptions()
-				.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+			Group {
+				if let sonosGroup = sonosManager.activeGroup {
+					SonosGroupInformation(group: sonosGroup)
+				} else {
+					AudioDeviceOptions()
+				}
+			}
+			.frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 		}
 		.frame(maxHeight: .infinity)
 		.background(panelBackground)

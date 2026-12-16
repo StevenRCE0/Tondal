@@ -32,14 +32,15 @@ struct TidalSwiftApp: App {
 		#endif
 
 		#if os(macOS)
-		Window("Accounts", id: AccountsView.windowID) {
-			AccountsView()
+		Window("Settings", id: SettingsView.windowID) {
+			SettingsView()
 				.environment(appModel)
 				.environment(appModel.accounts)
+				.environment(appModel.player.sonosManager)
 		}
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-		.defaultSize(width: 820, height: 560)
+		.defaultLaunchBehavior(.suppressed)
+		.restorationBehavior(.disabled)
+		.defaultSize(width: 900, height: 580)
 		.commandsRemoved()
 
 		WindowGroup("Add to Playlist", id: AddToPlaylistView.windowID, for: AccountWindowValue.self) { $value in

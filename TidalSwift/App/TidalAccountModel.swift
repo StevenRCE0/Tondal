@@ -27,8 +27,6 @@ final class TidalAccountModel: AccountModel {
 
 	/// What the provider tells about the account, once loaded
 	private(set) var info: MediaAccount?
-	var confirmsLogout = false
-	var confirmsOfflineRemoval = false
 	var downloadFolderProblem: DownloadFolder.Problem?
 
 	@ObservationIgnored private var isActive = false
@@ -182,12 +180,6 @@ final class TidalAccountModel: AccountModel {
 		}
 	}
 
-	/// Opens the account in the Accounts window with the login for `kind` started, e.g. Hi-Res next to Dolby Atmos
-	func addLogin(_ kind: LoginKind) {
-		loginInfo.addingKind = kind
-		appModel.showAccount(accountID)
-	}
-	
 	/// Saves a login that just succeeded and loads what it unlocks
 	func finishLogin() {
 		let wasLoggedOut = loginInfo.loginKinds.isEmpty

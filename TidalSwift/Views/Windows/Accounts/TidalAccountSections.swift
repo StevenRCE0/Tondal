@@ -15,11 +15,6 @@ struct TidalAccountSections: View {
             onLogIn: { loggingIn = $0 },
             onRefresh: refresh
         )
-        .onChange(of: model.loginInfo.addingKind, initial: true) { _, kind in
-            guard let kind else { return }
-            model.loginInfo.addingKind = nil
-            loggingIn = kind
-        }
         .sheet(item: $loggingIn) { kind in
             TidalLoginSheet(model: model, kind: kind)
         }

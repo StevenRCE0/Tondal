@@ -44,6 +44,15 @@ struct TidalSwiftCommands: Commands {
 			}
 		}
 
+		#if os(macOS)
+		CommandGroup(replacing: .appSettings) {
+			Button("Settings…") {
+				openWindow(id: SettingsView.windowID)
+			}
+			.keyboardShortcut(",", modifiers: .command)
+		}
+		#endif
+
 		CommandGroup(replacing: .newItem) {
 			Menu("New Window") {
 				ForEach(appModel.accounts.accounts) { account in
@@ -56,12 +65,13 @@ struct TidalSwiftCommands: Commands {
 							.disabled(true)
 					}
 				}
-				if !appModel.accounts.accounts.isEmpty {
-					Divider()
-				}
-				Button("Add Account…") {
-					showAccounts(.add)
-				}
+			}
+			Divider()
+			Button("Manage Accounts…") {
+				showAccounts(appModel.focusedAccountID.map(AccountsSelection.account) ?? appModel.accountsSelection)
+			}
+			Button("Add Account…") {
+				showAccounts(.add)
 			}
 		}
 
@@ -271,52 +281,6 @@ struct TidalSwiftCommands: Commands {
 			.disabled(focusedBrowser == nil)
 		}
 
-		#if canImport(AppKit)
-		CommandGroup(after: .newItem) {
-			Divider()
-
-			let focusedModel = appModel.focusedModel(as: TidalAccountModel.self)
-			Button("Show Downloads Folder in Finder") {
-				focusedModel?.showDownloadFolder()
-			}
-			.disabled(focusedModel == nil)
-			Button("Change Downloads Folder…") {
-				focusedModel?.chooseDownloadFolder()
-			}
-			.disabled(focusedModel == nil || focusedModel?.offline.isMovingFolder == true)
-			Button("Move Downloads Back to Default Folder") {
-				if let focusedModel {
-					focusedModel.moveDownloads(to: focusedModel.offline.defaultFolder.url)
-				}
-			}
-			.disabled(focusedModel.map { $0.offline.isDefaultFolder || $0.offline.isMovingFolder } ?? true)
-		}
-		#endif
-
-		CommandMenu("Account") {
-			let focusedModel = appModel.focusedModel(as: TidalAccountModel.self)
-			Button("Manage Accounts…") {
-				showAccounts(appModel.focusedAccountID.map(AccountsSelection.account) ?? appModel.accountsSelection)
-			}
-			if let focusedModel {
-				Divider()
-				if focusedModel.loginInfo.loginKinds.count == 1, let kind = focusedModel.loginInfo.loginKinds.first {
-					Button("Add \(kind.other.name) Login…") {
-						focusedModel.addLogin(kind.other)
-					}
-				}
-
-				Divider()
-
-				Button("Remove All Downloads…", role: .destructive) {
-					focusedModel.confirmsOfflineRemoval = true
-				}
-				Button("Log Out of \(focusedModel.account?.displayName ?? "Account")…", role: .destructive) {
-					focusedModel.confirmsLogout = true
-				}
-			}
-		}
-
 		CommandGroup(after: .textEditing) {
 			Button("Find") {
 				searchFieldFocus?.wrappedValue = true
@@ -329,7 +293,8 @@ struct TidalSwiftCommands: Commands {
 	private func showAccounts(_ selection: AccountsSelection?) {
 		appModel.accountsSelection = selection
 		#if os(macOS)
-		openWindow(id: AccountsView.windowID)
+		appModel.settingsSelection = .accounts
+		openWindow(id: SettingsView.windowID)
 		#endif
 	}
 }

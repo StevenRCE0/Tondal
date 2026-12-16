@@ -3,7 +3,6 @@ import TidalSwiftLib
 
 @Observable
 final class LoginInfo {
-	var addingKind: LoginKind?
 	var loginKinds: Set<LoginKind> = []
 }
 

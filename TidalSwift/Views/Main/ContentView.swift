@@ -30,6 +30,7 @@ struct ContentView: View {
 			.environment(player.playbackInfo)
 			.environment(player.queueInfo)
 			.environment(player.audioDeviceManager)
+			.environment(player.sonosManager)
 			.environment(viewState.session?.helpers.downloadStatus)
 			.environment(loginInfo)
 			#if os(macOS)

@@ -4,13 +4,16 @@ struct AudioDeviceSpecification: View {
 	let player: Player
 
 	@Environment(AudioDeviceManager.self) private var audioDeviceManager
+	@Environment(SonosManager.self) private var sonosManager
 
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: Popover.sectionSpacing) {
 				AudioDeviceColumnHeader(title: "Specification")
 
-				if let device = audioDeviceManager.activeDevice {
+				if let room = sonosManager.activeGroup?.coordinator {
+					sonosSpecification(for: room)
+				} else if let device = audioDeviceManager.activeDevice {
 					VStack(alignment: .leading, spacing: Popover.sectionSpacing) {
 						HStack(alignment: .top, spacing: Popover.columnSpacing) {
 							specRow(label: "Audio Device", value: device.name)
@@ -67,6 +70,33 @@ struct AudioDeviceSpecification: View {
 				}
 			}
 			.padding(Popover.padding)
+		}
+	}
+
+	private func sonosSpecification(for room: SonosRoomInfo) -> some View {
+		VStack(alignment: .leading, spacing: Popover.sectionSpacing) {
+			HStack(alignment: .top, spacing: Popover.columnSpacing) {
+				specRow(label: "Audio Device", value: room.name)
+				Spacer(minLength: 8)
+				specRow(label: "Transport Type", value: "Network", alignment: .trailing)
+			}
+			HStack(alignment: .top, spacing: Popover.columnSpacing) {
+				specRow(label: "Manufacturer", value: "Sonos")
+				Spacer(minLength: 8)
+				specRow(
+					label: "Model",
+					value: room.model.isEmpty ? "Unknown" : room.model,
+					alignment: .trailing
+				)
+			}
+			HStack(alignment: .top, spacing: Popover.columnSpacing) {
+				specRow(label: "Speaker Setup", value: room.kindLabel)
+				Spacer(minLength: 8)
+				specRow(label: "IP Address", value: room.ip, alignment: .trailing)
+			}
+			if !room.software.isEmpty {
+				specRow(label: "Software Version", value: room.software)
+			}
 		}
 	}
 

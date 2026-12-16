@@ -31,6 +31,8 @@ class Player {
 	private(set) var ownerAccountID: StreamingAccount.ID?
 	/// The account whose window the user acts in, asked when the queue changes
 	@ObservationIgnored var actingContext: () -> PlaybackContext? = { nil }
+	/// Called when the player binds to an account so per-account audio settings can be applied
+	@ObservationIgnored var onBindAccount: ((StreamingAccount.ID) -> Void)?
 	private var autoplayAfterAddNow: Bool
 	
 	private let avPlayer = AVPlayer()
@@ -41,6 +43,13 @@ class Player {
 	@ObservationIgnored private var exclusiveTimePollTask: Task<Void, Never>?
 	@ObservationIgnored private var exclusivePrefetchTask: Task<Void, Never>?
 	@ObservationIgnored private var exclusiveTransitionTask: Task<Void, Never>?
+	@ObservationIgnored private let sonosEngine = SonosPlaybackEngine()
+	@ObservationIgnored private var isUsingSonosEngine = false
+	@ObservationIgnored private var sonosPollTask: Task<Void, Never>?
+	@ObservationIgnored private var sonosPlaybackTask: Task<Void, Never>?
+	@ObservationIgnored private var sonosPositionSeconds: Double = 0
+	@ObservationIgnored private var sonosDurationSeconds: Double = 0
+	@ObservationIgnored private var sonosHasObservedPlaying = false
 	@ObservationIgnored private var currentOfflineFileURL: URL?
 	@ObservationIgnored private var currentPlaybackSource: PlaybackSource?
 	@ObservationIgnored private var currentLoadedTrack: MediaTrack?
@@ -48,6 +57,7 @@ class Player {
 	public let playbackInfo = PlaybackInfo()
 	public let queueInfo = QueueInfo()
 	public let audioDeviceManager = AudioDeviceManager()
+	public let sonosManager = SonosManager()
 	@ObservationIgnored private let nowPlaying: NowPlaying
 	
 	@ObservationIgnored private var timeObserverToken: Any?
@@ -152,13 +162,31 @@ class Player {
 			}
 		}
 		audioDeviceManager.onDeviceSelectionChange = { [weak self] _ in
-			self?.handleAudioRouteOrModeChange()
+			guard let self else { return }
+			if self.sonosManager.selectedGroupID != nil {
+				self.sonosManager.clearSelection()
+			} else {
+				self.handleAudioRouteOrModeChange()
+			}
 		}
 		audioDeviceManager.onDirectModeChange = { [weak self] _ in
 			self?.handleAudioRouteOrModeChange()
 		}
 		audioDeviceManager.onExclusiveModeChange = { [weak self] _ in
 			self?.handleAudioRouteOrModeChange()
+		}
+		sonosManager.onSelectionChange = { [weak self] group in
+			self?.handleSonosSelectionChange(group)
+		}
+		sonosManager.onGroupVolumeRefresh = { [weak self] volume in
+			self?.adoptSonosVolume(volume)
+		}
+		sonosManager.onRoomVolumeChange = { [weak self] volume in
+			guard let self else { return }
+			playbackInfo.adoptDeviceVolume(volume)
+			if volume > 0 {
+				playbackInfo.isMuted = false
+			}
 		}
 		startPollingHardwareVolume()
 		#endif
@@ -270,6 +298,35 @@ class Player {
 				return
 			}
 			#if canImport(AppKit)
+			if isUsingSonosEngine, let group = sonosManager.activeGroup {
+				playbackInfo.playing = true
+				sonosManager.transportStatus = "Playing"
+				nowPlaying.update(playing: true, elapsed: sonosPositionSeconds)
+				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
+				sonosPlaybackTask?.cancel()
+				sonosPlaybackTask = Task { [weak self] in
+					guard let self else { return }
+					do {
+						try await self.sonosEngine.play(on: group)
+						await MainActor.run {
+							self.startSonosTimePolling()
+						}
+					} catch {
+						logger.error("Sonos resume failed: \(error.localizedDescription, privacy: .public)")
+						await MainActor.run {
+							self.sonosManager.transportStatus = "Error: \(error.localizedDescription)"
+							self.playbackInfo.playing = false
+						}
+					}
+				}
+				return
+			}
+			if sonosManager.activeGroup != nil {
+				playbackInfo.playing = true
+				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
+				avSetItem(from: queueInfo.queue[queueInfo.currentIndex])
+				return
+			}
 			if isUsingExclusiveEngine {
 				playbackInfo.playing = true
 				nowPlaying.update(playing: true, elapsed: currentPlaybackSeconds())
@@ -346,6 +403,20 @@ class Player {
 	
 	func pause() {
 		#if canImport(AppKit)
+		sonosPlaybackTask?.cancel()
+		sonosPlaybackTask = nil
+		if isUsingSonosEngine {
+			stopSonosTimePolling()
+			playbackInfo.playing = false
+			sonosManager.transportStatus = "Paused"
+			nowPlaying.update(playing: false, elapsed: sonosPositionSeconds)
+			if let group = sonosManager.activeGroup {
+				Task { [sonosEngine] in
+					try? await sonosEngine.pause(on: group)
+				}
+			}
+			return
+		}
 		exclusiveTransitionTask?.cancel()
 		exclusiveTransitionTask = nil
 		if isUsingExclusiveEngine {
@@ -500,6 +571,17 @@ class Player {
 			return
 		}
 		#if canImport(AppKit)
+		if isUsingSonosEngine, let group = sonosManager.activeGroup {
+			sonosPositionSeconds = seconds
+			playbackInfo.fraction = CGFloat(fraction())
+			playbackInfo.playbackTimeInfo = playbackTimeInfo()
+			updateActiveLyricsLine()
+			nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
+			Task { [sonosEngine] in
+				try? await sonosEngine.seek(to: seconds, on: group)
+			}
+			return
+		}
 		if isUsingExclusiveEngine {
 			guard !exclusiveEngine.isOpening else { return }
 			exclusiveEngine.seek(toSeconds: seconds)
@@ -524,6 +606,13 @@ class Player {
 		let loadID = itemLoadID
 		avPlayer.pause()
 		#if canImport(AppKit)
+		sonosPlaybackTask?.cancel()
+		sonosPlaybackTask = nil
+		stopSonosTimePolling()
+		isUsingSonosEngine = false
+		sonosHasObservedPlaying = false
+		sonosPositionSeconds = 0
+		sonosDurationSeconds = track.duration
 		exclusiveTransitionTask?.cancel()
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
@@ -637,6 +726,19 @@ class Player {
 		currentOfflineFileURL = resolvedOfflineURL
 		currentPlaybackSource = resolvedPlaybackSource
 		currentLoadedTrack = track
+		
+		if let sonosGroup = sonosManager.activeGroup {
+			await startSonosPlayback(
+				track: track,
+				offlineURL: resolvedOfflineURL,
+				source: resolvedPlaybackSource,
+				group: sonosGroup,
+				startAt: 0,
+				startPlaying: playbackInfo.playing,
+				loadID: loadID
+			)
+			return
+		}
 		
 		if audioDeviceManager.shouldUseExclusiveHAL && !isDolbyAtmos {
 			guard let device = audioDeviceManager.activeDevice else {
@@ -849,7 +951,9 @@ class Player {
 	private func updateLoading() {
 		let isBuffering: Bool
 		#if canImport(AppKit)
-		if isUsingExclusiveEngine {
+		if isUsingSonosEngine {
+			isBuffering = false
+		} else if isUsingExclusiveEngine {
 			isBuffering = exclusiveEngine.isOpening
 		} else {
 			isBuffering = avPlayer.timeControlStatus == .waitingToPlayAtSpecifiedRate
@@ -867,6 +971,19 @@ class Player {
 	
 	private func clearItem() {
 		#if canImport(AppKit)
+		sonosPlaybackTask?.cancel()
+		sonosPlaybackTask = nil
+		stopSonosTimePolling()
+		if isUsingSonosEngine, let group = sonosManager.activeGroup {
+			Task { [sonosEngine] in
+				try? await sonosEngine.stop(on: group)
+			}
+		}
+		isUsingSonosEngine = false
+		sonosHasObservedPlaying = false
+		sonosPositionSeconds = 0
+		sonosDurationSeconds = 0
+		sonosManager.transportStatus = "Idle"
 		exclusiveTransitionTask?.cancel()
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
@@ -895,7 +1012,11 @@ class Player {
 	/// Plays for `context` from now on
 	func bind(to context: PlaybackContext) {
 		self.context = context
+		let changedAccount = ownerAccountID != context.accountID
 		ownerAccountID = context.accountID
+		if changedAccount {
+			onBindAccount?(context.accountID)
+		}
 	}
 	
 	/// Stops and forgets the queue if it belongs to `accountID`, e.g. as the account is removed
@@ -1157,6 +1278,9 @@ class Player {
 	
 	private func currentPlaybackSeconds() -> Double {
 		#if canImport(AppKit)
+		if isUsingSonosEngine {
+			return sonosPositionSeconds
+		}
 		if isUsingExclusiveEngine {
 			return exclusiveEngine.currentTimeSeconds
 		}
@@ -1167,6 +1291,9 @@ class Player {
 	
 	private func currentDurationSeconds() -> Double? {
 		#if canImport(AppKit)
+		if isUsingSonosEngine {
+			return sonosDurationSeconds > 0 ? sonosDurationSeconds : nil
+		}
 		if isUsingExclusiveEngine {
 			let duration = exclusiveEngine.durationSeconds
 			return duration > 0 ? duration : nil
@@ -1219,6 +1346,12 @@ class Player {
 	private func applyVolume(unmutingDevice: Bool) {
 		let volume = playbackInfo.volume
 		let isMuted = playbackInfo.isMuted
+		#if canImport(AppKit)
+		if sonosManager.activeGroup != nil {
+			sonosManager.setGroupVolume(volume, isMuted: isMuted)
+			return
+		}
+		#endif
 		avPlayer.isMuted = isMuted
 		if audioDeviceManager.usesBitPerfectVolume {
 			// Any software gain below 1.0 rewrites every sample, so leave AVPlayer at unity
@@ -1251,6 +1384,12 @@ class Player {
 	/// Re-applies the volume to the right place after Direct Mode or the output device changes.
 	/// In Direct Mode the slider adopts the device's current hardware level so loudness doesn't jump, unless muted, when the device is silent on purpose.
 	func syncVolumeRouting() {
+		#if canImport(AppKit)
+		// The slider is the Sonos group's volume, which a change of the local output must not touch
+		if sonosManager.activeGroup != nil {
+			return
+		}
+		#endif
 		if audioDeviceManager.usesBitPerfectVolume, !playbackInfo.isMuted, let hardwareVolume = audioDeviceManager.hardwareVolume() {
 			playbackInfo.adoptDeviceVolume(hardwareVolume)
 		}
@@ -1270,7 +1409,7 @@ class Player {
 	
 	private func adoptHardwareVolume() {
 		// Muted, the device is silent on purpose, which isn't the volume
-		guard audioDeviceManager.usesBitPerfectVolume, !playbackInfo.isMuted else {
+		guard sonosManager.activeGroup == nil, audioDeviceManager.usesBitPerfectVolume, !playbackInfo.isMuted else {
 			return
 		}
 		// Don't move the slider back while it's being dragged
@@ -1753,4 +1892,229 @@ class Player {
 			return "MAX"
 		}
 	}
+
+	#if canImport(AppKit)
+	// MARK: - Sonos Playback Helpers
+
+	private func adoptSonosVolume(_ volume: Float) {
+		// At 0 the slider mutes without changing the rooms' volumes
+		if playbackInfo.isMuted && playbackInfo.volume == 0 {
+			return
+		}
+		if abs(volume - playbackInfo.volume) > 0.005 {
+			playbackInfo.adoptDeviceVolume(volume)
+		}
+	}
+
+	private func handleSonosSelectionChange(_ group: SonosGroupTarget?) {
+		let resumePos = currentPlaybackSeconds()
+		let shouldPlay = playbackInfo.playing
+
+		if let group {
+			// Tear down local playback engines and switch to Sonos
+			NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+			avPlayer.pause()
+			avPlayer.replaceCurrentItem(with: nil)
+			exclusiveTransitionTask?.cancel()
+			exclusivePrefetchTask?.cancel()
+			stopExclusiveTimePolling()
+			exclusiveEngine.stopAndRelease()
+			isUsingExclusiveEngine = false
+			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+
+			// The slider takes on the group's volume once it's read, so switching never makes the speakers louder
+			sonosManager.syncMute(playbackInfo.isMuted)
+
+			if let track = currentLoadedTrack {
+				let loadID = itemLoadID
+				let offlineURL = currentOfflineFileURL
+				let source = currentPlaybackSource
+				Task { @MainActor [weak self] in
+					await self?.startSonosPlayback(
+						track: track,
+						offlineURL: offlineURL,
+						source: source,
+						group: group,
+						startAt: resumePos,
+						startPlaying: shouldPlay,
+						loadID: loadID
+					)
+				}
+			}
+		} else {
+			// Switching back from Sonos to CoreAudio
+			sonosPlaybackTask?.cancel()
+			sonosPlaybackTask = nil
+			stopSonosTimePolling()
+			isUsingSonosEngine = false
+			sonosManager.transportStatus = "Idle"
+			syncVolumeRouting()
+			if let track = currentLoadedTrack {
+				avSetItem(from: track)
+			}
+		}
+	}
+
+	@MainActor
+	private func startSonosPlayback(
+		track: MediaTrack,
+		offlineURL: URL?,
+		source: PlaybackSource?,
+		group: SonosGroupTarget,
+		startAt seconds: Double,
+		startPlaying: Bool,
+		loadID: Int
+	) async {
+		isFetchingStream = true
+		sonosManager.transportStatus = "Buffering…"
+		updateLoading()
+
+		let fileURL: URL
+		let pathExtension: String
+		if let offlineURL {
+			fileURL = offlineURL
+			pathExtension = offlineURL.pathExtension
+		} else if let source, source.url.isFileURL {
+			fileURL = source.url
+			pathExtension = source.pathExtension
+		} else if let source {
+			let qualityKey = (currentStreamQuality ?? currentAudioQuality).rawValue
+			let cacheID = Self.exclusiveCacheID(for: track)
+			pathExtension = source.pathExtension
+			if let cached = exclusiveTrackCache.existingURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension) {
+				fileURL = cached
+			} else {
+				let destURL = exclusiveTrackCache.fileURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension)
+				do {
+					try await source.download(destURL)
+					guard loadID == itemLoadID else { return }
+					exclusiveTrackCache.markStored(destURL)
+					fileURL = destURL
+				} catch {
+					logger.error("Sonos download failed for \(track.title): \(error.localizedDescription, privacy: .public)")
+					sonosManager.transportStatus = "Error: \(error.localizedDescription)"
+					isFetchingStream = false
+					playbackInfo.playing = false
+					updateLoading()
+					return
+				}
+			}
+		} else {
+			sonosManager.transportStatus = "No playable source"
+			isFetchingStream = false
+			updateLoading()
+			return
+		}
+
+		guard loadID == itemLoadID else { return }
+
+		// Ensure local engines are quiet
+		NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
+		avPlayer.pause()
+		avPlayer.replaceCurrentItem(with: nil)
+		if exclusiveEngine.isHogActive {
+			exclusiveEngine.stopAndRelease()
+			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+		}
+
+		let artistNames = track.artists.map(\.name).joined(separator: ", ")
+		let albumTitle = track.album?.title ?? ""
+		let artworkURL = track.album?.artwork.flatMap { artwork -> URL? in
+			switch artwork {
+			case .url(let url): return url
+			case .variants(let variants): return variants.last?.url
+			case .providerToken: return nil
+			}
+		}
+
+		let shouldPlayNow = startPlaying && playbackInfo.playing
+
+		do {
+			try await sonosEngine.loadAndPlay(
+				fileURL: fileURL,
+				pathExtension: pathExtension,
+				title: track.title,
+				artist: artistNames,
+				album: albumTitle,
+				artworkURL: artworkURL,
+				on: group,
+				startPlaying: shouldPlayNow
+			)
+			guard loadID == itemLoadID else { return }
+
+			isUsingSonosEngine = true
+			sonosHasObservedPlaying = shouldPlayNow
+			sonosPositionSeconds = seconds
+			sonosDurationSeconds = track.duration
+			currentItemTrackID = track.id
+			isFetchingStream = false
+			playbackInfo.seekable = true
+			sonosManager.transportStatus = shouldPlayNow ? "Playing" : "Paused"
+
+			if seconds > 1 {
+				try? await sonosEngine.seek(to: seconds, on: group)
+			}
+
+			playbackInfo.fraction = CGFloat(fraction())
+			playbackInfo.playbackTimeInfo = playbackTimeInfo()
+			updateActiveLyricsLine()
+			updateLoading()
+			nowPlaying.update(playing: shouldPlayNow, elapsed: seconds)
+
+			if shouldPlayNow {
+				startSonosTimePolling()
+			}
+		} catch {
+			guard loadID == itemLoadID else { return }
+			logger.error("Sonos load failed for \(track.title): \(error.localizedDescription, privacy: .public)")
+			sonosManager.transportStatus = "Error: \(error.localizedDescription)"
+			isFetchingStream = false
+			playbackInfo.playing = false
+			updateLoading()
+		}
+	}
+
+	private func startSonosTimePolling() {
+		stopSonosTimePolling()
+		sonosPollTask = Task { [weak self] in
+			while !Task.isCancelled {
+				try? await Task.sleep(for: .seconds(1))
+				guard !Task.isCancelled, let self else { break }
+				let active: (Bool, SonosGroupTarget?) = await MainActor.run {
+					(self.isUsingSonosEngine, self.sonosManager.activeGroup)
+				}
+				guard active.0, let group = active.1 else { break }
+				guard let snapshot = try? await self.sonosEngine.positionSnapshot(on: group) else { continue }
+				await MainActor.run {
+					guard self.isUsingSonosEngine else { return }
+					if snapshot.duration > 0 {
+						self.sonosDurationSeconds = snapshot.duration
+					}
+					if snapshot.transportState == "PLAYING" {
+						self.sonosHasObservedPlaying = true
+						self.sonosPositionSeconds = snapshot.relTime
+						self.sonosManager.transportStatus = "Playing"
+					} else if snapshot.transportState == "TRANSITIONING" {
+						self.sonosManager.transportStatus = "Buffering…"
+					} else if snapshot.transportState == "PAUSED_PLAYBACK" {
+						self.sonosManager.transportStatus = "Paused"
+					} else if snapshot.transportState == "STOPPED" && self.sonosHasObservedPlaying {
+						self.sonosHasObservedPlaying = false
+						self.sonosManager.transportStatus = "Idle"
+						self.next()
+						return
+					}
+					self.playbackInfo.fraction = CGFloat(self.fraction())
+					self.playbackInfo.playbackTimeInfo = self.playbackTimeInfo()
+					self.updateActiveLyricsLine()
+				}
+			}
+		}
+	}
+
+	private func stopSonosTimePolling() {
+		sonosPollTask?.cancel()
+		sonosPollTask = nil
+	}
+	#endif
 }

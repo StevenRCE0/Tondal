@@ -16,6 +16,7 @@ struct PlayerInfoView: View {
     @Environment(AccountBrowser.self) private var browser
     @Environment(\.openWindow) private var openWindow
     @Environment(AudioDeviceManager.self) private var audioDeviceManager
+    @Environment(SonosManager.self) private var sonosManager
     @Environment(DownloadStatus.self) private var downloadStatus: DownloadStatus?
     @Environment(Offline.self) private var offline: Offline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -156,27 +157,35 @@ struct PlayerInfoView: View {
                 toggle(.devices)
             } label: {
                 HStack(spacing: Inline.spacing) {
-                    Image(
-                        systemName: audioDeviceManager.isDirectModeEnabled
-                            ? "hifispeaker.fill" : "hifispeaker"
-                    )
-                    .font(.system(size: 12))
-                    Text(verbatim: "000.0 kHz")
-                        .font(rateFont)
-                        .hidden()
-                        .overlay {
-                            if let device = audioDeviceManager.activeDevice,
-                                device.currentSampleRate > 0
-                            {
-                                Text(
-                                    String(
-                                        format: "%.1f kHz",
-                                        device.currentSampleRate / 1000.0
+                    if let sonosGroup = sonosManager.activeGroup {
+                        Image(systemName: sonosGroup.iconName)
+                            .font(.system(size: 12))
+                        Text(sonosGroup.compactName)
+                            .font(rateFont)
+                            .lineLimit(1)
+                    } else {
+                        Image(
+                            systemName: audioDeviceManager.isDirectModeEnabled
+                                ? "hifispeaker.fill" : "hifispeaker"
+                        )
+                        .font(.system(size: 12))
+                        Text(verbatim: "000.0 kHz")
+                            .font(rateFont)
+                            .hidden()
+                            .overlay {
+                                if let device = audioDeviceManager.activeDevice,
+                                    device.currentSampleRate > 0
+                                {
+                                    Text(
+                                        String(
+                                            format: "%.1f kHz",
+                                            device.currentSampleRate / 1000.0
+                                        )
                                     )
-                                )
-                                .font(rateFont)
+                                    .font(rateFont)
+                                }
                             }
-                        }
+                    }
                     Image(systemName: "chevron.up")
                         .font(.system(size: 10, weight: .medium))
                         .rotationEffect(.degrees(isExpanded ? 180 : 0))

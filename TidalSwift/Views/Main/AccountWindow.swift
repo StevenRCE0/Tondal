@@ -107,19 +107,20 @@ struct AccountWindow: View {
 			showRequestedWindows()
 		}
 		#if os(macOS)
-		.onChange(of: appModel.requestsAccountsWindow, initial: true) { _, requested in
+		.onChange(of: appModel.requestsSettingsWindow, initial: true) { _, requested in
 			guard requested else { return }
-			appModel.requestsAccountsWindow = false
-			openWindow(id: AccountsView.windowID)
+			appModel.requestsSettingsWindow = false
+			openWindow(id: SettingsView.windowID)
 		}
 		#else
 		.sheet(isPresented: Binding(
-			get: { appModel.requestsAccountsWindow },
-			set: { appModel.requestsAccountsWindow = $0 }
+			get: { appModel.requestsSettingsWindow },
+			set: { appModel.requestsSettingsWindow = $0 }
 		)) {
-			AccountsView()
+			SettingsView()
 				.environment(appModel)
 				.environment(appModel.accounts)
+				.environment(appModel.player.sonosManager)
 		}
 		#endif
 		.onChange(of: scenePhase) { _, phase in
@@ -251,8 +252,6 @@ private struct AccountWindowContent: View {
 private struct TidalAccountDialogs: ViewModifier {
 	let tidal: TidalAccountModel?
 
-	@Environment(TidalSwiftAppModel.self) private var appModel
-
 	func body(content: Content) -> some View {
 		if let tidal {
 			TidalAccountDialogsContent(content: content, model: tidal)
@@ -264,36 +263,10 @@ private struct TidalAccountDialogs: ViewModifier {
 
 private struct TidalAccountDialogsContent<Content: View>: View {
 	let content: Content
-	@Bindable var model: TidalAccountModel
-
-	@Environment(TidalSwiftAppModel.self) private var appModel
+	let model: TidalAccountModel
 
 	var body: some View {
 		content
-		.confirmationDialog(
-			"Log Out of \(model.account?.displayName ?? "This Account")?",
-			isPresented: $model.confirmsLogout,
-			titleVisibility: .visible
-		) {
-			Button("Log Out", role: .destructive) {
-				appModel.removeAccount(model.accountID)
-			}
-			Button("Cancel", role: .cancel) {}
-		} message: {
-			Text("This removes the account, its downloads and its settings from this Mac.")
-		}
-		.confirmationDialog(
-			"Remove All Downloads?",
-			isPresented: $model.confirmsOfflineRemoval,
-			titleVisibility: .visible
-		) {
-			Button("Remove All Downloads", role: .destructive) {
-				model.removeAllOfflineContent()
-			}
-			Button("Cancel", role: .cancel) {}
-		} message: {
-			Text("This deletes all of this account's downloaded tracks, albums, playlists and videos from this Mac and stops downloading its favorites.")
-		}
 		.alert(
 			isPresented: Binding(
 				get: { model.downloadFolderProblem != nil },
@@ -330,9 +303,10 @@ private struct UnsupportedAccountView: View {
 	private func showAccount() {
 		appModel.accountsSelection = .account(model.accountID)
 		#if os(macOS)
-		openWindow(id: AccountsView.windowID)
+		appModel.settingsSelection = .accounts
+		openWindow(id: SettingsView.windowID)
 		#else
-		appModel.requestsAccountsWindow = true
+		appModel.requestsSettingsWindow = true
 		#endif
 	}
 }
@@ -354,14 +328,16 @@ private struct NoAccountView: View {
 		.frame(minWidth: 480, minHeight: 360)
 		.onAppear(perform: showAccounts)
 		#else
-		AccountsView()
+		SettingsView()
+			.environment(appModel.player.sonosManager)
 		#endif
 	}
 
 	private func showAccounts() {
 		appModel.accountsSelection = .add
 		#if os(macOS)
-		openWindow(id: AccountsView.windowID)
+		appModel.settingsSelection = .accounts
+		openWindow(id: SettingsView.windowID)
 		#endif
 	}
 }

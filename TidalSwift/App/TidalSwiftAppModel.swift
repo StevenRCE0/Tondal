@@ -22,12 +22,16 @@ final class TidalSwiftAppModel {
 	private(set) var openWindows: [AccountWindowValue] = []
 	/// The main window that was key last, which the menus act on
 	private(set) var focusedWindow: AccountWindowValue?
-	/// What the Accounts window shows
+	/// What the Accounts section of Settings shows
 	var accountsSelection: AccountsSelection?
+	/// Which top-level Settings section is selected
+	var settingsSelection: SettingsSelection?
+	/// Incremented when any account's audio quality preferences change so SwiftUI views refresh
+	private(set) var accountPreferencesVersion = 0
 	/// Accounts whose window code without a view asked for, like a widget playing an album, or the windows open when the app quit. An open main window shows them, see ``showWindow(for:using:)``.
 	var requestedWindows: [StreamingAccount.ID] = []
-	/// Whether to bring up the Accounts window, which a main window does as it notices
-	var requestsAccountsWindow = false
+	/// Whether to bring up Settings, which a main window does as it notices
+	var requestsSettingsWindow = false
 
 	private(set) var offlineAudioQuality: AudioQuality
 	private(set) var offlinePreferDolbyAtmos: Bool
@@ -49,6 +53,11 @@ final class TidalSwiftAppModel {
 		offlinePreferDolbyAtmos = UserDefaults.standard.bool(forKey: "offlinePreferDolbyAtmos")
 		player.actingContext = { [weak self] in
 			self?.actingModel?.playbackContext
+		}
+		player.onBindAccount = { [weak self] accountID in
+			guard let self else { return }
+			self.player.setAudioQuality(to: self.audioQuality(for: accountID))
+			self.player.setPreferDolbyAtmos(to: self.preferDolbyAtmos(for: accountID))
 		}
 		#if canImport(AppKit)
 		TrackpadBassTrigger.install { [weak player] in
@@ -217,10 +226,11 @@ final class TidalSwiftAppModel {
 		publishAccountsToWidgets()
 	}
 
-	/// Shows the account in the Accounts window, e.g. to log in to it again or to add a login
+	/// Shows the account in Settings, e.g. to log in to it again or to add a login
 	func showAccount(_ id: StreamingAccount.ID) {
 		accountsSelection = .account(id)
-		requestsAccountsWindow = true
+		settingsSelection = .accounts
+		requestsSettingsWindow = true
 	}
 	
 
@@ -261,6 +271,7 @@ final class TidalSwiftAppModel {
 	func addAccount(_ account: StreamingAccount) {
 		accounts.add(account)
 		accountsSelection = .account(account.id)
+		settingsSelection = .accounts
 		publishAccountsToWidgets()
 	}
 
@@ -395,8 +406,10 @@ final class TidalSwiftAppModel {
 	}
 
 	private func savePlaybackState(async: Bool = true) {
-		UserDefaults.standard.set(player.nextAudioQuality.rawValue, forKey: "audioQuality")
-		UserDefaults.standard.set(player.preferDolbyAtmos, forKey: "preferDolbyAtmos")
+		if let ownerID = player.ownerAccountID, let storage = accounts.account(ownerID)?.storage {
+			UserDefaults.standard.set(player.nextAudioQuality.rawValue, forKey: storage.defaultsKey("audioQuality"))
+			UserDefaults.standard.set(player.preferDolbyAtmos, forKey: storage.defaultsKey("preferDolbyAtmos"))
+		}
 		// Keep the saved queue of an account whose window didn't open yet
 		if let savedQueue, player.ownerAccountID == nil {
 			var settings = savedQueue
@@ -543,14 +556,56 @@ final class TidalSwiftAppModel {
 		player.clearQueue(leavingCurrent: true)
 	}
 
+	func audioQuality(for accountID: StreamingAccount.ID) -> AudioQuality {
+		_ = accountPreferencesVersion
+		let key = accounts.account(accountID)?.storage.defaultsKey("audioQuality") ?? "audioQuality"
+		// Without its own, an account starts with the quality from when there was one for all
+		let value = UserDefaults.standard.string(forKey: key) ?? UserDefaults.standard.string(forKey: "audioQuality")
+		return value.flatMap(AudioQuality.init(rawValue:)) ?? .high
+	}
+
+	func setAudioQuality(_ audioQuality: AudioQuality, for accountID: StreamingAccount.ID) {
+		let key = accounts.account(accountID)?.storage.defaultsKey("audioQuality") ?? "audioQuality"
+		UserDefaults.standard.set(audioQuality.rawValue, forKey: key)
+		accountPreferencesVersion += 1
+		if player.ownerAccountID == accountID || player.ownerAccountID == nil {
+			player.setAudioQuality(to: audioQuality)
+			player.playbackInfo.hasUnsavedChanges = true
+		}
+	}
+
+	func preferDolbyAtmos(for accountID: StreamingAccount.ID) -> Bool {
+		_ = accountPreferencesVersion
+		let key = accounts.account(accountID)?.storage.defaultsKey("preferDolbyAtmos") ?? "preferDolbyAtmos"
+		return UserDefaults.standard.bool(forKey: UserDefaults.standard.object(forKey: key) == nil ? "preferDolbyAtmos" : key)
+	}
+
+	func setPreferDolbyAtmos(_ prefer: Bool, for accountID: StreamingAccount.ID) {
+		let key = accounts.account(accountID)?.storage.defaultsKey("preferDolbyAtmos") ?? "preferDolbyAtmos"
+		UserDefaults.standard.set(prefer, forKey: key)
+		accountPreferencesVersion += 1
+		if player.ownerAccountID == accountID || player.ownerAccountID == nil {
+			player.setPreferDolbyAtmos(to: prefer)
+			player.playbackInfo.hasUnsavedChanges = true
+		}
+	}
+
 	func setAudioQuality(_ audioQuality: AudioQuality) {
-		player.setAudioQuality(to: audioQuality)
-		player.playbackInfo.hasUnsavedChanges = true
+		if let accountID = player.ownerAccountID ?? focusedAccountID {
+			setAudioQuality(audioQuality, for: accountID)
+		} else {
+			player.setAudioQuality(to: audioQuality)
+			player.playbackInfo.hasUnsavedChanges = true
+		}
 	}
 
 	func togglePreferDolbyAtmos() {
-		player.setPreferDolbyAtmos(to: !player.preferDolbyAtmos)
-		player.playbackInfo.hasUnsavedChanges = true
+		if let accountID = player.ownerAccountID ?? focusedAccountID {
+			setPreferDolbyAtmos(!preferDolbyAtmos(for: accountID), for: accountID)
+		} else {
+			player.setPreferDolbyAtmos(to: !player.preferDolbyAtmos)
+			player.playbackInfo.hasUnsavedChanges = true
+		}
 	}
 
 	/// Download settings apply to every account
@@ -580,7 +635,7 @@ final class TidalSwiftAppModel {
 	}
 }
 
-/// What the Accounts window shows on the right
+/// What the Accounts section of Settings shows on the right
 enum AccountsSelection: Hashable {
 	case account(StreamingAccount.ID)
 	case add

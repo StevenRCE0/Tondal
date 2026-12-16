@@ -14,6 +14,7 @@
 		B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */ = {isa = PBXBuildFile; productRef = B0A1B2C32F4AB00200000002 /* GRDB */; };
 		B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */ = {isa = PBXBuildFile; productRef = B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */; };
 		B0C4E1A130D1000100000003 /* NeteaseCloudMusicAPI in Frameworks */ = {isa = PBXBuildFile; productRef = B0C4E1A130D1000100000002 /* NeteaseCloudMusicAPI */; };
+		B0D5F2B230E2000100000003 /* SonosKit in Frameworks */ = {isa = PBXBuildFile; productRef = B0D5F2B230E2000100000002 /* SonosKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -108,6 +109,7 @@
 			files = (
 				B0A1B2C32F4AB00300000003 /* GRDB in Frameworks */,
 				B0C4E1A130D1000100000003 /* NeteaseCloudMusicAPI in Frameworks */,
+				B0D5F2B230E2000100000003 /* SonosKit in Frameworks */,
 				B0B743BF30C79FD9001C1B5D /* TidalSwiftLib in Frameworks */,
 				B07DE8A630C8212D00AA19E6 /* TidalSwiftLib in Frameworks */,
 			);
@@ -191,6 +193,7 @@
 			packageProductDependencies = (
 				B0A1B2C32F4AB00200000002 /* GRDB */,
 				B0C4E1A130D1000100000002 /* NeteaseCloudMusicAPI */,
+				B0D5F2B230E2000100000002 /* SonosKit */,
 				B0B743BE30C79FD9001C1B5D /* TidalSwiftLib */,
 				B07DE8A530C8212D00AA19E6 /* TidalSwiftLib */,
 			);
@@ -229,6 +232,7 @@
 				B0A1B2C32F4AB00100000001 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				B07DE8A430C8212D00AA19E6 /* XCRemoteSwiftPackageReference "TidalSwiftLib" */,
 				B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */,
+				B0D5F2B230E2000100000001 /* XCRemoteSwiftPackageReference "opensonos" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B07C89A72F49F7B800078B50 /* Products */;
@@ -654,6 +658,14 @@
 				minimumVersion = 1.4.2;
 			};
 		};
+		B0D5F2B230E2000100000001 /* XCRemoteSwiftPackageReference "opensonos" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/omerkunul/opensonos.git";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -675,6 +687,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = B0C4E1A130D1000100000001 /* XCRemoteSwiftPackageReference "NeteaseCloudMusicAPI-Swift" */;
 			productName = NeteaseCloudMusicAPI;
+		};
+		B0D5F2B230E2000100000002 /* SonosKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B0D5F2B230E2000100000001 /* XCRemoteSwiftPackageReference "opensonos" */;
+			productName = SonosKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

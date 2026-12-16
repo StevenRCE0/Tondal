@@ -15,10 +15,14 @@
 	</array>
 	<key>NSAppleMusicUsageDescription</key>
 	<string>Tondal plays the songs of your Music library that are stored on this Mac.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Tondal discovers and streams audio to Sonos speakers on your local network.</string>
 	<key>TondalAppGroup</key>
 	<string>$(TeamIdentifierPrefix)org.rcex.TidalSwift</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
 			<key>manifest.tidal.com</key>
