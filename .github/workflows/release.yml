@@ -111,19 +111,9 @@ jobs:
 
       - name: Package DMG
         run: |
-          STAGING_DIR="$RUNNER_TEMP/dmg-staging"
-          DMG_PATH="$RUNNER_TEMP/Tondal-${{ steps.version.outputs.name }}.dmg"
-
-          mkdir -p "$STAGING_DIR"
-          cp -R "$RUNNER_TEMP/export/Tondal.app" "$STAGING_DIR/"
-          ln -s /Applications "$STAGING_DIR/Applications"
-
-          hdiutil create \
-            -volname "Tondal" \
-            -srcfolder "$STAGING_DIR" \
-            -ov \
-            -format UDZO \
-            "$DMG_PATH"
+          ./scripts/package-dmg.sh \
+            --app "$RUNNER_TEMP/export/Tondal.app" \
+            --output "$RUNNER_TEMP/Tondal-${{ steps.version.outputs.name }}.dmg"
 
       - name: Notarize and staple DMG
         env:
