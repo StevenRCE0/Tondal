@@ -106,6 +106,7 @@ NetEase support is experimental and uses [a sanitized version of NeteaseCloudMus
 - **[Tonal](https://ton.al)** — the International Classical Music Database, whose design language inspired Tondal's interface.
 - **[GRDB.swift](https://github.com/groue/GRDB.swift)** by Gwendal Roué — powers the local offline database.
 - **Lincb522** — author of the original NeteaseCloudMusicAPI-Swift.
+- **[OpenSonos](https://github.com/omerkunul/opensonos)** by [@omerkunul](https://github.com/omerkunul) — powers Sonos playback.
 
 ---
 
