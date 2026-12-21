@@ -16,6 +16,7 @@ struct TopView: View {
     @Environment(AccountBrowser.self) private var browser
 
     @State private var sidebarIconCenterX: CGFloat?
+    @State private var isToolbarHidden = false
     @AppStorage("SidebarPlaylistsExpanded") private var isPlaylistsExpanded = true
 
     private var sidebarSelection: Binding<SidebarSelection?> {
@@ -48,8 +49,9 @@ struct TopView: View {
                 searchTerm: viewState.searchTerm,
                 iconCenterX: sidebarIconCenterX
             )
-                .padding(.vertical, Sidebar.verticalPadding)
+                .padding(.vertical, isToolbarHidden ? 0 : Sidebar.verticalPadding)
                 .padding(.horizontal, Sidebar.horizontalPadding)
+                .frame(height: isToolbarHidden ? Column.headerHeight : nil)
                 .zIndex(10)
             List(selection: sidebarSelection) {
                 if browser.supports(.newReleases) || browser.supports(.mixes) {
@@ -82,6 +84,13 @@ struct TopView: View {
             .listStyle(.sidebar)
             .scrollEdgeDivider()
         }
+        #if os(macOS)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.safeAreaInsets.top
+        } action: { top in
+            isToolbarHidden = top < 1
+        }
+        #endif
         .toolbar {
             if viewState.canSnapBack {
                 ToolbarItem(placement: .primaryAction) {
