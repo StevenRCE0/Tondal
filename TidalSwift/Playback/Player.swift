@@ -839,10 +839,11 @@ class Player {
 		}
 	}
 	
-	/// Matches the output device to the item once it's ready, if its format wasn't known before
+	/// Matches the output device to the item once it's ready, filling in what wasn't known of its format before
 	private func syncAudioDeviceToItem(_ item: AVPlayerItem) async {
 		var format = currentStreamFormat
-		if format.sampleRate == nil {
+		// Online streams often tell the sample rate but not the bit depth
+		if format.sampleRate == nil || format.bitDepth == nil {
 			var detected = await Self.audioFormat(of: item.asset)
 			if detected.sampleRate == nil {
 				// HLS assets, like the ones DASH streams play through, have no tracks, but the player item's tracks do
@@ -852,7 +853,7 @@ class Player {
 			guard let currentItem = avPlayer.currentItem, currentItem === item else {
 				return
 			}
-			format.sampleRate = detected.sampleRate
+			format.sampleRate = format.sampleRate ?? detected.sampleRate
 			if format.bitDepth == nil {
 				format.bitDepth = detected.bitDepth
 				format.isFloat = detected.isFloat
