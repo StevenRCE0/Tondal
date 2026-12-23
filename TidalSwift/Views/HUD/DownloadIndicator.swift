@@ -6,6 +6,7 @@ struct DownloadIndicator: View {
 	var action: () -> Void = {}
 	
 	@Environment(DownloadStatus.self) private var downloadStatus
+	@Environment(\.colorScheme) private var colorScheme
 	
 	var body: some View {
 		Button(action: action) {
@@ -13,7 +14,7 @@ struct DownloadIndicator: View {
 				if let fraction {
 					Image(systemName: "arrow.down.circle", variableValue: fraction)
 						.drawsVariableValue()
-						.foregroundStyle(.blue)
+						.foregroundStyle(PlayerBar.downloadIconStyle(for: colorScheme))
 						.accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
 				} else {
 					ProgressView()

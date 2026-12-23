@@ -20,6 +20,7 @@ struct PlayerInfoView: View {
     @Environment(DownloadStatus.self) private var downloadStatus: DownloadStatus?
     @Environment(Offline.self) private var offline: Offline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var expandedPanel: PlayerExpansionPanel? = nil
 
@@ -117,6 +118,10 @@ struct PlayerInfoView: View {
             }
             .padding(.bottom, Self.barHeight)
         }
+        .shadow(
+            color: PlayerBar.panelDominantShadow.colour,
+            radius: PlayerBar.panelDominantShadow.blur
+        )
         .onChange(of: isDownloading) { _, isDownloading in
             if !isDownloading, expandedPanel == .downloads {
                 withAnimation(expansionAnimation) {
@@ -139,7 +144,6 @@ struct PlayerInfoView: View {
         } label: {
             Image(systemName: "list.dash")
                 .font(.system(size: 13))
-                .foregroundStyle(isExpanded ? .primary : .secondary)
                 .playerControl(isActive: isExpanded)
                 .accessibilityLabel("Queue")
                 .accessibilityAddTraits(isExpanded ? .isSelected : [])
@@ -163,6 +167,12 @@ struct PlayerInfoView: View {
                         Text(sonosGroup.compactName)
                             .font(rateFont)
                             .lineLimit(1)
+                            .foregroundStyle(
+                                PlayerBar.labelStyle(
+                                    for: colorScheme,
+                                    isActive: isExpanded
+                                )
+                            )
                     } else {
                         Image(
                             systemName: audioDeviceManager.isDirectModeEnabled
@@ -185,6 +195,12 @@ struct PlayerInfoView: View {
                                     .font(rateFont)
                                 }
                             }
+                            .foregroundStyle(
+                                PlayerBar.labelStyle(
+                                    for: colorScheme,
+                                    isActive: isExpanded
+                                )
+                            )
                     }
                     Image(systemName: "chevron.up")
                         .font(.system(size: 10, weight: .medium))
@@ -199,11 +215,22 @@ struct PlayerInfoView: View {
         }
     #endif
 
-    private var barBackground: Color {
+    private var barBaseColor: Color {
         #if canImport(AppKit)
             Color(nsColor: .windowBackgroundColor)
         #else
             Color(.secondarySystemBackground)
         #endif
+    }
+
+    private var barBackground: some View {
+        ZStack {
+            barBaseColor
+            PlayerBar.surfaceGradient(for: colorScheme)
+        }
+        .overlay(alignment: .top) {
+            PlayerBar.surfaceTopHighlight(for: colorScheme)
+                .frame(height: 1)
+        }
     }
 }
