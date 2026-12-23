@@ -30,6 +30,9 @@ struct PlayerInfoView: View {
 
     private static let expansionPanelHeight: CGFloat = 300
     private static let barHeight: CGFloat = 56
+    private static var shadowExtent: CGFloat {
+        PlayerBar.panelDominantShadow.blur * 3
+    }
 
     private var expansionAnimation: Animation? {
         reduceMotion ? nil : Expansion.animation
@@ -92,8 +95,8 @@ struct PlayerInfoView: View {
             .frame(height: Self.barHeight)
             .background(barBackground)
         }
-        .background(alignment: .bottom) {
-            VStack(spacing: 0) {
+        .background(alignment: .top) {
+            ZStack(alignment: .bottom) {
                 if let expandedPanel {
                     VStack(spacing: 0) {
                         Divider()
@@ -113,15 +116,25 @@ struct PlayerInfoView: View {
                         }
                         .frame(height: Self.expansionPanelHeight)
                     }
+                    .background {
+                        Rectangle()
+                            .fill(panelBackground)
+                            .padding(.horizontal, -Self.shadowExtent)
+                            .shadow(
+                                color: PlayerBar.panelDominantShadow.colour,
+                                radius: PlayerBar.panelDominantShadow.blur
+                            )
+                    }
+                    .padding(.top, Self.shadowExtent)
                     .transition(.move(edge: .bottom))
                 }
             }
-            .padding(.bottom, Self.barHeight)
+            .frame(maxWidth: .infinity, alignment: .bottom)
+            .clipped()
+            .fixedSize(horizontal: false, vertical: true)
+            .alignmentGuide(.top) { $0[.bottom] }
+            .allowsHitTesting(expandedPanel != nil)
         }
-        .shadow(
-            color: PlayerBar.panelDominantShadow.colour,
-            radius: PlayerBar.panelDominantShadow.blur
-        )
         .onChange(of: isDownloading) { _, isDownloading in
             if !isDownloading, expandedPanel == .downloads {
                 withAnimation(expansionAnimation) {
@@ -214,6 +227,14 @@ struct PlayerInfoView: View {
             .help("Audio Device & Direct Audio Options")
         }
     #endif
+
+    private var panelBackground: Color {
+        #if canImport(AppKit)
+            Color(nsColor: .windowBackgroundColor)
+        #else
+            Color(.systemBackground)
+        #endif
+    }
 
     private var barBaseColor: Color {
         #if canImport(AppKit)
