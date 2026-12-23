@@ -243,14 +243,19 @@ dd {
 .grid-body {
 	display: flex;
 	flex-direction: column;
-	justify-content: safe center;
+	justify-content: center;
+	align-items: center;
+	overflow: hidden;
 	padding: 16px;
 }
 
 .album-grid {
+	--album-min-size: 128px;
+	flex-shrink: 0;
 	width: 100%;
+	min-width: calc(5 * var(--album-min-size) + 4 * 14px);
 	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr));
+	grid-template-columns: repeat(5, minmax(var(--album-min-size), 1fr));
 	align-items: start;
 	column-gap: 14px;
 	row-gap: 54px;
@@ -372,12 +377,14 @@ dd {
 	font-weight: 400;
 	line-height: 1.24;
 	color: var(--fg-primary);
+	white-space: nowrap;
 }
 
 .download-subtitle {
 	font-size: 12px;
 	line-height: 1.24;
 	color: var(--fg-secondary);
+	white-space: nowrap;
 }
 
 /* =========================================================
@@ -671,7 +678,8 @@ a.blue-link:hover {
    ========================================================= */
 @media (max-width: 960px) {
 	.album-grid {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		min-width: calc(3 * var(--album-min-size) + 2 * 14px);
+		grid-template-columns: repeat(3, minmax(var(--album-min-size), 1fr));
 	}
 
 	/* Keep the Download square strictly in the 3x3 center */

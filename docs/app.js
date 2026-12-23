@@ -18,25 +18,36 @@ function layoutOutlineGrid() {
 
 	const colGap = 14;
 	const rowGap = 54;
-	const targetSquare = availW < 520 ? 105 : 165;
+	const minSquare = 128;
+	const targetSquare = availW < 520 ? minSquare : 165;
+
+	let maxCols = Math.floor((availW + colGap) / (minSquare + colGap));
+	if (maxCols % 2 === 0) maxCols -= 1;
+	maxCols = Math.max(3, maxCols);
 
 	let cols = Math.round((availW + colGap) / (targetSquare + colGap));
-	cols = Math.max(3, cols);
+	cols = Math.min(maxCols, Math.max(3, cols));
 	if (cols % 2 === 0) {
-		const upSize = (availW - cols * colGap) / (cols + 1);
-		const downSize = (availW - (cols - 2) * colGap) / (cols - 1);
-		cols = Math.abs(upSize - targetSquare) <= Math.abs(downSize - targetSquare) ? cols + 1 : cols - 1;
+		const upCols = cols + 1;
+		const downCols = cols - 1;
+		const upSize = (availW - (upCols - 1) * colGap) / upCols;
+		const downSize = (availW - (downCols - 1) * colGap) / downCols;
+		cols = upCols <= maxCols && Math.abs(upSize - targetSquare) <= Math.abs(downSize - targetSquare)
+			? upCols
+			: downCols;
 	}
 	cols = Math.max(3, cols);
 
-	const squareSize = (availW - (cols - 1) * colGap) / cols;
+	const squareSize = Math.max(minSquare, (availW - (cols - 1) * colGap) / cols);
+	const minGridWidth = cols * minSquare + (cols - 1) * colGap;
 	let rows = Math.max(3, Math.ceil((availH + rowGap) / (squareSize + rowGap)));
 	if (rows % 2 === 0) rows += 1;
 
 	const totalCells = cols * rows;
 	const centerIndex = Math.floor(totalCells / 2);
 
-	albumGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+	albumGrid.style.gridTemplateColumns = `repeat(${cols}, minmax(${minSquare}px, 1fr))`;
+	albumGrid.style.minWidth = `${minGridWidth}px`;
 
 	const currentCount = albumGrid.children.length;
 	const currentDownloadIdx = Array.from(albumGrid.children).indexOf(downloadTile);
@@ -57,10 +68,6 @@ function layoutOutlineGrid() {
 			}
 		}
 		albumGrid.replaceChildren(fragment);
-	}
-
-	if (gridBody.scrollHeight > gridBody.clientHeight) {
-		gridBody.scrollTop = Math.round((gridBody.scrollHeight - gridBody.clientHeight) / 2);
 	}
 }
 
