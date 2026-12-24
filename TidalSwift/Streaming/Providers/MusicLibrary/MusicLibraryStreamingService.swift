@@ -10,7 +10,7 @@ nonisolated private let logger = Logger(category: "MusicLibraryStreamingService"
 /// The Music app's library on this Mac, read through iTunesLibrary. Read-only: it browses and plays, but changes nothing in the library.
 ///
 /// It holds only songs stored as files on this Mac that aren't copy-protected, see ``MusicLibrarySnapshot``.
-/// The sandbox lets the app read ~/Music, so a media folder elsewhere, e.g. on an external drive, can be listed but not played.
+/// The sandbox lets the app read ~/Music, so songs elsewhere, e.g. on an external drive, are listed but only play once the user picks their folder, see ``MusicLibraryMediaFolder``.
 final class MusicLibraryStreamingService: StreamingService {
 	static let descriptor = StreamingProviderDescriptor(
 		id: .musicLibrary,
@@ -18,8 +18,7 @@ final class MusicLibraryStreamingService: StreamingService {
 		iconSystemName: "music.note.house",
 		capabilities: [.library],
 		qualities: AudioQualityTier.allCases,
-		loginMethods: [.localAccess],
-		isExperimental: true
+		loginMethods: [.localAccess]
 	)
 
 	var descriptor: StreamingProviderDescriptor {
@@ -32,6 +31,7 @@ final class MusicLibraryStreamingService: StreamingService {
 
 	private let credentials: AccountCredentials
 	private let reader = MusicLibraryReader()
+	let mediaFolder: MusicLibraryMediaFolder
 	private var snapshot: MusicLibrarySnapshot?
 	private(set) var isLoggedIn = false
 
@@ -41,6 +41,7 @@ final class MusicLibraryStreamingService: StreamingService {
 
 	init(credentials: AccountCredentials) {
 		self.credentials = credentials
+		mediaFolder = MusicLibraryMediaFolder(storage: AccountStorage(accountID: credentials.accountID, isLegacy: false))
 	}
 
 	/// Reads the library, which asks the user to let the app access it the first time, and remembers that the account uses it
@@ -69,6 +70,15 @@ final class MusicLibraryStreamingService: StreamingService {
 			throw StreamingServiceError.notLoggedIn
 		}
 		snapshot = try await reader.load()
+	}
+
+	/// Looks for the songs in `url` from now on, which must hold at least one of them
+	func setMediaFolder(to url: URL) async throws {
+		let snapshot = try await currentSnapshot()
+		if !snapshot.files.isEmpty, await !MusicLibraryMediaFolder.containsSongs(of: snapshot, in: url) {
+			throw MusicLibraryMediaFolder.Problem.noSongs
+		}
+		try mediaFolder.select(url)
 	}
 
 	// MARK: - Authentication
@@ -101,6 +111,7 @@ final class MusicLibraryStreamingService: StreamingService {
 		isLoggedIn = false
 		snapshot = nil
 		reader.discardArtwork()
+		mediaFolder.reset()
 		do {
 			try credentials.setValue(nil, for: CredentialName.isConnected)
 		} catch {
@@ -257,8 +268,7 @@ final class MusicLibraryStreamingService: StreamingService {
 	func playbackSource(for track: MediaID, quality: AudioQualityTier, preferSpatialAudio: Bool) async throws -> PlaybackSource {
 		let snapshot = try await currentSnapshot()
 		let value = try ownValue(of: track, kind: .track)
-		guard let item = snapshot.tracks[value], let file = snapshot.files[value],
-			  FileManager.default.isReadableFile(atPath: file.path) else {
+		guard let item = snapshot.tracks[value], let file = playableFile(for: value, in: snapshot) else {
 			throw StreamingServiceError.notFound(track)
 		}
 		return PlaybackSource(
@@ -276,6 +286,15 @@ final class MusicLibraryStreamingService: StreamingService {
 				try FileManager.default.copyItem(at: file, to: destination)
 			}
 		)
+	}
+
+	/// The song in the folder the user picked, else where the library says it is
+	private func playableFile(for value: String, in snapshot: MusicLibrarySnapshot) -> URL? {
+		guard let file = snapshot.files[value] else { return nil }
+		let picked = mediaFolder.access().flatMap {
+			MusicLibraryMediaFolder.location(of: file, in: $0, defaultFolder: snapshot.mediaFolder)
+		}
+		return [picked, file].compactMap(\.self).first { FileManager.default.isReadableFile(atPath: $0.path) }
 	}
 
 	// MARK: - Artwork

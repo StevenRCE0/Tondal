@@ -236,39 +236,17 @@ struct AccountDetailContent<ServiceSections: View>: View {
             }
 
             #if os(macOS)
-                LabeledContent("Folder") {
-                    Button(
-                        "Show in Finder",
-                        systemImage: "magnifyingglass.circle.fill"
-                    ) {
-                        onShowDownloadFolder()
-                    }
-                    .buttonStyle(.plain)
-                    .labelStyle(.iconOnly)
-
-                    Text(downloadFolder?.path(percentEncoded: false) ?? "–")
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Menu {
-                        Button("Change…") {
-                            onChangeDownloadFolder()
-                        }
-                        .disabled(isMovingFolder)
-                        Button("Move Back to Default Folder") {
-                            onMoveDownloadsToDefault()
-                        }
-                        .disabled(isDefaultFolder || isMovingFolder)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .tint(.secondary)
-                    .fixedSize()
-                    .help("More")
-                    .accessibilityLabel("More download folder settings")
-                }
+                AccountFolderRow(
+                    title: "Folder",
+                    folder: downloadFolder,
+                    isDefaultFolder: isDefaultFolder,
+                    isBusy: isMovingFolder,
+                    resetTitle: "Move Back to Default Folder",
+                    moreLabel: "More download folder settings",
+                    onShow: onShowDownloadFolder,
+                    onChange: onChangeDownloadFolder,
+                    onReset: onMoveDownloadsToDefault
+                )
             #endif
 
             Button("Remove All Downloads…", role: .destructive) {

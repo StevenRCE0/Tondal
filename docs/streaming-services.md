@@ -25,7 +25,7 @@ TidalSwift/Streaming/
     ├── StreamingServiceRegistry+Providers.swift   StreamingProviders.all, every provider
     ├── Tidal/                  TidalProvider, TidalStreamingService and the TidalSwiftLib ↔ Media mapping
     ├── Netease/                NeteaseProvider, NeteaseStreamingService (experimental), see below
-    └── MusicLibrary/           MusicLibraryProvider, MusicLibraryStreamingService (macOS, experimental), see below
+    └── MusicLibrary/           MusicLibraryProvider, MusicLibraryStreamingService (macOS), see below
 ```
 
 `Core` must stay free of provider SDKs: `grep -r "import TidalSwiftLib" TidalSwift/Streaming/Core` finds nothing.
@@ -84,7 +84,7 @@ What to know:
 - Image URLs take a size suffix, so artwork is a `.providerToken` holding the URL. Stream and image URLs are moved to HTTPS, which NetEase's servers serve, as App Transport Security blocks plain HTTP.
 - The package is sanitized: "unblock" (third-party sources for tracks NetEase can't stream), download links, address spoofing and proxying are removed from its code. Don't add them back.
 
-## Music Library (macOS, experimental)
+## Music Library (macOS)
 
 `MusicLibraryStreamingService` reads the Music app's library on this Mac through Apple's iTunesLibrary framework. It's read-only and claims only `.library`: songs stored as files on this Mac, with their albums, artists and user playlists (smart ones included, folders, Genius and playlists without such songs left out). Search, an artist's albums and top tracks (by play count) run over the loaded library.
 
@@ -92,7 +92,8 @@ What to know:
 
 - There's no login. `.localAccess` shows `MusicLibraryAccessView`, whose button reads the library, which asks for Media & Apple Music access the first time (`NSAppleMusicUsageDescription` in `Info.plist`). The credentials only hold that the account uses the library.
 - The library is read off the main thread into a `MusicLibrarySnapshot` and read again once it's a minute old.
-- Only songs stored as files on this Mac that aren't copy-protected are in it at all, so everything it lists plays. Cloud-only songs and Apple Music downloads are left out: downloads are encrypted `.movpkg` HLS packages, which iTunesLibrary doesn't report as DRM-protected, so they're recognized by their extension. iTunesLibrary may not tell the media folder, so it falls back to the deepest folder holding every song file. The sandbox reads ~/Music through `com.apple.security.assets.music.read-write`, so a media folder elsewhere is listed but doesn't play.
+- Only songs stored as files on this Mac that aren't copy-protected are in it at all. Cloud-only songs and Apple Music downloads are left out: downloads are encrypted `.movpkg` HLS packages, which iTunesLibrary doesn't report as DRM-protected, so they're recognized by their extension. iTunesLibrary may not tell the media folder, so it falls back to the deepest folder holding every song file. The sandbox reads ~/Music through `com.apple.security.assets.music.read-write`, so songs elsewhere are listed but don't play until the user picks their folder in the account's settings.
+- `MusicLibraryMediaFolder` keeps the picked folder as a read-only security-scoped bookmark in UserDefaults. A song is played from there if it has it, at its own location or at the same place relative to the library's media folder (for a folder that was moved or copied), else from where the library says it is. The folder must hold at least one of the library's songs. If its drive isn't connected, it's tried again at the next playback.
 - IDs: tracks, albums and playlists use the library's persistent IDs in hex; artists use their name, as albums only name their artist.
 - Artwork is a `.providerToken` holding a song's ID. `artworkURL(for:size:)` writes the library's image data to `Caches/MusicLibraryArtwork` the first time and returns that file.
 - Adding to or removing from the library throws `.readOnly`.
