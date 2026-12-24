@@ -151,10 +151,6 @@ struct CollectionControlBar<
 
     private var expandedPanel: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: Header.filterColumnSpacing) {
-                filterColumns()
-            }
-
             if showsGridSizeSlider || showsCovers != nil
                 || onResetFilters != nil
             {
@@ -193,6 +189,10 @@ struct CollectionControlBar<
                             .disabled(!hasActiveFilters)
                     }
                 }
+            }
+
+            HStack(alignment: .top, spacing: Header.filterColumnSpacing) {
+                filterColumns()
             }
         }
         .padding(.horizontal, Column.contentInset)
