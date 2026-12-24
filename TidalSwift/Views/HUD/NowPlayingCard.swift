@@ -24,15 +24,6 @@ struct NowPlayingCard: View {
     private static let coverSize: CGFloat = 40
     private static let timeBottomPadding: CGFloat = 5
 
-    private var cardBackground: some View {
-        #if canImport(AppKit)
-            Color(nsColor: .controlBackgroundColor)
-            .brightness(colorScheme == .light ? -0.025 : 0.04)
-        #else
-            Color(.secondarySystemBackground)
-        #endif
-    }
-
     var body: some View {
         ZStack(alignment: .bottom) {
             HStack(spacing: 0) {
@@ -118,7 +109,7 @@ struct NowPlayingCard: View {
                 isHovered = isPointerOver
             }
         }
-        .background(cardBackground)
+        .background(PlayerCardBackground())
         .clipShape(.rect(cornerRadius: 4))
         .overlay {
             InnerShadowView()
@@ -222,74 +213,6 @@ struct NowPlayingCard: View {
         s += " – \(track.artists.formArtistString())"
         return s
     }
-
-    private struct InnerShadowView: View {
-        var cornerRadius: CGFloat = 4
-
-        typealias PathOffsets = [Edge: CGFloat]
-
-        let settings: [(blur: CGFloat, offsets: PathOffsets, colour: Color)] = [
-            (
-                blur: PlayerBar.panelBrimShadow.blur,
-                offsets: [:],
-                colour: PlayerBar.panelBrimShadow.colour
-            ),
-            (
-                blur: PlayerBar.panelDominantShadow.blur,
-                offsets: [.top: 4, .bottom: -4],
-                colour: PlayerBar.panelDominantShadow.colour
-            ),
-        ]
-
-        private func obtainRect(proxy: GeometryProxy, offsets: PathOffsets)
-            -> Path
-        {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius)
-
-            var rect = CGRect(origin: .zero, size: proxy.size)
-            for (edge, amount) in offsets {
-                switch edge {
-                case .top:
-                    rect.origin.y += amount
-                    rect.size.height -= amount
-                case .bottom: rect.size.height -= amount
-                case .leading:
-                    rect.origin.x += amount
-                    rect.size.width -= amount
-                case .trailing: rect.size.width -= amount
-                }
-            }
-
-            let outer = CGRect(origin: .zero, size: proxy.size).insetBy(
-                dx: -24,
-                dy: -24
-            )
-
-            var ring = Path(outer)
-            ring.addPath(shape.path(in: rect))
-            return ring
-        }
-
-        var body: some View {
-            let shape = RoundedRectangle(cornerRadius: cornerRadius)
-
-            GeometryReader { proxy in
-                ZStack {
-                    ForEach(Array(settings.enumerated()), id: \.offset) {
-                        _,
-                        item in
-                        obtainRect(proxy: proxy, offsets: item.offsets)
-                            .fill(item.colour, style: FillStyle(eoFill: true))
-                            .blur(radius: item.blur)
-                    }
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height)
-                .clipShape(shape)
-            }
-            .allowsHitTesting(false)
-        }
-    }
-
 }
 
 struct PlaybackTimeLabel: View {

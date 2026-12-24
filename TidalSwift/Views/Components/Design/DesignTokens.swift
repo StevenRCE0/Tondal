@@ -188,6 +188,8 @@ enum PlayerBar {
         )
     }
 
+    static let raisedButtonOutset = unit
+
     static func activeControlGradient(for colorScheme: ColorScheme)
         -> LinearGradient
     {

@@ -54,6 +54,15 @@ final class TidalSwiftAppModel {
 		player.actingContext = { [weak self] in
 			self?.actingModel?.playbackContext
 		}
+		player.playOpenPage = { [weak self] in
+			self?.playOpenPage() ?? false
+		}
+		player.openNowPlaying = { [weak self] track in
+			self?.playingBrowser?.viewState?.navigate(to: [.track(track, isNowPlaying: true)])
+		}
+		player.isOnOpenPage = { [weak self] track in
+			self?.openPage?.tracks?.contains { $0.id == track.id } ?? false
+		}
 		player.onBindAccount = { [weak self] accountID in
 			guard let self else { return }
 			self.player.setAudioQuality(to: self.audioQuality(for: accountID))
@@ -511,6 +520,30 @@ final class TidalSwiftAppModel {
 	}
 
 	// MARK: - Player
+
+	/// The album, playlist or mix open in the main window that was key last
+	private var openPage: TidalSwiftView? {
+		focusedViewState?.stack.last { $0.viewType.tier == 2 }
+	}
+
+	private func playOpenPage() -> Bool {
+		guard let page = openPage else { return false }
+		// The queue goes on where it was instead of starting over
+		let queueIDs = player.queueInfo.nonShuffledQueue.map(\.id)
+		if !queueIDs.isEmpty, page.tracks?.filter(\.isPlayable).map(\.id) == queueIDs {
+			return false
+		}
+		if let album = page.album {
+			player.add(album: album, .now)
+		} else if let playlist = page.playlist {
+			player.add(playlist: playlist, .now)
+		} else if let mix = page.mix {
+			player.add(mixes: [mix], .now)
+		} else {
+			return false
+		}
+		return true
+	}
 
 	func togglePlay() {
 		player.togglePlay()

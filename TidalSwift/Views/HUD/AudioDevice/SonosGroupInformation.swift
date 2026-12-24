@@ -5,10 +5,19 @@ struct SonosGroupInformation: View {
 
 	@Environment(SonosManager.self) private var sonosManager
 
-	private var statusColor: Color {
+	private var status: String {
 		switch sonosManager.transportStatus {
-		case "Playing": .green
-		case "Buffering…": .orange
+		case "Idle", "In use by another app":
+			sonosManager.activities[group.id]?.label ?? sonosManager.transportStatus
+		default:
+			sonosManager.transportStatus
+		}
+	}
+
+	private var statusColor: Color {
+		switch status {
+		case let status where status.hasPrefix("Playing"): .green
+		case let status where status.hasPrefix("Buffering"): .orange
 		case let status where status.hasPrefix("Error"): .red
 		default: .secondary
 		}
@@ -36,10 +45,13 @@ struct SonosGroupInformation: View {
 					Circle()
 						.fill(statusColor)
 						.frame(width: 6, height: 6)
-					Text(sonosManager.transportStatus)
+					Text(status)
 						.font(.system(size: 11))
+						.lineLimit(2)
 						.foregroundStyle(.secondary)
 				}
+
+				SonosHandoffInformation()
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.padding(Popover.padding)

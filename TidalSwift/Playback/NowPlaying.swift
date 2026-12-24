@@ -16,42 +16,34 @@ import MediaPlayer
 /// Publishes the current track to the system's Now Playing info and receives its remote commands,
 /// which is how the media keys, Control Center and headphone buttons reach the app
 final class NowPlaying {
+	var onCommand: ((ExternalCommand) -> Void)?
 	private var artworkTrackID: MediaID?
 	
-	struct Commands {
-		let play: @MainActor () -> Void
-		let pause: @MainActor () -> Void
-		let togglePlay: @MainActor () -> Void
-		let next: @MainActor () -> Void
-		let previous: @MainActor () -> Void
-		let seek: @MainActor (Double) -> Void
-	}
-	
-	func register(_ commands: Commands) {
+	init() {
 		let center = MPRemoteCommandCenter.shared()
-		// The handlers aren't guaranteed to be called on the main thread
-		func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor () -> Void) {
-			command.addTarget { @Sendable _ in
-				Task { @MainActor in action() }
-				return .success
-			}
-		}
-		add(center.playCommand, commands.play)
-		add(center.pauseCommand, commands.pause)
-		add(center.togglePlayPauseCommand, commands.togglePlay)
-		add(center.nextTrackCommand, commands.next)
-		add(center.previousTrackCommand, commands.previous)
-		center.changePlaybackPositionCommand.addTarget { @Sendable event in
+		add(center.playCommand, .play)
+		add(center.pauseCommand, .pause)
+		add(center.togglePlayPauseCommand, .togglePlay)
+		add(center.nextTrackCommand, .next)
+		add(center.previousTrackCommand, .previous)
+		center.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
 			guard let event = event as? MPChangePlaybackPositionCommandEvent else {
 				return .commandFailed
 			}
 			let position = event.positionTime
-			Task { @MainActor in commands.seek(position) }
+			Task { @MainActor in self?.onCommand?(.seek(to: position)) }
 			return .success
 		}
 	}
 	
-	/// - Parameter artworkURL: The cover, which the player resolves through the service that owns the track
+	// The handlers aren't guaranteed to be called on the main thread
+	private func add(_ remoteCommand: MPRemoteCommand, _ command: ExternalCommand) {
+		remoteCommand.addTarget { @Sendable [weak self] _ in
+			Task { @MainActor in self?.onCommand?(command) }
+			return .success
+		}
+	}
+	
 	func update(track: MediaTrack, artworkURL: URL?) {
 		let trackID = track.id
 		var info: [String: Any] = [

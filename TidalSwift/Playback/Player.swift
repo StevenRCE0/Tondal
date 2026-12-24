@@ -31,6 +31,12 @@ class Player {
 	private(set) var ownerAccountID: StreamingAccount.ID?
 	/// The account whose window the user acts in, asked when the queue changes
 	@ObservationIgnored var actingContext: () -> PlaybackContext? = { nil }
+	/// Plays the album, playlist or mix open in the window the user acts in. Returns false if there is none, or if it's the queue already.
+	@ObservationIgnored var playOpenPage: () -> Bool = { false }
+	/// Shows the track as playing in the window the user acts in
+	@ObservationIgnored var openNowPlaying: (MediaTrack) -> Void = { _ in }
+	/// Whether that page has the track
+	@ObservationIgnored var isOnOpenPage: (MediaTrack) -> Bool = { _ in false }
 	/// Called when the player binds to an account so per-account audio settings can be applied
 	@ObservationIgnored var onBindAccount: ((StreamingAccount.ID) -> Void)?
 	private var autoplayAfterAddNow: Bool
@@ -43,22 +49,33 @@ class Player {
 	@ObservationIgnored private var exclusiveTimePollTask: Task<Void, Never>?
 	@ObservationIgnored private var exclusivePrefetchTask: Task<Void, Never>?
 	@ObservationIgnored private var exclusiveTransitionTask: Task<Void, Never>?
+	/// Plays instead of the local engines while a group is selected
+	@ObservationIgnored private var activeSonosPlayer: SonosPlayer?
+	/// Tells the current observation of the queue from outdated ones
+	@ObservationIgnored private var sonosNeighborsID = 0
+	@ObservationIgnored private var sonosNeighborsTask: Task<Void, Never>?
+	@ObservationIgnored private var reconnectTask: Task<Void, Never>?
+	/// The tracks around the current one, ready to play on a group
+	@ObservationIgnored private var preparedSonosTracks: [MediaID: PreparedSonosTrack] = [:]
+	@ObservationIgnored private lazy var sonosPlayer = SonosPlayer(manager: sonosManager, engine: sonosEngine, events: sonosEvents)
+	@ObservationIgnored private lazy var sonosIdleWatcher = SonosIdleWatcher(engine: sonosEngine, player: sonosPlayer, events: sonosEvents)
+	@ObservationIgnored private lazy var sonosEvents = SonosEvents(engine: sonosEngine)
 	@ObservationIgnored private let sonosEngine = SonosPlaybackEngine()
-	@ObservationIgnored private var isUsingSonosEngine = false
-	@ObservationIgnored private var sonosPollTask: Task<Void, Never>?
-	@ObservationIgnored private var sonosPlaybackTask: Task<Void, Never>?
-	@ObservationIgnored private var sonosPositionSeconds: Double = 0
-	@ObservationIgnored private var sonosDurationSeconds: Double = 0
-	@ObservationIgnored private var sonosHasObservedPlaying = false
 	@ObservationIgnored private var currentOfflineFileURL: URL?
 	@ObservationIgnored private var currentPlaybackSource: PlaybackSource?
 	@ObservationIgnored private var currentLoadedTrack: MediaTrack?
+	/// Whether the next track that plays on Sonos is shown, as the speaker's button started it
+	@ObservationIgnored private var opensNextSonosTrack = false
+	/// Whether the source is one that Sonos can play instead of the best one
+	@ObservationIgnored private var isSourceLimitedForSonos = false
+	/// Where the track goes on once it's loaded on another output, which has no position of its own until then
+	@ObservationIgnored private var pendingResume: (trackID: MediaID, seconds: Double)?
 	#endif
 	public let playbackInfo = PlaybackInfo()
 	public let queueInfo = QueueInfo()
 	public let audioDeviceManager = AudioDeviceManager()
 	public let sonosManager = SonosManager()
-	@ObservationIgnored private let nowPlaying: NowPlaying
+	@ObservationIgnored private let nowPlaying = NowPlaying()
 	
 	@ObservationIgnored private var timeObserverToken: Any?
 	@ObservationIgnored private var lyricsTimeObserverToken: Any?
@@ -96,7 +113,6 @@ class Player {
 		self.nextAudioQuality = audioQuality
 		self.preferDolbyAtmos = preferDolbyAtmos
 		self.autoplayAfterAddNow = autoplayAfterAddNow
-		self.nowPlaying = NowPlaying()
 		
 		timeObserverToken = avPlayer.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 1), queue: nil) { [weak self] _ in
 			if let self {
@@ -176,8 +192,22 @@ class Player {
 			self?.handleAudioRouteOrModeChange()
 		}
 		sonosManager.onSelectionChange = { [weak self] group in
-			self?.handleSonosSelectionChange(group)
+			guard let self else { return }
+			selectSonosPlayer(group == nil ? nil : sonosPlayer)
 		}
+		sonosIdleWatcher.idleGroups = { [weak self] in self?.idleSonosGroups() ?? [] }
+		sonosIdleWatcher.isAppPlaying = { [weak self] in self?.playbackInfo.playing ?? false }
+		sonosIdleWatcher.isPaused = { [weak self] in self?.sonosManager.buttonLearner.isLearning ?? false }
+		sonosIdleWatcher.onPress = { [weak self] in self?.buttonWasPressed(on: $0, isPlaying: $1, isOwnTrack: $2) ?? false }
+		sonosIdleWatcher.replacesOwnTrack = { [weak self] in self?.sonosManager.buttonPlaysOpenPage ?? false }
+		sonosIdleWatcher.onOrphan = { [weak self] in self?.reconnect(to: $0) }
+		sonosIdleWatcher.onReadyGroupsChange = { [weak self] in self?.sonosManager.readyGroupIDs = $0 }
+		sonosEvents.onChange = { [weak self] groupID in
+			self?.sonosIdleWatcher.groupChanged(groupID)
+			self?.activeSonosPlayer?.groupChanged(groupID)
+		}
+		sonosManager.onIdleWatchChange = { [weak self] in self?.updateSonosIdleWatcher() }
+		updateSonosIdleWatcher()
 		sonosManager.onGroupVolumeRefresh = { [weak self] volume in
 			self?.adoptSonosVolume(volume)
 		}
@@ -191,14 +221,33 @@ class Player {
 		startPollingHardwareVolume()
 		#endif
 		
-		nowPlaying.register(NowPlaying.Commands(
-			play: { [weak self] in self?.play() },
-			pause: { [weak self] in self?.pause() },
-			togglePlay: { [weak self] in self?.togglePlay() },
-			next: { [weak self] in self?.next() },
-			previous: { [weak self] in self?.previous() },
-			seek: { [weak self] in self?.seek(toSeconds: $0) }
-		))
+		nowPlaying.onCommand = { [weak self] in self?.perform($0, from: .system) }
+	}
+	
+	private func perform(_ command: ExternalCommand, from controller: ExternalController) {
+		#if canImport(AppKit)
+		// Without an item, the speakers play something that isn't the app's to control
+		if controller == .sonos {
+			guard let activeSonosPlayer, activeSonosPlayer.hasItem else { return }
+			// Selecting the group put the queue's track there, but nobody chose to play it
+			if command == .play, !activeSonosPlayer.wasPlayed, sonosManager.answersButtons, playOpenPage() {
+				opensNextSonosTrack = true
+				if let group = sonosManager.activeGroup {
+					activeSonosPlayer.silence(group)
+				}
+				activeSonosPlayer.unload()
+				return
+			}
+		}
+		#endif
+		switch command {
+		case .play: play()
+		case .pause: pause()
+		case .togglePlay: togglePlay()
+		case .next: next()
+		case .previous: previous()
+		case .seek(let seconds): seek(toSeconds: seconds)
+		}
 	}
 	
 	@MainActor
@@ -298,33 +347,18 @@ class Player {
 				return
 			}
 			#if canImport(AppKit)
-			if isUsingSonosEngine, let group = sonosManager.activeGroup {
+			if let activeSonosPlayer {
+				let track = queueInfo.queue[queueInfo.currentIndex]
 				playbackInfo.playing = true
-				sonosManager.transportStatus = "Playing"
-				nowPlaying.update(playing: true, elapsed: sonosPositionSeconds)
-				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
-				sonosPlaybackTask?.cancel()
-				sonosPlaybackTask = Task { [weak self] in
-					guard let self else { return }
-					do {
-						try await self.sonosEngine.play(on: group)
-						await MainActor.run {
-							self.startSonosTimePolling()
-						}
-					} catch {
-						logger.error("Sonos resume failed: \(error.localizedDescription, privacy: .public)")
-						await MainActor.run {
-							self.sonosManager.transportStatus = "Error: \(error.localizedDescription)"
-							self.playbackInfo.playing = false
-						}
-					}
+				queueInfo.addToHistory(track: track)
+				if activeSonosPlayer.isLoaded {
+					activeSonosPlayer.play()
+					nowPlaying.update(playing: true, elapsed: activeSonosPlayer.position)
+				} else if currentLoadedTrack?.id == track.id {
+					loadCurrentTrackOnSonos(startAt: activeSonosPlayer.position)
+				} else {
+					avSetItem(from: track)
 				}
-				return
-			}
-			if sonosManager.activeGroup != nil {
-				playbackInfo.playing = true
-				queueInfo.addToHistory(track: queueInfo.queue[queueInfo.currentIndex])
-				avSetItem(from: queueInfo.queue[queueInfo.currentIndex])
 				return
 			}
 			if isUsingExclusiveEngine {
@@ -403,18 +437,10 @@ class Player {
 	
 	func pause() {
 		#if canImport(AppKit)
-		sonosPlaybackTask?.cancel()
-		sonosPlaybackTask = nil
-		if isUsingSonosEngine {
-			stopSonosTimePolling()
+		if let activeSonosPlayer {
+			activeSonosPlayer.pause()
 			playbackInfo.playing = false
-			sonosManager.transportStatus = "Paused"
-			nowPlaying.update(playing: false, elapsed: sonosPositionSeconds)
-			if let group = sonosManager.activeGroup {
-				Task { [sonosEngine] in
-					try? await sonosEngine.pause(on: group)
-				}
-			}
+			nowPlaying.update(playing: false, elapsed: activeSonosPlayer.position)
 			return
 		}
 		exclusiveTransitionTask?.cancel()
@@ -571,15 +597,10 @@ class Player {
 			return
 		}
 		#if canImport(AppKit)
-		if isUsingSonosEngine, let group = sonosManager.activeGroup {
-			sonosPositionSeconds = seconds
-			playbackInfo.fraction = CGFloat(fraction())
-			playbackInfo.playbackTimeInfo = playbackTimeInfo()
-			updateActiveLyricsLine()
+		if let activeSonosPlayer {
+			activeSonosPlayer.seek(to: seconds)
+			updateSonosProgress()
 			nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
-			Task { [sonosEngine] in
-				try? await sonosEngine.seek(to: seconds, on: group)
-			}
 			return
 		}
 		if isUsingExclusiveEngine {
@@ -601,18 +622,18 @@ class Player {
 		nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
 	}
 	
-	private func avSetItem(from track: MediaTrack) {
+	private func avSetItem(from track: MediaTrack, startAt seconds: Double = 0) {
+		#if canImport(AppKit)
+		if followSonosSkip(to: track) {
+			return
+		}
+		pendingResume = seconds > 0 ? (track.id, seconds) : nil
+		#endif
 		itemLoadID += 1
 		let loadID = itemLoadID
 		avPlayer.pause()
 		#if canImport(AppKit)
-		sonosPlaybackTask?.cancel()
-		sonosPlaybackTask = nil
-		stopSonosTimePolling()
-		isUsingSonosEngine = false
-		sonosHasObservedPlaying = false
-		sonosPositionSeconds = 0
-		sonosDurationSeconds = track.duration
+		activeSonosPlayer?.unload()
 		exclusiveTransitionTask?.cancel()
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
@@ -633,15 +654,15 @@ class Player {
 		itemStatusObservation = nil
 		playbackInfo.seekable = false
 		// The previous track's position would otherwise stay up while the new one loads
-		playbackInfo.fraction = 0
-		playbackInfo.playbackTimeInfo = "0:00 / \(secondsToHoursMinutesSecondsString(seconds: Int(track.duration.rounded())))"
+		playbackInfo.fraction = track.duration > 0 ? CGFloat(min(seconds / Double(track.duration), 1)) : 0
+		playbackInfo.playbackTimeInfo = "\(secondsToHoursMinutesSecondsString(seconds: Int(seconds))) / \(secondsToHoursMinutesSecondsString(seconds: Int(track.duration.rounded())))"
 		updateLoading()
 		Task {
-			await avSetItemAsync(from: track, loadID: loadID)
+			await avSetItemAsync(from: track, startAt: seconds, loadID: loadID)
 		}
 	}
 	
-	private func avSetItemAsync(from track: MediaTrack, loadID: Int) async {
+	private func avSetItemAsync(from track: MediaTrack, startAt seconds: Double, loadID: Int) async {
 //		print("avSetItem(): \(track.title)")
 		guard loadID == itemLoadID else {
 			return
@@ -664,6 +685,15 @@ class Player {
 			skip()
 			return
 		}
+		
+		#if canImport(AppKit)
+		if activeSonosPlayer != nil {
+			if await !startSonosPlayback(track: track, startAt: seconds, loadID: loadID) {
+				skip()
+			}
+			return
+		}
+		#endif
 		
 		// Otherwise seeking in a progressive stream only estimates the position
 		let assetOptions = [AVURLAssetPreferPreciseDurationAndTimingKey: true]
@@ -726,17 +756,13 @@ class Player {
 		currentOfflineFileURL = resolvedOfflineURL
 		currentPlaybackSource = resolvedPlaybackSource
 		currentLoadedTrack = track
+		isSourceLimitedForSonos = false
 		
-		if let sonosGroup = sonosManager.activeGroup {
-			await startSonosPlayback(
-				track: track,
-				offlineURL: resolvedOfflineURL,
-				source: resolvedPlaybackSource,
-				group: sonosGroup,
-				startAt: 0,
-				startPlaying: playbackInfo.playing,
-				loadID: loadID
-			)
+		// Selected while the source was resolved
+		if activeSonosPlayer != nil {
+			if await !startSonosPlayback(track: track, startAt: seconds, loadID: loadID) {
+				skip()
+			}
 			return
 		}
 		
@@ -751,7 +777,7 @@ class Player {
 				source: resolvedPlaybackSource,
 				streamFormat: streamFormat,
 				device: device,
-				startAt: 0,
+				startAt: seconds,
 				startPlaying: playbackInfo.playing,
 				loadID: loadID
 			)
@@ -792,23 +818,33 @@ class Player {
 		isFetchingStream = false
 		updateLoading()
 		observeReadiness(of: item)
+		if seconds > 0 {
+			avPlayer.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+				Task { @MainActor in
+					guard let self, loadID == self.itemLoadID else { return }
+					#if canImport(AppKit)
+					self.pendingResume = nil
+					#endif
+					self.updateActiveLyricsLine()
+				}
+			}
+		}
 		
 		nowPlaying.update(track: track, artworkURL: artworkURL(for: track))
 		if playbackInfo.playing {
 			play()
-		} else {
-			nowPlaying.update(playing: false, elapsed: 0)
 		}
+		nowPlaying.update(playing: playbackInfo.playing, elapsed: seconds)
 	}
 	
 	/// Resolves the track's stream through the service that owns it
-	private func playbackSource(for track: MediaTrack, quality: AudioQuality? = nil) async -> PlaybackSource? {
+	private func playbackSource(for track: MediaTrack, quality: AudioQuality? = nil, allowsSpatialAudio: Bool = true) async -> PlaybackSource? {
 		guard let service = context?.streaming.service(owning: track.id) else { return nil }
 		do {
 			return try await service.playbackSource(
 				for: track.id,
 				quality: AudioQualityTier(quality ?? nextAudioQuality),
-				preferSpatialAudio: preferDolbyAtmos && service.supports(.spatialAudio)
+				preferSpatialAudio: allowsSpatialAudio && preferDolbyAtmos && service.supports(.spatialAudio)
 			)
 		} catch {
 			logger.error("No stream for \(track.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -952,7 +988,7 @@ class Player {
 	private func updateLoading() {
 		let isBuffering: Bool
 		#if canImport(AppKit)
-		if isUsingSonosEngine {
+		if activeSonosPlayer != nil {
 			isBuffering = false
 		} else if isUsingExclusiveEngine {
 			isBuffering = exclusiveEngine.isOpening
@@ -972,19 +1008,7 @@ class Player {
 	
 	private func clearItem() {
 		#if canImport(AppKit)
-		sonosPlaybackTask?.cancel()
-		sonosPlaybackTask = nil
-		stopSonosTimePolling()
-		if isUsingSonosEngine, let group = sonosManager.activeGroup {
-			Task { [sonosEngine] in
-				try? await sonosEngine.stop(on: group)
-			}
-		}
-		isUsingSonosEngine = false
-		sonosHasObservedPlaying = false
-		sonosPositionSeconds = 0
-		sonosDurationSeconds = 0
-		sonosManager.transportStatus = "Idle"
+		activeSonosPlayer?.unload()
 		exclusiveTransitionTask?.cancel()
 		exclusivePrefetchTask?.cancel()
 		stopExclusiveTimePolling()
@@ -993,6 +1017,7 @@ class Player {
 		currentOfflineFileURL = nil
 		currentPlaybackSource = nil
 		currentLoadedTrack = nil
+		pendingResume = nil
 		#endif
 		avPlayer.replaceCurrentItem(with: nil)
 		currentItemTrackID = nil
@@ -1279,8 +1304,11 @@ class Player {
 	
 	private func currentPlaybackSeconds() -> Double {
 		#if canImport(AppKit)
-		if isUsingSonosEngine {
-			return sonosPositionSeconds
+		if let pendingResume, pendingResume.trackID == currentLoadedTrack?.id {
+			return pendingResume.seconds
+		}
+		if let activeSonosPlayer {
+			return activeSonosPlayer.position
 		}
 		if isUsingExclusiveEngine {
 			return exclusiveEngine.currentTimeSeconds
@@ -1292,8 +1320,8 @@ class Player {
 	
 	private func currentDurationSeconds() -> Double? {
 		#if canImport(AppKit)
-		if isUsingSonosEngine {
-			return sonosDurationSeconds > 0 ? sonosDurationSeconds : nil
+		if let activeSonosPlayer {
+			return activeSonosPlayer.duration > 0 ? activeSonosPlayer.duration : nil
 		}
 		if isUsingExclusiveEngine {
 			let duration = exclusiveEngine.durationSeconds
@@ -1488,6 +1516,7 @@ class Player {
 			}
 			
 			isUsingExclusiveEngine = true
+			pendingResume = nil
 			currentItemTrackID = track.id
 			playbackInfo.seekable = session.durationSeconds > 0
 			
@@ -1612,6 +1641,10 @@ class Player {
 				return
 			}
 		}
+		if isSourceLimitedForSonos, activeSonosPlayer == nil {
+			avSetItem(from: track, startAt: currentPlaybackSeconds())
+			return
+		}
 		let deviceChanged = isUsingExclusiveEngine
 			&& exclusiveEngine.activeSession?.deviceID != audioDeviceManager.activeDevice?.id
 		
@@ -1620,6 +1653,7 @@ class Player {
 			let resumeSeconds = currentPlaybackSeconds()
 			itemLoadID += 1
 			let transitionLoadID = itemLoadID
+			pendingResume = (track.id, resumeSeconds)
 			
 			avPlayer.pause()
 			stopExclusiveTimePolling()
@@ -1688,6 +1722,7 @@ class Player {
 		stopExclusiveTimePolling()
 		exclusiveEngine.stopAndRelease()
 		isUsingExclusiveEngine = false
+		pendingResume = nil
 		audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: error)
 		
 		guard let track = currentLoadedTrack else {
@@ -1895,8 +1930,8 @@ class Player {
 	}
 
 	#if canImport(AppKit)
-	// MARK: - Sonos Playback Helpers
-
+	// MARK: - Sonos Playback
+	
 	private func adoptSonosVolume(_ volume: Float) {
 		// At 0 the slider mutes without changing the rooms' volumes
 		if playbackInfo.isMuted && playbackInfo.volume == 0 {
@@ -1907,215 +1942,448 @@ class Player {
 		}
 	}
 
-	private func handleSonosSelectionChange(_ group: SonosGroupTarget?) {
-		let resumePos = currentPlaybackSeconds()
-		let shouldPlay = playbackInfo.playing
-
-		if let group {
-			// Tear down local playback engines and switch to Sonos
-			NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
-			avPlayer.pause()
-			avPlayer.replaceCurrentItem(with: nil)
+	private func selectSonosPlayer(_ player: SonosPlayer?) {
+		let resumePosition = currentPlaybackSeconds()
+		if let activeSonosPlayer {
+			activeSonosPlayer.deactivate()
+			activeSonosPlayer.onEvent = nil
+			activeSonosPlayer.onCommand = nil
+			activeSonosPlayer.onButtonPress = nil
+		}
+		activeSonosPlayer = player
+		// Prepared for what the previous group can play
+		preparedSonosTracks = [:]
+		if let player {
+			player.onEvent = { [weak self] in self?.handleSonosEvent($0) }
+			player.onCommand = { [weak self] in self?.perform($0, from: .sonos) }
+			player.onButtonPress = { [weak self] in self?.playOpenPageOnSonos() }
+			player.activate()
+		}
+		
+		if player != nil {
+			stopLocalPlayback()
 			exclusiveTransitionTask?.cancel()
 			exclusivePrefetchTask?.cancel()
-			stopExclusiveTimePolling()
-			exclusiveEngine.stopAndRelease()
-			isUsingExclusiveEngine = false
-			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
-
 			// The slider takes on the group's volume once it's read, so switching never makes the speakers louder
 			sonosManager.syncMute(playbackInfo.isMuted)
-
-			if let track = currentLoadedTrack {
-				let loadID = itemLoadID
-				let offlineURL = currentOfflineFileURL
-				let source = currentPlaybackSource
-				Task { @MainActor [weak self] in
-					await self?.startSonosPlayback(
-						track: track,
-						offlineURL: offlineURL,
-						source: source,
-						group: group,
-						startAt: resumePos,
-						startPlaying: shouldPlay,
-						loadID: loadID
-					)
-				}
-			}
 		} else {
-			// Switching back from Sonos to CoreAudio
-			sonosPlaybackTask?.cancel()
-			sonosPlaybackTask = nil
-			stopSonosTimePolling()
-			isUsingSonosEngine = false
-			sonosManager.transportStatus = "Idle"
 			syncVolumeRouting()
-			if let track = currentLoadedTrack {
-				avSetItem(from: track)
+		}
+		
+		guard let track = currentLoadedTrack else { return }
+		// A newer track that is still loading goes to the new output by itself
+		if isFetchingStream, queueInfo.queue.indices.contains(queueInfo.currentIndex),
+		   queueInfo.queue[queueInfo.currentIndex].id != track.id {
+			return
+		}
+		if player != nil {
+			loadCurrentTrackOnSonos(startAt: resumePosition)
+		} else {
+			avSetItem(from: track, startAt: resumePosition)
+		}
+	}
+	
+	private func updateSonosIdleWatcher() {
+		if sonosManager.watchesIdleGroups {
+			sonosIdleWatcher.start()
+		} else {
+			sonosIdleWatcher.stop()
+		}
+	}
+	
+	/// The groups whose play button starts the app's music there
+	private func idleSonosGroups() -> [SonosGroupTarget] {
+		sonosManager.groups.filter { group in
+			group.id != sonosManager.selectedGroupID || activeSonosPlayer?.hasItem != true
+		}
+	}
+	
+	/// Returns false if there is nothing to play
+	private func buttonWasPressed(on group: SonosGroupTarget, isPlaying: Bool, isOwnTrack: Bool) -> Bool {
+		guard sonosManager.answersButtons else { return false }
+		let playsAlready = if isPlaying || playbackInfo.playing {
+			playbackInfo.playing || playOpenPage()
+		} else {
+			// Pausing what plays there only makes way for music, else the button could never just pause
+			isOwnTrack && sonosManager.buttonPlaysOpenPage && playOpenPage()
+		}
+		guard isPlaying || playsAlready else { return false }
+		guard playsAlready || !queueInfo.queue.isEmpty else { return false }
+		sonosPlayer.silence(group)
+		sonosManager.showPress()
+		opensNextSonosTrack = true
+		if group.id != sonosManager.selectedGroupID {
+			// Moves the current track there, at its position
+			sonosManager.select(group: group)
+		}
+		if !playsAlready {
+			play()
+		}
+		return true
+	}
+	
+	/// Picks up what the group still plays from before the app was quit, as it only has a part of it
+	private func reconnect(to group: SonosGroupTarget) {
+		guard reconnectTask == nil, sonosManager.selectedGroupID == nil, !playbackInfo.playing, !isFetchingStream,
+			  let track = currentLoadedTrack, track.id == queueInfo.currentItem?.id else { return }
+		reconnectTask = Task {
+			defer { reconnectTask = nil }
+			do {
+				guard try await sonosEngine.currentTitle(on: group) == track.title else {
+					// Asked again with the next check, but not all the time
+					try await Task.sleep(for: .seconds(5))
+					return
+				}
+				// Downloaded before the group is touched, which keeps playing meanwhile
+				_ = try await prepareSonosTrack(track)
+				let snapshot = try await sonosEngine.positionSnapshot(on: group)
+				guard snapshot.transportState == "PLAYING", sonosEngine.isDead(snapshot.trackURI),
+					  sonosManager.selectedGroupID == nil, !playbackInfo.playing, currentLoadedTrack?.id == track.id else { return }
+				logger.info("Reconnecting to \(group.displayName), which still plays \(track.title)")
+				pendingResume = (track.id, snapshot.relTime)
+				playbackInfo.playing = true
+				sonosManager.select(group: group)
+			} catch {
+				logger.error("Couldn't reconnect to \(group.displayName): \(error.localizedDescription, privacy: .public)")
+				try? await Task.sleep(for: .seconds(5))
 			}
 		}
 	}
-
-	@MainActor
-	private func startSonosPlayback(
-		track: MediaTrack,
-		offlineURL: URL?,
-		source: PlaybackSource?,
-		group: SonosGroupTarget,
-		startAt seconds: Double,
-		startPlaying: Bool,
-		loadID: Int
-	) async {
-		isFetchingStream = true
-		sonosManager.transportStatus = "Buffering…"
-		updateLoading()
-
-		let fileURL: URL
-		let pathExtension: String
-		if let offlineURL {
-			fileURL = offlineURL
-			pathExtension = offlineURL.pathExtension
-		} else if let source, source.url.isFileURL {
-			fileURL = source.url
-			pathExtension = source.pathExtension
-		} else if let source {
-			let qualityKey = (currentStreamQuality ?? currentAudioQuality).rawValue
-			let cacheID = Self.exclusiveCacheID(for: track)
-			pathExtension = source.pathExtension
-			if let cached = exclusiveTrackCache.existingURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension) {
-				fileURL = cached
+	
+	/// The button of the group that plays for the app acts like the open page's play button: it only pauses and resumes what's on that page
+	private func playOpenPageOnSonos() {
+		guard sonosManager.answersButtons, sonosManager.buttonPlaysOpenPage else { return }
+		sonosManager.showPress()
+		guard let group = sonosManager.activeGroup, let track = queueInfo.currentItem, !isOnOpenPage(track), playOpenPage() else { return }
+		opensNextSonosTrack = true
+		activeSonosPlayer?.silence(group)
+	}
+	
+	/// The speakers' controls come in as external commands instead
+	private func handleSonosEvent(_ event: SonosPlayerEvent) {
+		guard let activeSonosPlayer else { return }
+		switch event {
+		case .progressed:
+			updateSonosProgress()
+		case .finished:
+			if playbackInfo.repeatState == .single {
+				play()
 			} else {
-				let destURL = exclusiveTrackCache.fileURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension)
-				do {
-					try await source.download(destURL)
-					guard loadID == itemLoadID else { return }
-					exclusiveTrackCache.markStored(destURL)
-					fileURL = destURL
-				} catch {
-					logger.error("Sonos download failed for \(track.title): \(error.localizedDescription, privacy: .public)")
-					sonosManager.transportStatus = "Error: \(error.localizedDescription)"
-					isFetchingStream = false
-					playbackInfo.playing = false
-					updateLoading()
-					return
-				}
+				next()
 			}
-		} else {
-			sonosManager.transportStatus = "No playable source"
-			isFetchingStream = false
-			updateLoading()
-			return
+		case .leftItem:
+			if !isFetchingStream {
+				loadCurrentTrackOnSonos(startAt: 0)
+			}
+		case .takenOver, .failed:
+			playbackInfo.playing = false
+			if event == .takenOver {
+				playbackInfo.seekable = false
+			}
+			updateSonosProgress()
+			nowPlaying.update(playing: false, elapsed: activeSonosPlayer.position)
 		}
-
-		guard loadID == itemLoadID else { return }
-
-		// Ensure local engines are quiet
+	}
+	
+	/// Keeps the tracks around the current one up to date in the group's queue while the queue changes
+	private func syncSonosNeighbors() {
+		sonosNeighborsID += 1
+		let id = sonosNeighborsID
+		sonosNeighborsTask?.cancel()
+		guard let activeSonosPlayer, activeSonosPlayer.isLoaded else { return }
+		let (previous, next, quality) = withObservationTracking {
+			let neighbors = sonosNeighbors()
+			return (neighbors.previous, neighbors.next, nextAudioQuality)
+		} onChange: { [weak self] in
+			Task { @MainActor in
+				guard let self, id == self.sonosNeighborsID else { return }
+				self.syncSonosNeighbors()
+			}
+		}
+		// The current one is the previous or next one after a skip
+		let ids = Set([previous?.id, next?.id, currentLoadedTrack?.id].compactMap(\.self))
+		preparedSonosTracks = preparedSonosTracks.filter { ids.contains($0.key) && $0.value.requestedQuality == quality }
+		func sendPrepared() {
+			activeSonosPlayer.setNeighbors(SonosNeighbors(
+				previous: previous.flatMap { preparedSonosTracks[$0.id]?.item },
+				next: next.flatMap { preparedSonosTracks[$0.id]?.item }
+			))
+		}
+		sendPrepared()
+		sonosNeighborsTask = Task {
+			for track in [next, previous].compactMap(\.self) {
+				guard preparedSonosTracks[track.id] == nil else { continue }
+				var prepared: PreparedSonosTrack?
+				do {
+					prepared = try await prepareSonosTrack(track)
+				} catch {
+					logger.error("Couldn't prepare \(track.title) for Sonos: \(error.localizedDescription, privacy: .public)")
+				}
+				guard !Task.isCancelled, id == sonosNeighborsID else { return }
+				preparedSonosTracks[track.id] = prepared
+				sendPrepared()
+			}
+		}
+	}
+	
+	/// The tracks that `previous()` and `next()` go to
+	private func sonosNeighbors() -> (previous: MediaTrack?, next: MediaTrack?) {
+		let queue = queueInfo.queue
+		let index = queueInfo.currentIndex
+		let next: MediaTrack? = switch playbackInfo.repeatState {
+		case .single: queue.element(at: index)
+		case .all: queue.element(at: index + 1) ?? queue.first
+		case .off: queue.element(at: index + 1)
+		}
+		return (index > 0 ? queue.element(at: index - 1) : nil, next)
+	}
+	
+	private func sonosMetadata(for track: MediaTrack) -> SonosTrackMetadata {
+		SonosTrackMetadata(
+			title: track.title,
+			artist: track.artists.map(\.name).joined(separator: ", "),
+			album: track.album?.title ?? "",
+			artworkURL: artworkURL(for: track)
+		)
+	}
+	
+	private func updateSonosProgress() {
+		playbackInfo.fraction = CGFloat(fraction())
+		playbackInfo.playbackTimeInfo = playbackTimeInfo()
+		updateActiveLyricsLine()
+	}
+	
+	private func stopLocalPlayback() {
 		NotificationCenter.default.removeObserver(self, name: NSNotification.Name.AVPlayerItemDidPlayToEndTime, object: avPlayer.currentItem)
 		avPlayer.pause()
 		avPlayer.replaceCurrentItem(with: nil)
-		if exclusiveEngine.isHogActive {
-			exclusiveEngine.stopAndRelease()
-			audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+		itemStatusObservation = nil
+		stopExclusiveTimePolling()
+		exclusiveEngine.stopAndRelease()
+		isUsingExclusiveEngine = false
+		audioDeviceManager.updateExclusiveEngineState(hogActive: false, integerMode: false, formatDescription: nil, error: nil)
+	}
+	
+	private func loadCurrentTrackOnSonos(startAt seconds: Double) {
+		guard let track = currentLoadedTrack, !followSonosSkip(to: track) else { return }
+		itemLoadID += 1
+		let loadID = itemLoadID
+		pendingResume = (track.id, seconds)
+		isFetchingStream = true
+		updateLoading()
+		Task {
+			_ = await startSonosPlayback(track: track, startAt: seconds, loadID: loadID)
 		}
-
-		let artistNames = track.artists.map(\.name).joined(separator: ", ")
-		let albumTitle = track.album?.title ?? ""
-		let artworkURL = track.album?.artwork.flatMap { artwork -> URL? in
-			switch artwork {
-			case .url(let url): return url
-			case .variants(let variants): return variants.last?.url
-			case .providerToken: return nil
-			}
-		}
-
-		let shouldPlayNow = startPlaying && playbackInfo.playing
-
+	}
+	
+	/// Returns false if there is no source for the track
+	private func startSonosPlayback(track: MediaTrack, startAt seconds: Double, loadID: Int) async -> Bool {
+		guard loadID == itemLoadID, let activeSonosPlayer else { return true }
+		isFetchingStream = true
+		activeSonosPlayer.status = "Buffering…"
+		updateLoading()
+		stopLocalPlayback()
+		
 		do {
-			try await sonosEngine.loadAndPlay(
-				fileURL: fileURL,
-				pathExtension: pathExtension,
-				title: track.title,
-				artist: artistNames,
-				album: albumTitle,
-				artworkURL: artworkURL,
-				on: group,
-				startPlaying: shouldPlayNow
-			)
-			guard loadID == itemLoadID else { return }
-
-			isUsingSonosEngine = true
-			sonosHasObservedPlaying = shouldPlayNow
-			sonosPositionSeconds = seconds
-			sonosDurationSeconds = track.duration
-			currentItemTrackID = track.id
-			isFetchingStream = false
-			playbackInfo.seekable = true
-			sonosManager.transportStatus = shouldPlayNow ? "Playing" : "Paused"
-
-			if seconds > 1 {
-				try? await sonosEngine.seek(to: seconds, on: group)
+			let prepared: PreparedSonosTrack
+			if let current = try await currentTrackForSonos(track) {
+				prepared = current
+			} else {
+				prepared = try await prepareSonosTrack(track)
 			}
-
-			playbackInfo.fraction = CGFloat(fraction())
-			playbackInfo.playbackTimeInfo = playbackTimeInfo()
-			updateActiveLyricsLine()
-			updateLoading()
-			nowPlaying.update(playing: shouldPlayNow, elapsed: seconds)
-
-			if shouldPlayNow {
-				startSonosTimePolling()
+			guard loadID == itemLoadID else { return true }
+			guard self.activeSonosPlayer != nil else {
+				avSetItem(from: track, startAt: seconds)
+				return true
 			}
+			failedItems = 0
+			useSonosTrack(prepared, for: track)
+			try await activeSonosPlayer.load(prepared.item, startAt: seconds)
+			guard loadID == itemLoadID else { return true }
+			
+			preparedSonosTracks[track.id] = prepared
+			showSonosTrack(track)
+			// Not for the previous queue's, which can load before the open page's does
+			if opensNextSonosTrack, playbackInfo.playing {
+				opensNextSonosTrack = false
+				openNowPlaying(track)
+			}
+			// Follows what the user wants now, which can have changed while loading
+			if playbackInfo.playing {
+				play()
+			} else {
+				nowPlaying.update(playing: false, elapsed: seconds)
+			}
+			syncSonosNeighbors()
 		} catch {
-			guard loadID == itemLoadID else { return }
-			logger.error("Sonos load failed for \(track.title): \(error.localizedDescription, privacy: .public)")
-			sonosManager.transportStatus = "Error: \(error.localizedDescription)"
+			guard loadID == itemLoadID else { return true }
+			logger.error("Sonos playback failed for \(track.title): \(error.localizedDescription, privacy: .public)")
+			activeSonosPlayer.status = "Error: \(error.localizedDescription)"
+			opensNextSonosTrack = error is NoSourceError && opensNextSonosTrack
+			if error is NoSourceError {
+				return false
+			}
 			isFetchingStream = false
 			playbackInfo.playing = false
 			updateLoading()
+			nowPlaying.update(playing: false, elapsed: seconds)
 		}
+		return true
 	}
-
-	private func startSonosTimePolling() {
-		stopSonosTimePolling()
-		sonosPollTask = Task { [weak self] in
-			while !Task.isCancelled {
-				try? await Task.sleep(for: .seconds(1))
-				guard !Task.isCancelled, let self else { break }
-				let active: (Bool, SonosGroupTarget?) = await MainActor.run {
-					(self.isUsingSonosEngine, self.sonosManager.activeGroup)
-				}
-				guard active.0, let group = active.1 else { break }
-				guard let snapshot = try? await self.sonosEngine.positionSnapshot(on: group) else { continue }
-				await MainActor.run {
-					guard self.isUsingSonosEngine else { return }
-					if snapshot.duration > 0 {
-						self.sonosDurationSeconds = snapshot.duration
-					}
-					if snapshot.transportState == "PLAYING" {
-						self.sonosHasObservedPlaying = true
-						self.sonosPositionSeconds = snapshot.relTime
-						self.sonosManager.transportStatus = "Playing"
-					} else if snapshot.transportState == "TRANSITIONING" {
-						self.sonosManager.transportStatus = "Buffering…"
-					} else if snapshot.transportState == "PAUSED_PLAYBACK" {
-						self.sonosManager.transportStatus = "Paused"
-					} else if snapshot.transportState == "STOPPED" && self.sonosHasObservedPlaying {
-						self.sonosHasObservedPlaying = false
-						self.sonosManager.transportStatus = "Idle"
-						self.next()
-						return
-					}
-					self.playbackInfo.fraction = CGFloat(self.fraction())
-					self.playbackInfo.playbackTimeInfo = self.playbackTimeInfo()
-					self.updateActiveLyricsLine()
-				}
+	
+	private func useSonosTrack(_ prepared: PreparedSonosTrack, for track: MediaTrack) {
+		currentAudioQuality = prepared.requestedQuality
+		currentStreamQuality = prepared.streamQuality
+		currentIsDolbyAtmos = false
+		currentStreamFormat = prepared.streamFormat
+		currentOfflineFileURL = prepared.offlineURL
+		currentPlaybackSource = prepared.source
+		currentLoadedTrack = track
+		isSourceLimitedForSonos = prepared.isLimited
+	}
+	
+	private func showSonosTrack(_ track: MediaTrack) {
+		pendingResume = nil
+		currentItemTrackID = track.id
+		isFetchingStream = false
+		playbackInfo.seekable = true
+		updateLoading()
+		updateSonosProgress()
+		nowPlaying.update(track: track, artworkURL: artworkURL(for: track))
+	}
+	
+	/// The group went on to the track by itself, so it isn't loaded again. Returns false if the group isn't at it.
+	private func followSonosSkip(to track: MediaTrack) -> Bool {
+		guard let activeSonosPlayer, let prepared = preparedSonosTracks[track.id],
+			  activeSonosPlayer.adoptSkip(to: track.id) else { return false }
+		itemLoadID += 1
+		failedItems = 0
+		if lyricsTrackID != track.id {
+			resetLyricsFollowing()
+		}
+		useSonosTrack(prepared, for: track)
+		showSonosTrack(track)
+		nowPlaying.update(playing: playbackInfo.playing, elapsed: activeSonosPlayer.position)
+		if playbackInfo.playing {
+			queueInfo.addToHistory(track: track)
+		}
+		syncSonosNeighbors()
+		return true
+	}
+	
+	private struct NoSourceError: Error {}
+	
+	private struct PreparedSonosTrack {
+		let item: SonosItem
+		let offlineURL: URL?
+		let source: PlaybackSource?
+		let requestedQuality: AudioQuality
+		let streamQuality: AudioQuality?
+		let streamFormat: StreamFormat
+		/// Whether it's not the best source, which Sonos can't play
+		let isLimited: Bool
+	}
+	
+	/// The source the track played from on another output, if Sonos can play it as well, which saves resolving it again
+	private func currentTrackForSonos(_ track: MediaTrack) async throws -> PreparedSonosTrack? {
+		guard currentLoadedTrack?.id == track.id, currentStreamFormat.trackID == track.id, currentStreamFormat.sampleRate != nil,
+			  !currentIsDolbyAtmos, currentAudioQuality == nextAudioQuality, canPlayOnSonos(currentStreamFormat),
+			  currentOfflineFileURL != nil || currentPlaybackSource != nil else { return nil }
+		let (offlineURL, source, format, streamQuality, quality, isLimited) =
+			(currentOfflineFileURL, currentPlaybackSource, currentStreamFormat, currentStreamQuality, currentAudioQuality, isSourceLimitedForSonos)
+		return PreparedSonosTrack(
+			item: try await sonosItem(for: track, offlineURL: offlineURL, source: source, quality: streamQuality ?? quality),
+			offlineURL: offlineURL,
+			source: source,
+			requestedQuality: quality,
+			streamQuality: streamQuality,
+			streamFormat: format,
+			isLimited: isLimited
+		)
+	}
+	
+	/// Sonos plays stereo with up to 48 kHz
+	private func canPlayOnSonos(_ format: StreamFormat) -> Bool {
+		(format.sampleRate ?? 0) <= 48_000 && (format.bitDepth ?? 16) <= sonosManager.activeGroup?.maxBitDepth ?? 24
+	}
+	
+	/// Downloads the track in the best quality that a group can play, so that it can have it in its queue
+	private func prepareSonosTrack(_ track: MediaTrack) async throws -> PreparedSonosTrack {
+		guard track.isPlayable else { throw NoSourceError() }
+		let quality = nextAudioQuality
+		var isLimited = false
+		if let offlineStream = await context?.offline?.stream(forTrack: track.id) {
+			let format = await Self.audioFormat(of: AVURLAsset(url: offlineStream.url))
+			if !offlineStream.isDolbyAtmos, canPlayOnSonos(format) {
+				return try await preparedSonosTrack(track, offlineURL: offlineStream.url, source: nil, requestedQuality: quality, isLimited: false)
 			}
+			isLimited = true
 		}
+		
+		var source = await playbackSource(for: track, quality: quality, allowsSpatialAudio: false)
+		if let best = source, !best.url.isFileURL, best.deliveredQuality ?? AudioQualityTier(quality) == .hiResLossless,
+		   best.sampleRate == nil || !canPlayOnSonos(StreamFormat(sampleRate: best.sampleRate, bitDepth: best.bitDepth)) {
+			source = await playbackSource(for: track, quality: .high, allowsSpatialAudio: false)
+			isLimited = true
+		}
+		guard let source else { throw NoSourceError() }
+		return try await preparedSonosTrack(track, offlineURL: nil, source: source, requestedQuality: quality, isLimited: isLimited || preferDolbyAtmos)
 	}
-
-	private func stopSonosTimePolling() {
-		sonosPollTask?.cancel()
-		sonosPollTask = nil
+	
+	private func preparedSonosTrack(
+		_ track: MediaTrack,
+		offlineURL: URL?,
+		source: PlaybackSource?,
+		requestedQuality: AudioQuality,
+		isLimited: Bool
+	) async throws -> PreparedSonosTrack {
+		try Task.checkCancellation()
+		let streamQuality = source?.deliveredQuality.map { AudioQuality($0) }
+		let item = try await sonosItem(for: track, offlineURL: offlineURL, source: source, quality: streamQuality ?? (isLimited ? .high : requestedQuality))
+		var format = await Self.audioFormat(of: AVURLAsset(url: item.fileURL))
+		format.trackID = track.id
+		return PreparedSonosTrack(
+			item: item,
+			offlineURL: offlineURL,
+			source: source,
+			requestedQuality: requestedQuality,
+			streamQuality: streamQuality,
+			streamFormat: format,
+			isLimited: isLimited
+		)
+	}
+	
+	private func sonosItem(for track: MediaTrack, offlineURL: URL?, source: PlaybackSource?, quality: AudioQuality) async throws -> SonosItem {
+		let file = try await sonosFile(for: track, offlineURL: offlineURL, source: source, quality: quality)
+		return SonosItem(
+			trackID: track.id,
+			fileURL: file.url,
+			pathExtension: file.pathExtension,
+			metadata: sonosMetadata(for: track),
+			duration: track.duration
+		)
+	}
+	
+	/// A complete local file, which the group can seek in
+	private func sonosFile(for track: MediaTrack, offlineURL: URL?, source: PlaybackSource?, quality: AudioQuality) async throws -> (url: URL, pathExtension: String) {
+		if let offlineURL {
+			return (offlineURL, offlineURL.pathExtension)
+		}
+		guard let source else {
+			throw URLError(.fileDoesNotExist)
+		}
+		if source.url.isFileURL {
+			return (source.url, source.pathExtension)
+		}
+		let qualityKey = quality.rawValue
+		let cacheID = Self.exclusiveCacheID(for: track)
+		if let cached = exclusiveTrackCache.existingURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension) {
+			return (cached, source.pathExtension)
+		}
+		let url = exclusiveTrackCache.fileURL(for: cacheID, qualityKey: qualityKey, pathExtension: source.pathExtension)
+		try await source.download(url)
+		exclusiveTrackCache.markStored(url)
+		return (url, source.pathExtension)
 	}
 	#endif
 }

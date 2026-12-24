@@ -66,7 +66,6 @@ struct AudioDeviceList: View {
 
 					HStack(spacing: Inline.spacing) {
 						AudioDeviceColumnHeader(title: "Sonos")
-						ExperimentalBadge()
 						Spacer(minLength: 4)
 						if sonosManager.isDiscovering {
 							ProgressView()
@@ -99,9 +98,16 @@ struct AudioDeviceList: View {
 											.font(.system(size: 12))
 											.foregroundStyle(isActive ? .primary : .secondary)
 											.frame(width: 16, alignment: .center)
-										Text(group.displayName)
-											.font(.system(size: 12, weight: isActive ? .medium : .regular))
-											.lineLimit(1)
+										VStack(alignment: .leading, spacing: Metadata.lineSpacing) {
+											Text(group.displayName)
+												.font(.system(size: 12, weight: isActive ? .medium : .regular))
+											if let activity = sonosManager.activities[group.id] {
+												Text(activity.label)
+													.font(.system(size: 10))
+													.foregroundStyle(.secondary)
+											}
+										}
+										.lineLimit(1)
 										Spacer(minLength: 4)
 										if isActive {
 											Image(systemName: "checkmark.circle.fill")
@@ -127,6 +133,9 @@ struct AudioDeviceList: View {
 				}
 			}
 			.padding(Popover.padding)
+		}
+		.task {
+			await sonosManager.watchActivities()
 		}
 	}
 }

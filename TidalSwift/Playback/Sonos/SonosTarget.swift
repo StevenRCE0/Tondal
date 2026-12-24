@@ -35,6 +35,12 @@ nonisolated struct SonosGroupTarget: Identifiable, Hashable, Sendable {
 		rooms.first { $0.id == id } ?? rooms.first
 	}
 
+	/// Speakers of the S1 system, which stays at version 57, only play 16 bit
+	var maxBitDepth: Int {
+		let versions = rooms.compactMap { $0.software.split(separator: ".").first.flatMap { Int($0) } }
+		return versions.contains { $0 <= 57 } ? 16 : 24
+	}
+
 	var displayName: String {
 		switch rooms.count {
 		case 0: return coordinatorIP
@@ -62,5 +68,36 @@ nonisolated struct SonosGroupTarget: Identifiable, Hashable, Sendable {
 		let models = rooms.map(\.model).filter { !$0.isEmpty }
 		if models.isEmpty { return "Sonos" }
 		return Array(NSOrderedSet(array: models)).compactMap { $0 as? String }.joined(separator: " · ")
+	}
+}
+
+/// What a group plays, whoever started it
+nonisolated struct SonosActivity: Hashable, Sendable {
+	enum State {
+		case playing, buffering, paused
+	}
+
+	let state: State
+	let title: String
+
+	init?(_ nowPlaying: SonosKit.NowPlaying) {
+		let placeholder = SonosTrackMetadata.placeholder
+		guard nowPlaying.title != placeholder.title || nowPlaying.artist != placeholder.artist else { return nil }
+		switch nowPlaying.state {
+		case "PLAYING": state = .playing
+		case "TRANSITIONING": state = .buffering
+		case "PAUSED_PLAYBACK": state = .paused
+		default: return nil
+		}
+		title = [nowPlaying.title, nowPlaying.artist].filter { !$0.isEmpty }.joined(separator: " – ")
+	}
+
+	var label: String {
+		let stateName = switch state {
+		case .playing: "Playing"
+		case .buffering: "Buffering…"
+		case .paused: "Paused"
+		}
+		return title.isEmpty ? stateName : "\(stateName) · \(title)"
 	}
 }

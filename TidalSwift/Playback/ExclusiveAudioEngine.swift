@@ -1889,7 +1889,8 @@ nonisolated private func exclusiveHALIOProc(
 final class ExclusiveTrackCache {
 	private let directoryURL: URL
 	private var accessOrder: [URL] = []
-	private let maxCachedFiles = 3
+	/// Enough for the tracks around the current one, which Sonos groups have in their queue
+	private let maxCachedFiles = 5
 	
 	init() {
 		directoryURL = FileManager.default.temporaryDirectory.appendingPathComponent("TondalExclusiveCache", isDirectory: true)

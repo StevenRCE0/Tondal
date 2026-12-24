@@ -18,7 +18,10 @@ nonisolated final class SonosAudioServer: @unchecked Sendable {
 	private var port: UInt16 = 0
 	private var hostedFiles: [String: HostedFile] = [:]
 	private var tokenOrder: [String] = []
-	private let maxHostedFiles = 4
+	private let maxHostedFiles = 8
+	private static let eventPrefix = "/event/"
+	/// Called off the main thread with the ID of the group whose playback changed
+	private var onEvent: (@Sendable (String) -> Void)?
 
 	/// Ensures the listener is running and returns a LAN-reachable HTTP URL for `fileURL`.
 	func host(fileURL: URL, pathExtension: String) throws -> URL {
@@ -48,6 +51,37 @@ nonisolated final class SonosAudioServer: @unchecked Sendable {
 			throw SonosError.invalid("Failed to construct local Sonos stream URL.")
 		}
 		return url
+	}
+
+	func setEventHandler(_ onEvent: @escaping @Sendable (String) -> Void) {
+		queue.sync { self.onEvent = onEvent }
+	}
+
+	/// Where a speaker sends the events of the group
+	func eventURL(for groupID: String) throws -> URL {
+		try ensureStarted()
+		guard let ip = Discovery.localIPv4(),
+			  let url = URL(string: "http://\(ip):\(queue.sync { port })\(Self.eventPrefix)\(groupID)") else {
+			throw SonosError.invalid("Failed to construct local Sonos event URL.")
+		}
+		return url
+	}
+
+	/// Whether the URL is from an earlier launch, so speakers can't play it anymore. Not for one of another Mac, which may still run.
+	func isDead(_ uri: String) -> Bool {
+		Self.isHosted(uri) && !isServing(uri)
+	}
+
+	func isServing(_ uri: String) -> Bool {
+		guard Self.isHosted(uri), let url = URL(string: uri) else { return false }
+		return queue.sync { url.port == Int(port) && hostedFiles[url.lastPathComponent] != nil }
+	}
+
+	private static func isHosted(_ uri: String) -> Bool {
+		guard let url = URL(string: uri), url.scheme == "http", url.host() == Discovery.localIPv4(),
+			  url.deletingLastPathComponent().lastPathComponent == "audio",
+			  UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil else { return false }
+		return true
 	}
 
 	private func ensureStarted() throws {
@@ -123,7 +157,11 @@ nonisolated final class SonosAudioServer: @unchecked Sendable {
 
 			if let headerEnd = accumulated.range(of: Data("\r\n\r\n".utf8)) {
 				let headerData = accumulated[..<headerEnd.lowerBound]
-				self.respond(to: headerData, on: connection)
+				if headerData.starts(with: Data("NOTIFY ".utf8)) {
+					self.receiveEvent(headerData, receivedCount: accumulated.count - headerEnd.upperBound, on: connection)
+				} else {
+					self.respond(to: headerData, on: connection)
+				}
 				return
 			}
 
@@ -133,6 +171,36 @@ nonisolated final class SonosAudioServer: @unchecked Sendable {
 			}
 			self.receiveRequest(on: connection, buffer: accumulated)
 		}
+	}
+
+	/// The event's content doesn't matter, as the group is asked for its state then, but the speaker wants it to be read
+	private func receiveEvent(_ headerData: Data, receivedCount: Int, on connection: NWConnection) {
+		let lines = String(decoding: headerData, as: UTF8.self).components(separatedBy: "\r\n")
+		let length = lines.first { $0.lowercased().hasPrefix("content-length:") }
+			.flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
+		let path = lines.first?.split(separator: " ").dropFirst().first ?? ""
+		
+		@Sendable func finish() {
+			sendSimpleResponse(status: "200 OK", on: connection)
+			if path.hasPrefix(Self.eventPrefix) {
+				onEvent?(String(path.dropFirst(Self.eventPrefix.count)))
+			}
+		}
+		@Sendable func receive(remaining: Int) {
+			guard remaining > 0 else {
+				finish()
+				return
+			}
+			connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
+				let count = data?.count ?? 0
+				if isComplete || error != nil || count == 0 {
+					finish()
+				} else {
+					receive(remaining: remaining - count)
+				}
+			}
+		}
+		receive(remaining: length - receivedCount)
 	}
 
 	private func respond(to headerData: Data, on connection: NWConnection) {
@@ -166,8 +234,7 @@ nonisolated final class SonosAudioServer: @unchecked Sendable {
 			sendSimpleResponse(status: "404 Not Found", on: connection)
 			return
 		}
-		let token = String(pathOnly.dropFirst(prefix.count))
-		guard let hosted = hostedFiles[token] else {
+		guard let hosted = hostedFiles[String(pathOnly.dropFirst(prefix.count))] else {
 			sendSimpleResponse(status: "404 Not Found", on: connection)
 			return
 		}

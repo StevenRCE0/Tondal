@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SonosSettingsView: View {
 	@Environment(SonosManager.self) private var sonosManager
+	@State private var learningGroup: SonosGroupTarget?
 
 	var body: some View {
 		@Bindable var sonosManager = sonosManager
@@ -10,15 +11,24 @@ struct SonosSettingsView: View {
 			Section {
 				Toggle("Enable Sonos Playback", isOn: $sonosManager.isEnabled)
 			} header: {
-				HStack(spacing: Inline.spacing) {
-					Text("Sonos Support")
-					ExperimentalBadge()
-				}
+				Text("Sonos Support")
 			} footer: {
 				Text("When enabled, Tondal discovers Sonos speakers on your local network and lists active Sonos groups in the audio device menu.")
 			}
 
 			if sonosManager.isEnabled {
+				Section("Handoff") {
+					Toggle(isOn: $sonosManager.startsFromSpeakers) {
+						Text("Handoff to Sonos")
+						Text("Press play on a speaker to move the music there. If nothing is playing, the open album or playlist starts.")
+					}
+					Toggle(isOn: $sonosManager.buttonPlaysOpenPage) {
+						Text("Cassette Player Mode")
+						Text("The speaker’s button always plays the album or playlist you have open, and pauses it.")
+					}
+					.disabled(!sonosManager.startsFromSpeakers)
+				}
+
 				Section("Discovery") {
 					HStack {
 						Button("Scan for Speakers") {
@@ -65,6 +75,11 @@ struct SonosSettingsView: View {
 								Text(group.coordinatorIP)
 									.font(.caption.monospacedDigit())
 									.foregroundStyle(.tertiary)
+								if sonosManager.startsFromSpeakers {
+									Button("Learn Play Button…") {
+										learningGroup = group
+									}
+								}
 							}
 						}
 					}
@@ -72,16 +87,8 @@ struct SonosSettingsView: View {
 			}
 		}
 		.formStyle(.grouped)
-	}
-}
-
-struct ExperimentalBadge: View {
-	var body: some View {
-		Text("Experimental")
-			.font(.caption2.weight(.medium))
-			.foregroundStyle(.secondary)
-			.padding(.horizontal, 6)
-			.padding(.vertical, 2)
-			.background(.quaternary, in: Capsule())
+		.sheet(item: $learningGroup) { group in
+			SonosButtonLearningView(group: group)
+		}
 	}
 }

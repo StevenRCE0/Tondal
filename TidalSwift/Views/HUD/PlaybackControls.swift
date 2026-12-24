@@ -8,6 +8,9 @@ struct PlaybackControls: View {
 
     @Environment(PlaybackInfo.self) private var playbackInfo
     @Environment(QueueInfo.self) private var queueInfo
+    @Environment(SonosManager.self) private var sonosManager
+
+    @State private var isSpeakerButtonPressed = false
 
     var body: some View {
         HStack(spacing: PlayerBar.buttonSpacing) {
@@ -33,23 +36,20 @@ struct PlaybackControls: View {
                         .font(.system(size: 14))
                         .playerControl()
                 }
-                if playbackInfo.playing {
-                    Button {
-                        player.pause()
-                    } label: {
-                        Image(systemName: "pause.fill")
-                            .font(.system(size: 16))
-                            .playerControl()
-                    }
-                } else {
-                    Button {
-                        player.play()
-                    } label: {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 16))
-                            .playerControl()
-                    }
+                Button {
+                    player.togglePlay()
+                } label: {
+                    Image(systemName: playbackInfo.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16))
+                        .playerControl()
                 }
+                .buttonStyle(
+                    RaisedPlayButtonStyle(
+                        isRaised: sonosManager.showsButtonIndicator,
+                        isPressed: isSpeakerButtonPressed
+                    )
+                )
+                .help(sonosHelp)
                 Button {
                     player.next()
                 } label: {
@@ -79,6 +79,22 @@ struct PlaybackControls: View {
                 .help("Repeat")
             }
             .buttonStyle(.plain)
+        }
+        .task(id: sonosManager.pressCount) {
+            guard sonosManager.isShowingPress else { return }
+            isSpeakerButtonPressed = true
+            try? await Task.sleep(for: .milliseconds(180))
+            isSpeakerButtonPressed = false
+        }
+    }
+
+    private var sonosHelp: String {
+        if sonosManager.isButtonConnected {
+            "Connected to the Sonos Button"
+        } else if sonosManager.showsButtonIndicator {
+            "Ready to Hand Off to Sonos"
+        } else {
+            ""
         }
     }
 

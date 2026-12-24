@@ -8,6 +8,9 @@ private let logger = Logger(category: "SonosManager")
 @Observable
 final class SonosManager {
 	private static let isEnabledKey = "SonosManager.isEnabled"
+	private static let knownIPsKey = "SonosManager.knownIPs"
+	private static let buttonPlaysOpenPageKey = "SonosManager.buttonPlaysOpenPage"
+	private static let startsFromSpeakersKey = "SonosManager.startsFromSpeakers"
 
 	private(set) var groups: [SonosGroupTarget] = []
 	private(set) var isDiscovering = false
@@ -25,10 +28,65 @@ final class SonosManager {
 				isDiscovering = false
 				clearSelection()
 				groups = []
+				activities = [:]
 				lastError = nil
+			}
+			onIdleWatchChange?()
+		}
+	}
+
+	/// Whether play on a group that has nothing from the app starts the app's music there
+	var startsFromSpeakers: Bool {
+		didSet {
+			UserDefaults.standard.set(startsFromSpeakers, forKey: Self.startsFromSpeakersKey)
+			onIdleWatchChange?()
+		}
+	}
+
+	/// Whether the app's music plays on Sonos, and the button does more there than play and pause
+	var isButtonConnected: Bool { watchesIdleGroups && buttonPlaysOpenPage && selectedGroupID != nil }
+	/// Counts the presses the app answered
+	private(set) var pressCount = 0
+	/// The indicator stays until it has shown the press
+	private(set) var isShowingPress = false
+	@ObservationIgnored private var showPressTask: Task<Void, Never>?
+	var showsButtonIndicator: Bool { isShowingPress || isButtonConnected || !handoffGroups.isEmpty }
+
+	func showPress() {
+		pressCount += 1
+		isShowingPress = true
+		showPressTask?.cancel()
+		showPressTask = Task {
+			try? await Task.sleep(for: .seconds(1))
+			if !Task.isCancelled {
+				isShowingPress = false
 			}
 		}
 	}
+
+	/// The groups whose button was found to hand off to them
+	var readyGroupIDs: Set<String> = []
+	/// The groups the music can move to with their button, none while it plays on Sonos already
+	var handoffGroups: [SonosGroupTarget] {
+		guard selectedGroupID == nil else { return [] }
+		return groups.filter { readyGroupIDs.contains($0.id) }
+	}
+
+	/// Whether the button also starts the page open in the app while the group plays for the app already, unless that's what plays
+	var buttonPlaysOpenPage: Bool {
+		didSet {
+			UserDefaults.standard.set(buttonPlaysOpenPage, forKey: Self.buttonPlaysOpenPageKey)
+		}
+	}
+
+	var watchesIdleGroups: Bool { isEnabled && startsFromSpeakers }
+	let buttonLearner = SonosButtonLearner()
+	/// Whether the speakers' buttons start the app's music right now
+	var answersButtons: Bool { watchesIdleGroups && !buttonLearner.isLearning }
+	@ObservationIgnored var onIdleWatchChange: (() -> Void)?
+
+	/// What the groups play, by group ID, selected or not. A group is missing while it plays nothing or can't be reached.
+	private(set) var activities: [String: SonosActivity] = [:]
 
 	/// Coordinator UUID of the currently selected Sonos group, or `nil` when outputting to CoreAudio.
 	var selectedGroupID: String? {
@@ -54,7 +112,7 @@ final class SonosManager {
 	@ObservationIgnored var onGroupVolumeRefresh: ((Float) -> Void)?
 	/// The user set a single room's volume, which changes the group's
 	@ObservationIgnored var onRoomVolumeChange: ((Float) -> Void)?
-	@ObservationIgnored private let volumeClient = SOAPClient(timeout: 3)
+	@ObservationIgnored private let client = SOAPClient(timeout: 3)
 	@ObservationIgnored private var volumePollTask: Task<Void, Never>?
 	@ObservationIgnored private var pendingVolumeWrites: [String: VolumeWrite] = [:]
 	@ObservationIgnored private var volumeWriteTasks: [String: Task<Void, Never>] = [:]
@@ -68,6 +126,8 @@ final class SonosManager {
 	init() {
 		let enabled = UserDefaults.standard.bool(forKey: Self.isEnabledKey)
 		self.isEnabled = enabled
+		self.buttonPlaysOpenPage = UserDefaults.standard.bool(forKey: Self.buttonPlaysOpenPageKey)
+		self.startsFromSpeakers = UserDefaults.standard.bool(forKey: Self.startsFromSpeakersKey)
 		if enabled {
 			startDiscovery()
 		}
@@ -86,7 +146,14 @@ final class SonosManager {
 		guard isEnabled, !isDiscovering else { return }
 		discoveryTask?.cancel()
 		discoveryTask = Task { @MainActor [weak self] in
-			await self?.discover()
+			// Nothing can be found yet while the network is still connecting, like after waking up
+			var retryDelay = Duration.seconds(5)
+			while !Task.isCancelled {
+				await self?.discover()
+				guard let self, isEnabled, groups.isEmpty else { return }
+				try? await Task.sleep(for: retryDelay)
+				retryDelay = min(retryDelay * 2, .seconds(60))
+			}
 		}
 	}
 
@@ -100,19 +167,49 @@ final class SonosManager {
 			lastDiscoveryDate = Date()
 		}
 
-		let client = SOAPClient(timeout: 5)
-		let ips = await Discovery.discover(client: client)
-		guard !Task.isCancelled else { return }
-
-		guard !ips.isEmpty else {
-			groups = []
-			if selectedGroupID != nil {
-				clearSelection()
+		// Scanning the network takes several seconds, so the speakers known from before are asked first
+		let knownIPs = UserDefaults.standard.stringArray(forKey: Self.knownIPsKey) ?? []
+		if groups.isEmpty, !knownIPs.isEmpty {
+			let knownGroups = await loadGroups(from: knownIPs)
+			guard !Task.isCancelled, isEnabled else { return }
+			if !knownGroups.isEmpty {
+				groups = knownGroups
+				logger.info("Found \(knownGroups.count) known Sonos group(s)")
 			}
+		}
+
+		let foundIPs = await Discovery.discover(client: SOAPClient(timeout: 5))
+		guard !Task.isCancelled, isEnabled else { return }
+		// The scan can miss a speaker that answers by itself
+		let ips = Set(foundIPs).union(groups.flatMap(\.rooms).map(\.ip))
+		guard !ips.isEmpty else {
 			lastError = "No Sonos speakers found on the local network."
 			return
 		}
 
+		lastError = nil
+		var discoveredGroups = await loadGroups(from: Array(ips))
+		if discoveredGroups.isEmpty, !groups.isEmpty {
+			// A busy speaker can take a moment to answer, which shouldn't stop what plays on it
+			try? await Task.sleep(for: .seconds(2))
+			discoveredGroups = await loadGroups(from: Array(ips))
+		}
+		guard !Task.isCancelled, isEnabled else { return }
+		groups = discoveredGroups
+		if let selectedGroupID, !discoveredGroups.contains(where: { $0.id == selectedGroupID }) {
+			clearSelection()
+		}
+
+		if discoveredGroups.isEmpty {
+			lastError = lastError ?? "No playable Sonos groups found."
+		} else {
+			UserDefaults.standard.set(discoveredGroups.flatMap(\.rooms).map(\.ip), forKey: Self.knownIPsKey)
+			logger.info("Discovered \(discoveredGroups.count) Sonos group(s)")
+		}
+	}
+
+	private func loadGroups(from ips: [String]) async -> [SonosGroupTarget] {
+		let client = SOAPClient(timeout: 5)
 		let systems = await Discovery.systems(ips, client: SOAPClient(timeout: 3))
 		var discoveredGroups: [SonosGroupTarget] = []
 
@@ -157,23 +254,39 @@ final class SonosManager {
 				}
 			} catch {
 				logger.error("Failed loading Sonos household at \(system.seed): \(error.localizedDescription)")
-				lastError = error.localizedDescription
+				self.lastError = error.localizedDescription
 			}
 		}
 
-		discoveredGroups.sort { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+		return discoveredGroups.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+	}
 
-		groups = discoveredGroups
+	// MARK: - Activity
 
-		if let selectedGroupID, !discoveredGroups.contains(where: { $0.id == selectedGroupID }) {
-			clearSelection()
+	/// Keeps `activities` current until the task is cancelled, for as long as they are shown
+	func watchActivities() async {
+		while !Task.isCancelled {
+			await refreshActivities()
+			try? await Task.sleep(for: .seconds(2))
 		}
+	}
 
-		if discoveredGroups.isEmpty && lastError == nil {
-			lastError = "No playable Sonos groups found."
-		} else {
-			logger.info("Discovered \(discoveredGroups.count) Sonos group(s)")
+	private func refreshActivities() async {
+		guard isEnabled else { return }
+		let refreshed = await withTaskGroup(of: (String, SonosActivity?).self) { [groups, client] tasks in
+			for group in groups {
+				tasks.addTask {
+					(group.id, (try? await client.nowPlaying(group.coordinatorIP)).flatMap(SonosActivity.init))
+				}
+			}
+			var activities: [String: SonosActivity] = [:]
+			for await (id, activity) in tasks {
+				activities[id] = activity
+			}
+			return activities
 		}
+		guard !Task.isCancelled, isEnabled, refreshed != activities else { return }
+		activities = refreshed
 	}
 
 	// MARK: - Volume
@@ -242,13 +355,13 @@ final class SonosManager {
 		pendingVolumeWrites[room.id] = write
 		lastVolumeWrites[room.id] = .now
 		guard volumeWriteTasks[room.id] == nil else { return }
-		volumeWriteTasks[room.id] = Task { [weak self, volumeClient] in
+		volumeWriteTasks[room.id] = Task { [weak self, client] in
 			while let next = self?.pendingVolumeWrites.removeValue(forKey: room.id) {
 				do {
 					if let volume = next.volume {
-						try await volumeClient.setVolume(room.ip, Int((volume * 100).rounded()))
+						try await client.setVolume(room.ip, Int((volume * 100).rounded()))
 					}
-					try await volumeClient.setMute(room.ip, next.isMuted)
+					try await client.setMute(room.ip, next.isMuted)
 				} catch {
 					logger.error("Failed setting volume of \(room.name): \(error.localizedDescription)")
 				}
@@ -274,9 +387,9 @@ final class SonosManager {
 	private func refreshVolumes() async {
 		guard let group = activeGroup else { return }
 		let start = ContinuousClock.now
-		let volumes = await withTaskGroup(of: (String, Int?).self) { [volumeClient] tasks in
+		let volumes = await withTaskGroup(of: (String, Int?).self) { [client] tasks in
 			for room in group.rooms {
-				tasks.addTask { (room.id, try? await volumeClient.volume(room.ip)) }
+				tasks.addTask { (room.id, try? await client.volume(room.ip)) }
 			}
 			var volumes: [String: Int] = [:]
 			for await (id, volume) in tasks {
