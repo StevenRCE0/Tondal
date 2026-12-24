@@ -7,39 +7,38 @@
 //
 
 import Foundation
-import TidalSwiftLib
 
 @Observable
 final class SortingState {
 	// Library
-	var libraryPlaylistSorting: PlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryPlaylistSorting: MediaPlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var libraryPlaylistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	/// Shows the playlists in their folders, instead of all in one grid
 	var libraryPlaylistShowsFolders: Bool = true { didSet { hasUnsavedChanges = true } }
 	
-	var libraryAlbumSorting: AlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryAlbumSorting: MediaAlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var libraryAlbumReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var libraryTrackSorting: TrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryTrackSorting: MediaTrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var libraryTrackReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var libraryVideoSorting: VideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryVideoSorting: MediaVideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var libraryVideoReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var libraryArtistSorting: ArtistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var libraryArtistSorting: MediaArtistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var libraryArtistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
 	// Offline
-	var offlinePlaylistSorting: PlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var offlinePlaylistSorting: MediaPlaylistSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var offlinePlaylistReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var offlineAlbumSorting: AlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var offlineAlbumSorting: MediaAlbumSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var offlineAlbumReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var offlineTrackSorting: TrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var offlineTrackSorting: MediaTrackSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var offlineTrackReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
-	var offlineVideoSorting: VideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
+	var offlineVideoSorting: MediaVideoSorting = .dateAdded { didSet { hasUnsavedChanges = true } }
 	var offlineVideoReversed: Bool = false { didSet { hasUnsavedChanges = true } }
 	
 	@ObservationIgnored var hasUnsavedChanges = false
@@ -47,33 +46,33 @@ final class SortingState {
 
 struct CodableSortingState: Codable {
 	// Library
-	var libraryPlaylistSorting: PlaylistSorting
+	var libraryPlaylistSorting: MediaPlaylistSorting
 	var libraryPlaylistReversed: Bool
 	
-	var libraryAlbumSorting: AlbumSorting
+	var libraryAlbumSorting: MediaAlbumSorting
 	var libraryAlbumReversed: Bool
 	
-	var libraryTrackSorting: TrackSorting
+	var libraryTrackSorting: MediaTrackSorting
 	var libraryTrackReversed: Bool
 	
-	var libraryVideoSorting: VideoSorting
+	var libraryVideoSorting: MediaVideoSorting
 	var libraryVideoReversed: Bool
 	
-	var libraryArtistSorting: ArtistSorting
+	var libraryArtistSorting: MediaArtistSorting
 	var libraryArtistReversed: Bool
 	
 	// Offline
-	var offlinePlaylistSorting: PlaylistSorting
+	var offlinePlaylistSorting: MediaPlaylistSorting
 	var offlinePlaylistReversed: Bool
 	
-	var offlineAlbumSorting: AlbumSorting
+	var offlineAlbumSorting: MediaAlbumSorting
 	var offlineAlbumReversed: Bool
 	
-	var offlineTrackSorting: TrackSorting
+	var offlineTrackSorting: MediaTrackSorting
 	var offlineTrackReversed: Bool
 	
 	// Optional, as states saved before offline videos lack them
-	var offlineVideoSorting: VideoSorting?
+	var offlineVideoSorting: MediaVideoSorting?
 	var offlineVideoReversed: Bool?
 	
 	// Optional, as states saved before playlist folders lack it

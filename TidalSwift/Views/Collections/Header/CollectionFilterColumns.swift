@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct AlbumFilterColumns<SortValue: Hashable>: View {
+struct AlbumFilterColumns<SortValue: CollectionSorting>: View {
 	@Binding var filter: AlbumFilter
 	var sortSelection: Binding<SortValue>?
 	var sortOptions: [CollectionSortOption<SortValue>] = []
@@ -47,7 +47,7 @@ struct AlbumFilterColumns<SortValue: Hashable>: View {
 	}
 }
 
-struct TrackFilterColumns<SortValue: Hashable>: View {
+struct TrackFilterColumns<SortValue: CollectionSorting>: View {
 	@Binding var filter: TrackFilter
 	@Binding var sortSelection: SortValue
 	let sortOptions: [CollectionSortOption<SortValue>]
@@ -92,7 +92,7 @@ struct TrackFilterColumns<SortValue: Hashable>: View {
 	}
 }
 
-struct PlaylistFilterColumns<SortValue: Hashable>: View {
+struct PlaylistFilterColumns<SortValue: CollectionSorting>: View {
 	@Binding var filter: PlaylistFilter
 	@Binding var sortSelection: SortValue
 	let sortOptions: [CollectionSortOption<SortValue>]
@@ -144,7 +144,7 @@ struct PlaylistFilterColumns<SortValue: Hashable>: View {
 	}
 }
 
-struct VideoFilterColumns<SortValue: Hashable>: View {
+struct VideoFilterColumns<SortValue: CollectionSorting>: View {
 	@Binding var filter: VideoFilter
 	@Binding var sortSelection: SortValue
 	let sortOptions: [CollectionSortOption<SortValue>]
@@ -176,7 +176,7 @@ struct VideoFilterColumns<SortValue: Hashable>: View {
 	}
 }
 
-struct ArtistFilterColumns<SortValue: Hashable>: View {
+struct ArtistFilterColumns<SortValue: CollectionSorting>: View {
 	@Binding var sortSelection: SortValue
 	let sortOptions: [CollectionSortOption<SortValue>]
 	@Binding var sortReversed: Bool

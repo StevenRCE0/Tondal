@@ -1,13 +1,14 @@
 import SwiftUI
 import TidalSwiftLib
 
-private let albumSortOptions: [CollectionSortOption<AlbumSorting>] = [
+private let albumSortOptions: [CollectionSortOption<MediaAlbumSorting>] = [
 	.init(title: "Date Added", value: .dateAdded),
 	.init(title: "Title", value: .title),
 	.init(title: "Artist", value: .artists),
 	.init(title: "Release Date", value: .releaseDate),
 	.init(title: "Duration", value: .duration),
-	.init(title: "Popularity", value: .popularity)
+	.init(title: "Popularity", value: .popularity),
+	.init(title: "Random Order", value: .random)
 ]
 
 struct LibraryAlbums: View {
@@ -19,6 +20,7 @@ struct LibraryAlbums: View {
 	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = AlbumFilter()
+	@State private var randomOrder = RandomOrder()
 	@State private var displayedAlbums: [MediaAlbum] = []
 	
 	private var allAlbums: [MediaAlbum] {
@@ -33,7 +35,7 @@ struct LibraryAlbums: View {
 			base = allAlbums
 		}
 		displayedAlbums = base
-			.sortedAlbums(by: sortingState.libraryAlbumSorting)
+			.sortedAlbums(by: sortingState.libraryAlbumSorting, randomOrder: randomOrder)
 			.reversed(sortingState.libraryAlbumReversed)
 	}
 	
@@ -41,7 +43,7 @@ struct LibraryAlbums: View {
 		let sortTitle = albumSortOptions.first { $0.value == sortingState.libraryAlbumSorting }?.title
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
-			sortReversed: sortingState.libraryAlbumReversed,
+			sortReversed: sortingState.libraryAlbumReversed && sortingState.libraryAlbumSorting.isDirectional,
 			filterParts: filter.summaryParts,
 			searchScope: filter.trimmedSearchText.isEmpty ? nil : "albums"
 		)

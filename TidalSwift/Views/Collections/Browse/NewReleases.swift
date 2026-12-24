@@ -43,7 +43,7 @@ struct NewReleases: View {
 					#endif
 					.controlSize(.small)
 			} filterColumns: {
-				AlbumFilterColumns<Int>(filter: $filter)
+				AlbumFilterColumns<MediaAlbumSorting>(filter: $filter)
 			}
 			
 			ScrollView {

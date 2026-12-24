@@ -1,13 +1,14 @@
 import SwiftUI
 import TidalSwiftLib
 
-private let videoSortOptions: [CollectionSortOption<VideoSorting>] = [
+private let videoSortOptions: [CollectionSortOption<MediaVideoSorting>] = [
 	.init(title: "Date Added", value: .dateAdded),
 	.init(title: "Title", value: .title),
 	.init(title: "Artist", value: .artists),
 	.init(title: "Release Date", value: .releaseDate),
 	.init(title: "Duration", value: .duration),
-	.init(title: "Popularity", value: .popularity)
+	.init(title: "Popularity", value: .popularity),
+	.init(title: "Random Order", value: .random)
 ]
 
 struct LibraryVideos: View {
@@ -19,6 +20,7 @@ struct LibraryVideos: View {
 	@Environment(\.columnID) private var columnID
 	
 	@State private var filter = VideoFilter()
+	@State private var randomOrder = RandomOrder()
 	
 	private var allVideos: [MediaVideo] {
 		viewState.view(id: columnID)?.videos ?? []
@@ -27,7 +29,7 @@ struct LibraryVideos: View {
 	private var filteredVideos: [MediaVideo] {
 		allVideos
 			.filter { filter.matches($0, isOffline: { offline?.isOffline(video: $0.id) ?? false }) }
-			.sortedVideos(by: sortingState.libraryVideoSorting)
+			.sortedVideos(by: sortingState.libraryVideoSorting, randomOrder: randomOrder)
 			.reversed(sortingState.libraryVideoReversed)
 	}
 	
@@ -35,7 +37,7 @@ struct LibraryVideos: View {
 		let sortTitle = videoSortOptions.first { $0.value == sortingState.libraryVideoSorting }?.title
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
-			sortReversed: sortingState.libraryVideoReversed,
+			sortReversed: sortingState.libraryVideoReversed && sortingState.libraryVideoSorting.isDirectional,
 			filterParts: filter.summaryParts,
 			searchScope: filter.trimmedSearchText.isEmpty ? nil : "videos"
 		)

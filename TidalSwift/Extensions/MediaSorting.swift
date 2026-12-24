@@ -1,13 +1,11 @@
 import Foundation
-import TidalSwiftLib
 
-/// The sortings the library's lists offer, which keep the names TidalSwiftLib gave them, as they're saved with them
 private func byTitle<T>(_ title: KeyPath<T, String>) -> (T, T) -> Bool {
 	{ $0[keyPath: title].lowercased() < $1[keyPath: title].lowercased() }
 }
 
 extension [MediaAlbum] {
-	func sortedAlbums(by sorting: AlbumSorting) -> [MediaAlbum] {
+	func sortedAlbums(by sorting: MediaAlbumSorting, randomOrder: RandomOrder) -> [MediaAlbum] {
 		switch sorting {
 		case .dateAdded:
 			self
@@ -21,12 +19,14 @@ extension [MediaAlbum] {
 			sorted { ($0.duration ?? 0, $0.title.lowercased()) < ($1.duration ?? 0, $1.title.lowercased()) }
 		case .popularity:
 			sorted { ($0.popularity ?? 0, $0.title.lowercased()) < ($1.popularity ?? 0, $1.title.lowercased()) }
+		case .random:
+			randomOrder.sorted(self)
 		}
 	}
 }
 
 extension [MediaArtist] {
-	func sortedArtists(by sorting: ArtistSorting) -> [MediaArtist] {
+	func sortedArtists(by sorting: MediaArtistSorting, randomOrder: RandomOrder) -> [MediaArtist] {
 		switch sorting {
 		case .dateAdded:
 			self
@@ -34,12 +34,14 @@ extension [MediaArtist] {
 			sorted(by: byTitle(\.name))
 		case .popularity:
 			sorted { ($0.popularity ?? 0, $0.name.lowercased()) < ($1.popularity ?? 0, $1.name.lowercased()) }
+		case .random:
+			randomOrder.sorted(self)
 		}
 	}
 }
 
 extension [MediaTrack] {
-	func sortedTracks(by sorting: TrackSorting) -> [MediaTrack] {
+	func sortedTracks(by sorting: MediaTrackSorting, randomOrder: RandomOrder) -> [MediaTrack] {
 		switch sorting {
 		case .dateAdded:
 			self
@@ -55,12 +57,14 @@ extension [MediaTrack] {
 			sorted { ($0.popularity ?? 0, $0.title.lowercased()) < ($1.popularity ?? 0, $1.title.lowercased()) }
 		case .albumReleaseDate:
 			sorted { ($0.album?.releaseDate ?? .distantPast, $0.album?.title.lowercased() ?? "", $0.trackNumber ?? 0) < ($1.album?.releaseDate ?? .distantPast, $1.album?.title.lowercased() ?? "", $1.trackNumber ?? 0) }
+		case .random:
+			randomOrder.sorted(self)
 		}
 	}
 }
 
 extension [MediaVideo] {
-	func sortedVideos(by sorting: VideoSorting) -> [MediaVideo] {
+	func sortedVideos(by sorting: MediaVideoSorting, randomOrder: RandomOrder) -> [MediaVideo] {
 		switch sorting {
 		case .dateAdded:
 			self
@@ -74,12 +78,14 @@ extension [MediaVideo] {
 			sorted { ($0.duration, $0.title.lowercased()) < ($1.duration, $1.title.lowercased()) }
 		case .popularity:
 			sorted { ($0.popularity ?? 0, $0.title.lowercased()) < ($1.popularity ?? 0, $1.title.lowercased()) }
+		case .random:
+			randomOrder.sorted(self)
 		}
 	}
 }
 
 extension [MediaPlaylist] {
-	func sortedPlaylists(by sorting: PlaylistSorting) -> [MediaPlaylist] {
+	func sortedPlaylists(by sorting: MediaPlaylistSorting, randomOrder: RandomOrder) -> [MediaPlaylist] {
 		switch sorting {
 		case .dateAdded:
 			self
@@ -99,6 +105,8 @@ extension [MediaPlaylist] {
 			sorted { ($0.popularity ?? 0, $0.title.lowercased()) < ($1.popularity ?? 0, $1.title.lowercased()) }
 		case .creator:
 			sorted { ($0.creatorName ?? "zzzzzzzzzz", $0.title.lowercased()) < ($1.creatorName ?? "zzzzzzzzzz", $1.title.lowercased()) }
+		case .random:
+			randomOrder.sorted(self)
 		}
 	}
 }

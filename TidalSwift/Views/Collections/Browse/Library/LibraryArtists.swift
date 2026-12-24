@@ -1,10 +1,11 @@
 import SwiftUI
 import TidalSwiftLib
 
-private let artistSortOptions: [CollectionSortOption<ArtistSorting>] = [
+private let artistSortOptions: [CollectionSortOption<MediaArtistSorting>] = [
 	.init(title: "Date Added", value: .dateAdded),
 	.init(title: "Name", value: .name),
-	.init(title: "Popularity", value: .popularity)
+	.init(title: "Popularity", value: .popularity),
+	.init(title: "Random Order", value: .random)
 ]
 
 struct LibraryArtists: View {
@@ -13,6 +14,8 @@ struct LibraryArtists: View {
 	@Environment(ViewState.self) private var viewState
 	@Environment(SortingState.self) private var sortingState
 	@Environment(\.columnID) private var columnID
+	
+	@State private var randomOrder = RandomOrder()
 	
 	private var allArtists: [MediaArtist] {
 		viewState.view(id: columnID)?.artists ?? []
@@ -26,14 +29,14 @@ struct LibraryArtists: View {
 		let matching = trimmedQuery.isEmpty ? allArtists : allArtists.filter {
 			$0.name.localizedCaseInsensitiveContains(trimmedQuery)
 		}
-		return matching.sortedArtists(by: sortingState.libraryArtistSorting).reversed(sortingState.libraryArtistReversed)
+		return matching.sortedArtists(by: sortingState.libraryArtistSorting, randomOrder: randomOrder).reversed(sortingState.libraryArtistReversed)
 	}
 	
 	private var summaryDescription: String {
 		let sortTitle = artistSortOptions.first { $0.value == sortingState.libraryArtistSorting }?.title
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
-			sortReversed: sortingState.libraryArtistReversed,
+			sortReversed: sortingState.libraryArtistReversed && sortingState.libraryArtistSorting.isDirectional,
 			filterParts: [],
 			searchScope: trimmedQuery.isEmpty ? nil : "artists"
 		)

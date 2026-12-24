@@ -1,12 +1,13 @@
 import SwiftUI
 import TidalSwiftLib
 
-private let playlistSortOptions: [CollectionSortOption<PlaylistSorting>] = [
+private let playlistSortOptions: [CollectionSortOption<MediaPlaylistSorting>] = [
 	.init(title: "Date Added", value: .dateAdded),
 	.init(title: "Title", value: .title),
 	.init(title: "Last Updated", value: .lastUpdated),
 	.init(title: "Created", value: .created),
-	.init(title: "Type", value: .type)
+	.init(title: "Type", value: .type),
+	.init(title: "Random Order", value: .random)
 ]
 
 struct LibraryPlaylists: View {
@@ -20,6 +21,7 @@ struct LibraryPlaylists: View {
 	@Environment(Offline.self) private var offline: Offline?
 	
 	@State private var filter = PlaylistFilter()
+	@State private var randomOrder = RandomOrder()
 	
 	private var folder: PlaylistFolder? {
 		viewState.view(id: columnID)?.viewType == .playlistFolder ? viewState.view(id: columnID)?.folder : nil
@@ -54,7 +56,7 @@ struct LibraryPlaylists: View {
 		}
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
-			sortReversed: sortingState.libraryPlaylistReversed,
+			sortReversed: sortingState.libraryPlaylistReversed && sortingState.libraryPlaylistSorting.isDirectional,
 			filterParts: filterParts,
 			searchScope: folder == nil && !query.isEmpty ? "playlists" : nil
 		)
@@ -234,6 +236,6 @@ struct LibraryPlaylists: View {
 	}
 	
 	private func sorted(_ playlists: [MediaPlaylist]) -> [MediaPlaylist] {
-		playlists.sortedPlaylists(by: sortingState.libraryPlaylistSorting).reversed(sortingState.libraryPlaylistReversed)
+		playlists.sortedPlaylists(by: sortingState.libraryPlaylistSorting, randomOrder: randomOrder).reversed(sortingState.libraryPlaylistReversed)
 	}
 }

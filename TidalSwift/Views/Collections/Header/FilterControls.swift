@@ -16,7 +16,7 @@ struct FilterColumn<Content: View>: View {
 	}
 }
 
-struct CollectionSortColumn<SortValue: Hashable>: View {
+struct CollectionSortColumn<SortValue: CollectionSorting>: View {
 	@Binding var sortSelection: SortValue
 	let sortOptions: [CollectionSortOption<SortValue>]
 	@Binding var sortReversed: Bool
@@ -43,6 +43,7 @@ struct CollectionSortColumn<SortValue: Hashable>: View {
 				.pickerStyle(.radioGroup)
 				#endif
 				.controlSize(.small)
+				.disabled(!sortSelection.isDirectional)
 			}
 		}
 	}

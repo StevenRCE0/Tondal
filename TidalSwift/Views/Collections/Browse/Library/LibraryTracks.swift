@@ -1,13 +1,14 @@
 import SwiftUI
 import TidalSwiftLib
 
-private let trackSortOptions: [CollectionSortOption<TrackSorting>] = [
+private let trackSortOptions: [CollectionSortOption<MediaTrackSorting>] = [
 	.init(title: "Date Added", value: .dateAdded),
 	.init(title: "Title", value: .title),
 	.init(title: "Artist", value: .artists),
 	.init(title: "Album", value: .album),
 	.init(title: "Release Date", value: .albumReleaseDate),
-	.init(title: "Popularity", value: .popularity)
+	.init(title: "Popularity", value: .popularity),
+	.init(title: "Random Order", value: .random)
 ]
 
 struct LibraryTracks: View {
@@ -20,6 +21,7 @@ struct LibraryTracks: View {
 	
 	@AppStorage("FavoriteTracksShowCovers") private var showsCovers = true
 	@State private var filter = TrackFilter()
+	@State private var randomOrder = RandomOrder()
 	@State private var displayedTracks: [MediaTrack] = []
 	
 	private var allTracks: [MediaTrack] {
@@ -34,7 +36,7 @@ struct LibraryTracks: View {
 			base = allTracks
 		}
 		displayedTracks = base
-			.sortedTracks(by: sortingState.libraryTrackSorting)
+			.sortedTracks(by: sortingState.libraryTrackSorting, randomOrder: randomOrder)
 			.reversed(sortingState.libraryTrackReversed)
 	}
 	
@@ -42,7 +44,7 @@ struct LibraryTracks: View {
 		let sortTitle = trackSortOptions.first { $0.value == sortingState.libraryTrackSorting }?.title
 		return CollectionSummaryBuilder.description(
 			sortTitle: sortTitle,
-			sortReversed: sortingState.libraryTrackReversed,
+			sortReversed: sortingState.libraryTrackReversed && sortingState.libraryTrackSorting.isDirectional,
 			filterParts: filter.summaryParts,
 			searchScope: filter.trimmedSearchText.isEmpty ? nil : "tracks"
 		)
