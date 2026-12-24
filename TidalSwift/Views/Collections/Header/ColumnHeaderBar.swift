@@ -35,6 +35,7 @@ struct ColumnHeaderBar<TitleContent: View, SubtitleContent: View, TrailingConten
 				}
 				.foregroundStyle(.secondary)
 			}
+			.dimsInInactiveWindow()
 			.padding(.leading, headerLeadingPadding)
 			.padding(.trailing, Column.contentInset)
 			.frame(height: Column.headerHeight)

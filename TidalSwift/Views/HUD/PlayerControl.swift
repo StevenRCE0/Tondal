@@ -5,10 +5,15 @@ struct PlayerControlModifier: ViewModifier {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
 
     let isActive: Bool
     let width: CGFloat?
     let bordered: Bool
+
+    private var isHighlighted: Bool {
+        isActive && appearsActive
+    }
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(
@@ -18,24 +23,25 @@ struct PlayerControlModifier: ViewModifier {
         content
             .frame(width: width, height: Self.size)
             .foregroundStyle(
-                PlayerBar.iconStyle(for: colorScheme, isActive: isActive)
+                PlayerBar.iconStyle(for: colorScheme, isActive: isHighlighted)
             )
             .shadow(
                 color: PlayerBar.iconShadowColor(
                     for: colorScheme,
-                    isActive: isActive
+                    isActive: isHighlighted
                 ),
                 radius: PlayerBar.iconShadowRadius(
                     for: colorScheme,
-                    isActive: isActive
+                    isActive: isHighlighted
                 ),
                 x: 0,
                 y: PlayerBar.iconShadowOffsetY(
                     for: colorScheme,
-                    isActive: isActive
+                    isActive: isHighlighted
                 )
             )
             .opacity(isEnabled ? 1 : 0.4)
+            .dimsInInactiveWindow()
             .overlay {
                 if bordered, !isActive {
                     shape
@@ -44,10 +50,11 @@ struct PlayerControlModifier: ViewModifier {
                             lineWidth: 1
                         )
                         .padding(PlayerBar.controlInset)
+                        .dimsInInactiveWindow()
                 }
             }
             .background {
-                if isActive {
+                if isHighlighted {
                     shape
                         .fill(
                             Color.accentColor
@@ -79,6 +86,10 @@ struct PlayerControlModifier: ViewModifier {
                             x: 0,
                             y: 0.75
                         )
+                        .padding(PlayerBar.controlInset)
+                } else if isActive {
+                    shape
+                        .fill(InactiveWindow.selectedFill)
                         .padding(PlayerBar.controlInset)
                 }
             }

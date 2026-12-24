@@ -40,6 +40,11 @@ enum Hover {
     static let animation = Animation.easeOut(duration: Pace.quick)
 }
 
+enum InactiveWindow {
+    static let contentOpacity = 0.5
+    static let selectedFill = Color.primary.opacity(Tone.soft)
+}
+
 enum Expansion {
     static let animation = Animation.smooth(duration: Pace.slow)
 }

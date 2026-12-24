@@ -21,6 +21,7 @@ struct PlayerInfoView: View {
     @Environment(Offline.self) private var offline: Offline?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appearsActive) private var appearsActive
 
     @State private var expandedPanel: PlayerExpansionPanel? = nil
 
@@ -59,6 +60,7 @@ struct PlayerInfoView: View {
                         }
                     }
                     .fixedSize()
+                    .dimsInInactiveWindow()
                 }
                 .frame(maxWidth: .infinity)
 
@@ -185,7 +187,7 @@ struct PlayerInfoView: View {
                             .foregroundStyle(
                                 PlayerBar.labelStyle(
                                     for: colorScheme,
-                                    isActive: isExpanded
+                                    isActive: isExpanded && appearsActive
                                 )
                             )
                     } else {
@@ -213,7 +215,7 @@ struct PlayerInfoView: View {
                             .foregroundStyle(
                                 PlayerBar.labelStyle(
                                     for: colorScheme,
-                                    isActive: isExpanded
+                                    isActive: isExpanded && appearsActive
                                 )
                             )
                     }
@@ -249,11 +251,15 @@ struct PlayerInfoView: View {
     private var barBackground: some View {
         ZStack {
             barBaseColor
-            PlayerBar.surfaceGradient(for: colorScheme)
+            if appearsActive {
+                PlayerBar.surfaceGradient(for: colorScheme)
+            }
         }
         .overlay(alignment: .top) {
-            PlayerBar.surfaceTopHighlight(for: colorScheme)
-                .frame(height: 1)
+            if appearsActive {
+                PlayerBar.surfaceTopHighlight(for: colorScheme)
+                    .frame(height: 1)
+            }
         }
     }
 }

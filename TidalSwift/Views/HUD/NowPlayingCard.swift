@@ -33,6 +33,7 @@ struct NowPlayingCard: View {
                         coverView(for: track)
                         PlaybackTimeLabel(end: .elapsed)
                             .opacity(isHovered ? 1 : 0)
+                            .dimsInInactiveWindow()
                             .padding(.bottom, Self.timeBottomPadding)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -55,6 +56,7 @@ struct NowPlayingCard: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    .dimsInInactiveWindow()
                     .help(trackToolTipString(for: track))
                     .padding(.horizontal, PlayerBar.infoPadding)
                     .layoutPriority(1)
@@ -73,6 +75,7 @@ struct NowPlayingCard: View {
                             .padding(.bottom, Self.timeBottomPadding)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     }
+                    .dimsInInactiveWindow()
                     .fixedSize(horizontal: true, vertical: false)
                     .padding(.trailing, PlayerBar.infoPadding)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -88,11 +91,13 @@ struct NowPlayingCard: View {
                                         for: colorScheme
                                     )
                                 )
+                                .dimsInInactiveWindow()
                         }
                     Spacer()
                     Text("Not Playing")
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
+                        .dimsInInactiveWindow()
                     Spacer()
                     Color.clear.frame(width: 40, height: 40)
                 }
@@ -117,6 +122,7 @@ struct NowPlayingCard: View {
         .overlay(alignment: .bottom) {
             if !queueInfo.queue.isEmpty {
                 ProgressBar(player: player, isHovered: $isBarHovered)
+                    .dimsInInactiveWindow()
                     .padding(.leading, Self.coverSize)
             }
         }

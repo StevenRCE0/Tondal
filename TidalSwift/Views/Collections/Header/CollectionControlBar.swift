@@ -112,6 +112,7 @@ struct CollectionControlBar<
             }
             .foregroundStyle(.secondary)
         }
+        .dimsInInactiveWindow()
         .padding(.leading, headerLeadingPadding)
         .padding(.trailing, Column.contentInset)
         .frame(height: Column.headerHeight)
