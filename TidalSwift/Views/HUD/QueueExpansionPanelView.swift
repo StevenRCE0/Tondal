@@ -6,6 +6,8 @@ struct QueueExpansionPanelView: View {
     @Environment(QueueInfo.self) private var queueInfo
     @Environment(AccountBrowser.self) private var browser
 
+    @State private var isQueueScrollAtTop = true
+
     private var panelBackground: Color {
         #if canImport(AppKit)
             Color(nsColor: .windowBackgroundColor)
@@ -40,6 +42,7 @@ struct QueueExpansionPanelView: View {
                 .controlSize(.small)
                 .disabled(queueInfo.queue.count <= 1)
             }
+            .padding(.top, Popover.padding)
 
             if queueInfo.queue.isEmpty {
                 Spacer()
@@ -144,10 +147,28 @@ struct QueueExpansionPanelView: View {
                             }
                         }
                     }
+                    .padding(.trailing, 8)
+                }
+                .onScrollGeometryChange(
+                    for: Bool.self,
+                ) { scrollGeometry in
+                    scrollGeometry.contentOffset.y.isLessThanOrEqualTo(.zero)
+                } action: { oldValue, newValue in
+                    if oldValue != newValue {
+                        isQueueScrollAtTop = newValue
+                    }
+                }
+                .contentMargins(.bottom, Panel.contentSpacing)
+                .padding(.trailing, -8)
+                .overlay(alignment: .top) {
+                    if !isQueueScrollAtTop {
+                        Divider()
+                            .padding(.horizontal, -Popover.padding)
+                    }
                 }
             }
         }
-        .padding(Popover.padding)
+        .padding(.horizontal, Popover.padding)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(panelBackground)
     }

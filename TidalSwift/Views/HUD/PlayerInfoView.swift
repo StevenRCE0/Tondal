@@ -94,6 +94,8 @@ struct PlayerInfoView: View {
             .padding(.vertical, PlayerBar.verticalPadding)
             .frame(height: Self.barHeight)
             .background(barBackground)
+            .gesture(WindowDragGesture())
+            .allowsWindowActivationEvents()
         }
         .background(alignment: .top) {
             ZStack(alignment: .bottom) {
