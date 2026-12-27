@@ -170,18 +170,9 @@ actor OfflineSyncEngine {
 	}
 	
 	func syncAllPlaylists() async {
-		let jobs: [PlaylistSyncJob] = await MainActor.run { [database] in
-			// Fetch asynchronously below if needed
-			_ = database
-			return []
-		}
-		_ = jobs
 		let playlists = (try? await database.fetchAllPlaylists()) ?? []
-		let playlistJobs: [PlaylistSyncJob] = await MainActor.run {
-			playlists.map { PlaylistSyncJob(id: $0.id, title: $0.title) }
-		}
-		for job in playlistJobs {
-			enqueuePlaylistJob(job)
+		for playlist in playlists {
+			enqueuePlaylistJob(PlaylistSyncJob(id: playlist.id, title: playlist.title))
 		}
 	}
 	
@@ -200,11 +191,8 @@ actor OfflineSyncEngine {
 		}
 	}
 	
-	func enqueuePlaylistSync(_ playlist: Playlist) async {
-		let job = await MainActor.run {
-			PlaylistSyncJob(id: playlist.id, title: playlist.title)
-		}
-		enqueuePlaylistJob(job)
+	func enqueuePlaylistSync(_ playlist: Playlist) {
+		enqueuePlaylistJob(PlaylistSyncJob(id: playlist.id, title: playlist.title))
 	}
 	
 	private func enqueuePlaylistJob(_ job: PlaylistSyncJob) {
@@ -220,7 +208,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func addAlbum(_ album: Album) async {
-		let (albumId, albumTitle) = await MainActor.run { (album.id, album.title) }
+		let (albumId, albumTitle) = (album.id, album.title)
 		if (try? await database.containsAlbum(id: albumId)) == true {
 			logger.error("Album \(albumTitle) is offline already. This suggests a bug.")
 			return
@@ -237,7 +225,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func removeAlbum(_ album: Album) async {
-		let (albumId, albumTitle) = await MainActor.run { (album.id, album.title) }
+		let (albumId, albumTitle) = (album.id, album.title)
 		do {
 			try await database.removeAlbum(id: albumId)
 			enqueueMediaSync()
@@ -247,7 +235,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func addPlaylist(_ playlist: Playlist) async {
-		let (playlistId, playlistTitle) = await MainActor.run { (playlist.id, playlist.title) }
+		let (playlistId, playlistTitle) = (playlist.id, playlist.title)
 		do {
 			try await database.addPlaylist(playlist)
 			enqueuePlaylistJob(PlaylistSyncJob(id: playlistId, title: playlistTitle))
@@ -257,7 +245,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func removePlaylist(_ playlist: Playlist) async {
-		let (playlistId, playlistTitle) = await MainActor.run { (playlist.id, playlist.title) }
+		let (playlistId, playlistTitle) = (playlist.id, playlist.title)
 		do {
 			try await database.removePlaylist(id: playlistId)
 			enqueueMediaSync()
@@ -267,7 +255,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func addVideo(_ video: Video) async {
-		let videoTitle = await MainActor.run { video.title }
+		let videoTitle = video.title
 		do {
 			try await database.addVideo(video)
 			enqueueMediaSync()
@@ -277,7 +265,7 @@ actor OfflineSyncEngine {
 	}
 	
 	func removeVideo(_ video: Video) async {
-		let (videoId, videoTitle) = await MainActor.run { (video.id, video.title) }
+		let (videoId, videoTitle) = (video.id, video.title)
 		do {
 			try await database.removeVideo(id: videoId)
 			enqueueMediaSync()
@@ -311,13 +299,11 @@ actor OfflineSyncEngine {
 			return nil
 		}
 		let variant = FileVariant(storageKey: record.variant)
-		return await MainActor.run {
-			AudioStream(
-				url: fileURL,
-				pathExtension: fileURL.pathExtension,
-				isDolbyAtmos: variant == .dolbyAtmos
-			)
-		}
+		return AudioStream(
+			url: fileURL,
+			pathExtension: fileURL.pathExtension,
+			isDolbyAtmos: variant == .dolbyAtmos
+		)
 	}
 	
 	func videoURL(for videoId: Int) async -> URL? {
@@ -405,11 +391,9 @@ actor OfflineSyncEngine {
 		
 		let quality = audioQuality
 		let atmos = preferDolbyAtmos
-		let trackInfos: [(id: Int, title: String, track: Track, wanted: FileVariant)] = await MainActor.run {
-			goalTracks.map { track in
-				let wanted: FileVariant = (track.hasDolbyAtmos && (atmos || !track.hasStereo)) ? .dolbyAtmos : .stereo(quality)
-				return (track.id, track.title, track, wanted)
-			}
+		let trackInfos: [(id: Int, title: String, track: Track, wanted: FileVariant)] = goalTracks.map { track in
+			let wanted: FileVariant = (track.hasDolbyAtmos && (atmos || !track.hasStereo)) ? .dolbyAtmos : .stereo(quality)
+			return (track.id, track.title, track, wanted)
 		}
 		
 		let goalTrackIds = Set(trackInfos.map(\.id))
@@ -514,9 +498,7 @@ actor OfflineSyncEngine {
 				continue
 			}
 			
-			let (isAtmos, pathExtension) = await MainActor.run {
-				(stream.isDolbyAtmos, stream.pathExtension)
-			}
+			let (isAtmos, pathExtension) = (stream.isDolbyAtmos, stream.pathExtension)
 			let streamVariant: FileVariant = isAtmos ? .dolbyAtmos : .stereo(audioQuality)
 			if let existingRecord = job.existingRecord,
 			   FileVariant(storageKey: existingRecord.variant) == streamVariant,
@@ -571,9 +553,7 @@ actor OfflineSyncEngine {
 			return
 		}
 		
-		let videoInfos: [(job: VideoSyncJob, video: Video)] = await MainActor.run {
-			goalVideos.map { (VideoSyncJob(videoId: $0.id, title: $0.title), $0) }
-		}
+		let videoInfos: [(job: VideoSyncJob, video: Video)] = goalVideos.map { (VideoSyncJob(videoId: $0.id, title: $0.title), $0) }
 		
 		let goalVideoIds = Set(videoInfos.map(\.job.videoId))
 		let removedIds = downloaded.keys.filter { !goalVideoIds.contains($0) }
@@ -634,28 +614,25 @@ actor OfflineSyncEngine {
 		let tracks = (try? await database.fetchAllGoalTracks()) ?? []
 		let videos = (try? await database.fetchAllGoalVideos()) ?? []
 		
-		let urls: [URL] = await MainActor.run {
-			var collected: [URL] = []
-			for album in albums {
-				if let url = album.getCoverUrl(session: session, resolution: 640) { collected.append(url) }
-				if let url = album.getCoverUrl(session: session, resolution: 1280) { collected.append(url) }
-			}
-			for playlist in playlists {
-				if let url = playlist.imageUrl(session: session, resolution: 750) { collected.append(url) }
-			}
-			var seenAlbumIds = Set<Int>()
-			var trackCoverCount = 0
-			for track in tracks {
-				guard seenAlbumIds.insert(track.album.id).inserted else { continue }
-				if let url = track.getCoverUrl(session: session, resolution: 80) { collected.append(url) }
-				if let url = track.getCoverUrl(session: session, resolution: 320) { collected.append(url) }
-				trackCoverCount += 1
-				if trackCoverCount >= 200 { break }
-			}
-			for video in videos {
-				if let url = video.imageUrl(session: session, resolution: 320) { collected.append(url) }
-			}
-			return collected
+		var urls: [URL] = []
+		for album in albums {
+			if let url = album.getCoverUrl(session: session, resolution: 640) { urls.append(url) }
+			if let url = album.getCoverUrl(session: session, resolution: 1280) { urls.append(url) }
+		}
+		for playlist in playlists {
+			if let url = playlist.imageUrl(session: session, resolution: 750) { urls.append(url) }
+		}
+		var seenAlbumIds = Set<Int>()
+		var trackCoverCount = 0
+		for track in tracks {
+			guard seenAlbumIds.insert(track.album.id).inserted else { continue }
+			if let url = track.getCoverUrl(session: session, resolution: 80) { urls.append(url) }
+			if let url = track.getCoverUrl(session: session, resolution: 320) { urls.append(url) }
+			trackCoverCount += 1
+			if trackCoverCount >= 200 { break }
+		}
+		for video in videos {
+			if let url = video.imageUrl(session: session, resolution: 320) { urls.append(url) }
 		}
 		await artworkCache.prefetch(urls: urls)
 	}

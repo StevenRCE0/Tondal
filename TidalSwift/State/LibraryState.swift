@@ -120,7 +120,7 @@ final class LibraryState {
 				do {
 					for try await rows in observation.values(in: database.dbPool) {
 						guard let self else { return }
-						self.rowsChanged(kind, rows)
+						await self.rowsChanged(kind, rows)
 					}
 				} catch {
 					logger.error("Observing the library's \(kind.rawValue, privacy: .public)s failed: \(error.localizedDescription)")
@@ -129,36 +129,38 @@ final class LibraryState {
 		}
 	}
 	
-	private func rowsChanged(_ kind: LibraryKind, _ rows: [LibraryRow]) {
+	/// Called for one change of a kind after the other, as decoding suspends
+	private func rowsChanged(_ kind: LibraryKind, _ rows: [LibraryRow]) async {
+		let ids = Set(rows.map(\.id))
 		switch kind {
 		case .track:
-			let ids = Set(rows.map(\.id))
+			decodedTracks = await decodedTracks.updated(for: rows)
 			if ids != trackIds { trackIds = ids }
-			let items = decodedTracks.items(for: rows)
+			let items = decodedTracks.items
 			tracks = items
 			viewStates().forEach { $0.libraryChanged(tracks: items) }
 		case .album:
-			let ids = Set(rows.map(\.id))
+			decodedAlbums = await decodedAlbums.updated(for: rows)
 			if ids != albumIds { albumIds = ids }
-			let items = decodedAlbums.items(for: rows)
+			let items = decodedAlbums.items
 			albums = items
 			viewStates().forEach { $0.libraryChanged(albums: items) }
 			WidgetBridge.publish(albums: items, service: service, accountID: accountID)
 		case .artist:
-			let ids = Set(rows.map(\.id))
+			decodedArtists = await decodedArtists.updated(for: rows)
 			if ids != artistIds { artistIds = ids }
-			let items = decodedArtists.items(for: rows)
+			let items = decodedArtists.items
 			artists = items
 			viewStates().forEach { $0.libraryChanged(artists: items) }
 		case .video:
-			let ids = Set(rows.map(\.id))
+			decodedVideos = await decodedVideos.updated(for: rows)
 			if ids != videoIds { videoIds = ids }
-			let items = decodedVideos.items(for: rows)
+			let items = decodedVideos.items
 			viewStates().forEach { $0.libraryChanged(videos: items) }
 		case .playlist:
-			let ids = Set(rows.map(\.id))
+			decodedPlaylists = await decodedPlaylists.updated(for: rows)
 			if ids != playlistIds { playlistIds = ids }
-			let items = decodedPlaylists.items(for: rows)
+			let items = decodedPlaylists.items
 			if items != playlists { playlists = items }
 			viewStates().forEach { $0.libraryChanged(playlists: items) }
 		}
@@ -218,15 +220,15 @@ final class LibraryState {
 		do {
 			switch kind {
 			case .track:
-				rows = Self.rows(try await service.libraryTracks(), id: \.id, addedAt: \.dateAdded)
+				rows = try await Self.rows(service.libraryTracks(), id: \.id, addedAt: \.dateAdded)
 			case .album:
-				rows = Self.rows(try await service.libraryAlbums(), id: \.id, addedAt: \.dateAdded)
+				rows = try await Self.rows(service.libraryAlbums(), id: \.id, addedAt: \.dateAdded)
 			case .artist:
-				rows = Self.rows(try await service.libraryArtists(), id: \.id, addedAt: \.dateAdded)
+				rows = try await Self.rows(service.libraryArtists(), id: \.id, addedAt: \.dateAdded)
 			case .video:
-				rows = service.supports(.videos) ? Self.rows(try await service.libraryVideos(), id: \.id, addedAt: \.dateAdded) : []
+				rows = try await service.supports(.videos) ? Self.rows(service.libraryVideos(), id: \.id, addedAt: \.dateAdded) : []
 			case .playlist:
-				rows = Self.rows(try await service.libraryPlaylists(), id: \.id, addedAt: \.dateAdded)
+				rows = try await Self.rows(service.libraryPlaylists(), id: \.id, addedAt: \.dateAdded)
 			}
 		} catch {
 			logger.error("Couldn't load the library's \(kind.rawValue, privacy: .public)s: \(error.localizedDescription, privacy: .public)")
@@ -236,20 +238,26 @@ final class LibraryState {
 	}
 	
 	/// Items without a date keep the service's order, newest first
-	private static func rows<Item: Encodable>(_ items: [Item], id: KeyPath<Item, MediaID>, addedAt: KeyPath<Item, Date?>) -> [LibraryRow] {
+	@concurrent
+	private nonisolated static func rows<Item: Encodable & Sendable>(_ items: [Item], id: @Sendable (Item) -> MediaID, addedAt: @Sendable (Item) -> Date?) async -> [LibraryRow] {
 		items.enumerated().map { index, item in
-			row(id: item[keyPath: id].value, addedAt: item[keyPath: addedAt] ?? Date(timeIntervalSince1970: TimeInterval(items.count - index)), item: item)
+			row(id: id(item).value, addedAt: addedAt(item) ?? Date(timeIntervalSince1970: TimeInterval(items.count - index)), item: item)
 		}
 	}
 	
 	/// Stores the library's playlists the folders were loaded with, so they don't have to be loaded again
 	/// - Parameter confirmedBefore: `confirmationCount` from before the folders were requested
 	func store(playlistsIn items: [LibraryPlaylistItem], confirmedBefore: Int) async {
-		let rows = items.compactMap { item -> LibraryRow? in
-			guard case let .playlist(playlist, _, addedAt) = item else { return nil }
-			return Self.row(id: playlist.id.value, addedAt: addedAt ?? .distantPast, item: playlist)
-		}
+		let rows = await Self.rows(playlistsIn: items)
 		await store(.playlist, rows: rows, confirmedBefore: confirmedBefore)
+	}
+	
+	@concurrent
+	private nonisolated static func rows(playlistsIn items: [LibraryPlaylistItem]) async -> [LibraryRow] {
+		items.compactMap { item in
+			guard case let .playlist(playlist, _, addedAt) = item else { return nil }
+			return row(id: playlist.id.value, addedAt: addedAt ?? .distantPast, item: playlist)
+		}
 	}
 	
 	/// For `store(playlistsIn:confirmedBefore:)`, taken before loading
@@ -436,31 +444,32 @@ final class LibraryState {
 		return task
 	}
 	
-	private static func row<Item: Encodable>(id: String, addedAt: Date, item: Item?) -> LibraryRow {
+	private nonisolated static func row<Item: Encodable>(id: String, addedAt: Date, item: Item?) -> LibraryRow {
 		LibraryRow(id: id, addedAt: addedAt, payload: item.flatMap { try? JSONEncoder().encode($0) })
 	}
 }
 
 /// The items of the observed rows, decoding only the ones that are new or changed
-private struct DecodedItems<Item: Decodable> {
+private nonisolated struct DecodedItems<Item: Decodable & Sendable>: Sendable {
 	private var decoded: [String: (payload: Data, item: Item)] = [:]
+	/// In the order of the rows, without the ones that have no item
+	private(set) var items: [Item] = []
 	
-	/// Skips the rows without an item
-	mutating func items(for rows: [LibraryRow]) -> [Item] {
+	@concurrent
+	func updated(for rows: [LibraryRow]) async -> Self {
 		let decoder = JSONDecoder()
-		var next: [String: (payload: Data, item: Item)] = [:]
-		var items: [Item] = []
+		var next = Self()
+		next.items.reserveCapacity(rows.count)
 		for row in rows {
 			guard let payload = row.payload else { continue }
 			if let known = decoded[row.id], known.payload == payload {
-				next[row.id] = known
-				items.append(known.item)
+				next.decoded[row.id] = known
+				next.items.append(known.item)
 			} else if let item = try? decoder.decode(Item.self, from: payload) {
-				next[row.id] = (payload, item)
-				items.append(item)
+				next.decoded[row.id] = (payload, item)
+				next.items.append(item)
 			}
 		}
-		decoded = next
-		return items
+		return next
 	}
 }

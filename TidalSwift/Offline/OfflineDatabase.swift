@@ -188,7 +188,7 @@ nonisolated final class OfflineDatabase: Sendable {
 	
 	// MARK: - Goal State Reads
 	
-	@MainActor
+	@concurrent
 	func fetchAllGoalTracks() async throws -> [Track] {
 		let (directPayloads, playlistPayloads) = try await dbPool.read { db -> ([Data], [Data]) in
 			let albumPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM offline_album_track ORDER BY album_id ASC, position ASC")
@@ -214,7 +214,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		return result
 	}
 	
-	@MainActor
+	@concurrent
 	func fetchAllGoalVideos() async throws -> [Video] {
 		let (videoPayloads, playlistPayloads) = try await dbPool.read { db -> ([Data], [Data]) in
 			let videoPayloads = try Data.fetchAll(db, sql: "SELECT payload FROM offline_video ORDER BY added_at ASC")
@@ -239,7 +239,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		return result
 	}
 	
-	@MainActor
+	@concurrent
 	func fetchAllAlbums() async throws -> [Album] {
 		let payloads = try await dbPool.read { db in
 			try Data.fetchAll(db, sql: "SELECT payload FROM offline_album ORDER BY added_at ASC")
@@ -248,7 +248,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		return payloads.compactMap { try? decoder.decode(Album.self, from: $0) }
 	}
 	
-	@MainActor
+	@concurrent
 	func fetchTracks(forAlbumId albumId: Int) async throws -> [Track]? {
 		let payloads: [Data]? = try await dbPool.read { db in
 			let exists = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM offline_album WHERE album_id = ?)", arguments: [albumId]) ?? false
@@ -260,7 +260,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		return payloads.compactMap { try? decoder.decode(Track.self, from: $0) }
 	}
 	
-	@MainActor
+	@concurrent
 	func fetchAllPlaylists() async throws -> [Playlist] {
 		let payloads = try await dbPool.read { db in
 			try Data.fetchAll(db, sql: "SELECT payload FROM offline_playlist ORDER BY added_at ASC")
@@ -269,7 +269,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		return payloads.compactMap { try? decoder.decode(Playlist.self, from: $0) }
 	}
 	
-	@MainActor
+	@concurrent
 	func fetchItems(forPlaylistId playlistId: String) async throws -> [PlaylistItem]? {
 		let payloads: [Data]? = try await dbPool.read { db in
 			let exists = try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM offline_playlist WHERE playlist_uuid = ?)", arguments: [playlistId]) ?? false
@@ -295,7 +295,7 @@ nonisolated final class OfflineDatabase: Sendable {
 	
 	// MARK: - Goal State Writes
 	
-	@MainActor
+	@concurrent
 	func saveAlbum(_ album: Album, tracks: [Track]) async throws {
 		let encoder = JSONEncoder()
 		let albumData = try encoder.encode(album)
@@ -326,7 +326,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		}
 	}
 	
-	@MainActor
+	@concurrent
 	func addPlaylist(_ playlist: Playlist) async throws {
 		let data = try JSONEncoder().encode(playlist)
 		let playlistId = playlist.id
@@ -339,7 +339,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		}
 	}
 	
-	@MainActor
+	@concurrent
 	func replacePlaylistItems(playlistId: String, items: [PlaylistItem]) async throws {
 		let encoder = JSONEncoder()
 		let rows: [(Int, Int, String, Data)] = items.enumerated().compactMap { index, item in
@@ -366,7 +366,7 @@ nonisolated final class OfflineDatabase: Sendable {
 		}
 	}
 	
-	@MainActor
+	@concurrent
 	func addVideo(_ video: Video) async throws {
 		let data = try JSONEncoder().encode(video)
 		let videoId = video.id
