@@ -23,13 +23,13 @@ extension TidalStreamingService {
 	}
 	
 	func albumTracks(_ id: MediaID) async throws -> [MediaTrack] {
-		media(try await session.albumTracks(albumId: intValue(of: id, kind: .album)).orThrow())
+		try await media(session.albumTracks(albumId: intValue(of: id, kind: .album)).orThrow())
 	}
 	
 	func playlistItems(_ id: MediaID) async throws -> [MediaPlaylistEntry] {
 		let items = try await session.playlistItems(playlistId: ownValue(of: id, kind: .playlist)).orThrow()
-		_ = media(items.compactMap(\.track))
-		return items.map(\.entry)
+		remember(items.compactMap(\.track))
+		return await items.mappedInBackground(\.entry)
 	}
 	
 	func artistAlbums(_ id: MediaID, filter: ArtistReleaseFilter) async throws -> [MediaAlbum] {
@@ -43,7 +43,7 @@ extension TidalStreamingService {
 	}
 	
 	func artistTopTracks(_ id: MediaID) async throws -> [MediaTrack] {
-		media(try await session.artistTopTracks(artistId: intValue(of: id, kind: .artist), limit: 30, offset: 0).orThrow())
+		try await media(session.artistTopTracks(artistId: intValue(of: id, kind: .artist), limit: 30, offset: 0).orThrow())
 	}
 	
 	func artistVideos(_ id: MediaID) async throws -> [MediaVideo] {
@@ -52,8 +52,8 @@ extension TidalStreamingService {
 	
 	func search(_ term: String) async throws -> MediaSearchResults {
 		let response = try await session.search(for: term).orThrow()
-		_ = media(response.tracks)
-		return response.media(userId: session.userId)
+		remember(response.tracks)
+		return await response.media(userId: session.userId)
 	}
 	
 	func mixes() async throws -> [MediaMix] {
@@ -61,7 +61,7 @@ extension TidalStreamingService {
 	}
 	
 	func mixTracks(_ id: MediaID) async throws -> [MediaTrack] {
-		media(try await session.mixPlaylistTracks(mixId: ownValue(of: id, kind: .mix)).orThrow())
+		try await media(session.mixPlaylistTracks(mixId: ownValue(of: id, kind: .mix)).orThrow())
 	}
 	
 	func newReleases(includeEPs: Bool) async throws -> [MediaAlbum] {
@@ -74,7 +74,7 @@ extension TidalStreamingService {
 		case .artist: try await session.artistRadio(artistId: intValue(of: id, kind: .artist))
 		default: throw StreamingServiceError.foreignID(id)
 		}
-		return media(try tracks.orThrow())
+		return try await media(tracks.orThrow())
 	}
 	
 	func lyrics(for track: MediaID) async throws -> MediaLyrics {

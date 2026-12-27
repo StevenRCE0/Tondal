@@ -11,6 +11,7 @@ struct TidalAccountSections: View {
         TidalAccountSectionsContent(
             info: model.info,
             loginKinds: model.loginInfo.loginKinds,
+            isRestoring: model.loginInfo.isRestoring,
             message: refreshMessage,
             onLogIn: { loggingIn = $0 },
             onRefresh: refresh
@@ -36,6 +37,7 @@ struct TidalAccountSections: View {
 struct TidalAccountSectionsContent: View {
     let info: MediaAccount?
     let loginKinds: Set<LoginKind>
+    var isRestoring = false
     var message: String?
     var onLogIn: (LoginKind) -> Void = { _ in }
     var onRefresh: (LoginKind) -> Void = { _ in }
@@ -50,7 +52,7 @@ struct TidalAccountSectionsContent: View {
                     "Best Quality",
                     value: info.bestQuality?.name ?? "–"
                 )
-            } else if loginKinds.isEmpty {
+            } else if loginKinds.isEmpty, !isRestoring {
                 Text("Not logged in. Log in again under Logins.")
                     .foregroundStyle(.secondary)
             } else {
@@ -90,6 +92,7 @@ struct TidalAccountSectionsContent: View {
                         Button(loginKinds.isEmpty ? "Log In…" : "Add Login…") {
                             onLogIn(kind)
                         }
+                        .disabled(isRestoring)
                     }
                 }
             }
@@ -159,7 +162,9 @@ private struct TidalLoginSheet: View {
     }
 
     private func finish() {
-        model.finishLogin()
+        Task {
+            await model.finishLogin()
+        }
         dismiss()
     }
 }

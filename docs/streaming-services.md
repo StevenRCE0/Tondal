@@ -32,7 +32,7 @@ TidalSwift/Streaming/
 
 ## The contract
 
-`StreamingService` combines six protocols. Everything is `async throws` and fails with `StreamingServiceError`.
+`StreamingService` combines six protocols. Everything is `async throws` and fails with `StreamingServiceError`. `restoreSession` and `logout` are `async` as well, as reading the Keychain can take a while; a provider that has nothing to wait for implements them without. An account's window opens once its login is restored, see `AccountModel.activate()`.
 
 | Protocol | Required | Capability-gated, with a default that throws `.unsupported` |
 | --- | --- | --- |
@@ -64,6 +64,10 @@ A provider claims capabilities in its `StreamingProviderDescriptor`, and the UI 
 ### Playback
 
 `PlaybackSource` carries the stream URL plus two closures, `makeAsset` for AVPlayer and `download` for offline copies, so providers with segmented or encrypted streams wrap their own asset. A plain HTTP or file stream only needs `PlaybackSource(url:pathExtension:)`. Resolve a source right before using it: providers sign stream URLs with short lifetimes.
+
+### Staying off the main actor
+
+Services are main-actor classes, so whatever takes long belongs elsewhere. Tidal's requests, tokens and decoding run in TidalSwiftLib's `Session`, an actor, which stores its logins through `AccountCredentials` on its own. `TidalStreamingService.loginKinds` is the copy views read, as they can't wait for the session. Map long lists with `mappedInBackground(_:)`. `LibraryState` and `OfflineDatabase` encode and decode their items in the background, too.
 
 ### Logging in
 

@@ -3,15 +3,22 @@ import TidalSwiftLib
 
 extension TidalStreamingService {
 	var isLoggedIn: Bool {
-		!session.loginKinds.isEmpty
+		!loginKinds.isEmpty
 	}
 	
-	func restoreSession() -> Bool {
-		session.loadSession()
+	func restoreSession() async -> Bool {
+		let isRestored = await session.loadSession()
+		if isRestored {
+			await updateLogins()
+		}
+		return isRestored
 	}
 	
+	/// The session stores every change by itself. This tries again what the Keychain refused.
 	func persistSession() {
-		session.saveConfig()
+		Task {
+			await session.saveConfig()
+		}
 	}
 	
 	func refreshCredentialsIfNeeded() async throws {
@@ -22,13 +29,14 @@ extension TidalStreamingService {
 		}
 	}
 	
-	func logout() {
+	func logout() async {
 		pendingWebLogin = nil
-		session.logout()
+		loginKinds = []
+		await session.logout()
 	}
 	
 	func account() async throws -> MediaAccount {
-		let userId = try session.userId.orThrow(.notLoggedIn)
+		let userId = try await session.userId.orThrow(.notLoggedIn)
 		async let subscription = session.subscriptionInfo()
 		let user = try await session.user(userId: userId).orThrow()
 		return await user.media(subscription: subscription)
@@ -62,6 +70,7 @@ extension TidalStreamingService {
 		do {
 			try await session.finishPKCEAuthorization(authorization, redirectUrl: callbackURL)
 			pendingWebLogin = nil
+			await updateLogins()
 		} catch let error as SessionError {
 			throw StreamingServiceError(error)
 		}

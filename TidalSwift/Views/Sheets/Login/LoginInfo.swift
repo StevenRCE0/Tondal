@@ -4,6 +4,8 @@ import TidalSwiftLib
 @Observable
 final class LoginInfo {
 	var loginKinds: Set<LoginKind> = []
+	/// Until the stored logins are read, when `loginKinds` doesn't tell yet
+	var isRestoring = true
 }
 
 extension LoginKind {

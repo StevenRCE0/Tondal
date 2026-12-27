@@ -15,7 +15,7 @@ nonisolated extension MediaID {
 	}
 }
 
-extension AudioQualityTier {
+nonisolated extension AudioQualityTier {
 	init(_ quality: AudioQuality) {
 		switch quality {
 		case .max: self = .hiResLossless
@@ -26,7 +26,7 @@ extension AudioQualityTier {
 	}
 }
 
-extension AudioQuality {
+nonisolated extension AudioQuality {
 	init(_ tier: AudioQualityTier) {
 		switch tier {
 		case .hiResLossless: self = .max
@@ -37,7 +37,7 @@ extension AudioQuality {
 	}
 }
 
-extension MediaArtwork {
+nonisolated extension MediaArtwork {
 	private static let fixedSizeSeparator = "@"
 	
 	static func tidalImage(_ imageId: String?) -> MediaArtwork? {
@@ -65,7 +65,7 @@ extension MediaArtwork {
 	}
 }
 
-extension Artist {
+nonisolated extension Artist {
 	var streamingID: MediaID {
 		.tidal(.artist, id)
 	}
@@ -75,7 +75,7 @@ extension Artist {
 	}
 }
 
-extension Album {
+nonisolated extension Album {
 	var streamingID: MediaID {
 		.tidal(.album, id)
 	}
@@ -115,7 +115,7 @@ extension Album {
 	}
 }
 
-extension Track {
+nonisolated extension Track {
 	var streamingID: MediaID {
 		.tidal(.track, id)
 	}
@@ -145,7 +145,7 @@ extension Track {
 	}
 }
 
-extension Video {
+nonisolated extension Video {
 	var streamingID: MediaID {
 		.tidal(.video, id)
 	}
@@ -167,7 +167,7 @@ extension Video {
 	}
 }
 
-extension Playlist {
+nonisolated extension Playlist {
 	var streamingID: MediaID {
 		.tidal(.playlist, uuid)
 	}
@@ -193,7 +193,7 @@ extension Playlist {
 	}
 }
 
-extension PlaylistItem {
+nonisolated extension PlaylistItem {
 	/// The entry's UUID, which Tidal edits entries by
 	var entryID: MediaPlaylistEntry.ID {
 		MediaPlaylistEntry.ID(id)
@@ -211,7 +211,7 @@ extension PlaylistItem {
 	}
 }
 
-extension MixesItem {
+nonisolated extension MixesItem {
 	var streamingID: MediaID {
 		.tidal(.mix, id)
 	}
@@ -224,7 +224,7 @@ extension MixesItem {
 	}
 }
 
-extension SearchResponse {
+nonisolated extension SearchResponse {
 	func media(userId: Int?) -> MediaSearchResults {
 		MediaSearchResults(
 			artists: artists.map(\.media),
@@ -237,7 +237,7 @@ extension SearchResponse {
 	}
 }
 
-extension TopHit {
+nonisolated extension TopHit {
 	var streamingID: MediaID? {
 		let kind: MediaKind? = switch type.uppercased() {
 		case "ARTISTS": .artist
@@ -257,7 +257,7 @@ extension TopHit {
 	}
 }
 
-extension Lyrics {
+nonisolated extension Lyrics {
 	var media: MediaLyrics {
 		MediaLyrics(
 			text: lyrics,
@@ -268,19 +268,19 @@ extension Lyrics {
 	}
 }
 
-extension Credit {
+nonisolated extension Credit {
 	var media: MediaCredit {
 		MediaCredit(role: type, contributors: contributors.map { MediaContributor(name: $0.name, artistID: $0.id.map { .tidal(.artist, $0) }) })
 	}
 }
 
-extension ArtistBio {
+nonisolated extension ArtistBio {
 	var media: MediaArtistBio {
 		MediaArtistBio(text: text, source: source, lastUpdated: lastUpdated)
 	}
 }
 
-extension User {
+nonisolated extension User {
 	func media(subscription: Subscription?) -> MediaAccount {
 		let fullName = [firstName, lastName].compactMap { $0 }.joined(separator: " ")
 		return MediaAccount(

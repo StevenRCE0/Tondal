@@ -77,7 +77,9 @@ struct ServiceAccountSections: View {
 
     private func finishLogin() {
         isLoggingIn = false
-        model.finishLogin()
+        Task {
+            await model.finishLogin()
+        }
     }
 }
 

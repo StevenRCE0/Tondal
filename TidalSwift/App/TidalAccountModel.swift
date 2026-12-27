@@ -29,6 +29,7 @@ final class TidalAccountModel: AccountModel {
 	private(set) var info: MediaAccount?
 	var downloadFolderProblem: DownloadFolder.Problem?
 
+	@ObservationIgnored private let restoration: Task<Void, Never>
 	@ObservationIgnored private var isActive = false
 	@ObservationIgnored private var sessionRefreshTask: Task<Void, Never>?
 
@@ -78,16 +79,20 @@ final class TidalAccountModel: AccountModel {
 			}
 		)
 
-		let loggedIn = session.loadSession()
-		loginInfo.loginKinds = loggedIn ? session.loginKinds : []
+		restoration = Task { [loginInfo] in
+			_ = await service.restoreSession()
+			loginInfo.loginKinds = service.loginKinds
+			loginInfo.isRestoring = false
+		}
 	}
 
-	/// Starts what the account's window needs: restores its state, refreshes the login and the library, and syncs downloads
-	func activate() {
-		guard !isActive else { return }
+	/// Starts what the account's window needs: restores the login and its state, refreshes both and the library, and syncs downloads
+	func activate() async {
+		await restoration.value
+		guard !isActive, account != nil else { return }
 		isActive = true
 
-		let loggedIn = !session.loginKinds.isEmpty
+		let loggedIn = service.isLoggedIn
 		if !loggedIn {
 			appModel.showAccount(accountID)
 		}
@@ -128,22 +133,22 @@ final class TidalAccountModel: AccountModel {
 	// MARK: - Login
 
 	func refreshSessionIfNeeded(populateVariables: Bool = false) async {
-		guard !session.loginKinds.isEmpty else { return }
+		guard service.isLoggedIn else { return }
 		do {
 			try await session.refreshAccessTokenIfNeeded()
 			if populateVariables {
 				try await session.populateVariablesForAccessToken()
 			}
-			session.saveConfig()
-			loginInfo.loginKinds = session.loginKinds
+			await session.saveConfig()
+			await updateLogins()
 			if populateVariables {
 				await loadInfo()
 			}
 		} catch SessionError.network(let underlying) {
 			logger.error("Couldn't reach Tidal while refreshing session: \(underlying)")
 		} catch SessionError.notLoggedIn, SessionError.invalidCredentials {
-			loginInfo.loginKinds = session.loginKinds
-			if session.loginKinds.isEmpty {
+			await updateLogins()
+			if !service.isLoggedIn {
 				appModel.showAccount(accountID)
 			}
 		} catch {
@@ -165,8 +170,12 @@ final class TidalAccountModel: AccountModel {
 	/// Gets a new access token for one of the logins now, instead of when it expires
 	func refreshLogin(_ kind: LoginKind) async throws {
 		try await session.refreshAccessToken(of: kind)
-		session.saveConfig()
-		loginInfo.loginKinds = session.loginKinds
+		await updateLogins()
+	}
+
+	private func updateLogins() async {
+		await service.updateLogins()
+		loginInfo.loginKinds = service.loginKinds
 	}
 
 	private func startSessionRefreshLoop() {
@@ -180,11 +189,10 @@ final class TidalAccountModel: AccountModel {
 		}
 	}
 
-	/// Saves a login that just succeeded and loads what it unlocks
-	func finishLogin() {
+	/// Loads what a login that just succeeded unlocks. The session saved it already.
+	func finishLogin() async {
 		let wasLoggedOut = loginInfo.loginKinds.isEmpty
-		session.saveConfig()
-		loginInfo.loginKinds = session.loginKinds
+		await updateLogins()
 		library.refresh(force: true)
 		if wasLoggedOut {
 			accountBrowser.activate()

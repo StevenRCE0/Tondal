@@ -1,38 +1,53 @@
 import Foundation
 import Security
+import Synchronization
 
 /// The secrets of one account, kept in a single generic password item of the login keychain.
 ///
 /// The item holds named values only the provider reads, e.g. Tidal's two logins. The app never stores credentials anywhere else.
 /// It doesn't use the data protection keychain, as that needs a provisioning profile.
-final class AccountCredentials {
+/// Usable from any actor: TidalSwiftLib's session reads and writes its logins on its own.
+nonisolated final class AccountCredentials: Sendable {
 	static let keychainService = (Bundle.main.bundleIdentifier ?? "org.rcex.TidalSwift") + ".accounts"
 
+	private struct Contents {
+		/// What the item holds, read once
+		var values: [String: Data]?
+		var isRemoved = false
+	}
+
 	let accountID: StreamingAccount.ID
-	/// What the item holds, read once
-	private var values: [String: Data]?
+	private let contents = Mutex(Contents())
 
 	init(accountID: StreamingAccount.ID) {
 		self.accountID = accountID
 	}
 
 	func value(for name: String) throws -> Data? {
-		try loadedValues()[name]
-	}
-
-	func setValue(_ data: Data?, for name: String) throws {
-		var updated = try loadedValues()
-		guard updated[name] != data else { return }
-		updated[name] = data
-		try write(updated)
-	}
-
-	func removeAll() throws {
-		let status = SecItemDelete(baseQuery as CFDictionary)
-		guard status == errSecSuccess || status == errSecItemNotFound else {
-			throw KeychainError(status: status)
+		try contents.withLock { contents in
+			try loadedValues(&contents)[name]
 		}
-		values = [:]
+	}
+
+	/// Does nothing once the account's credentials were removed, so a token refresh that ends late can't bring them back
+	func setValue(_ data: Data?, for name: String) throws {
+		try contents.withLock { contents in
+			guard !contents.isRemoved else { return }
+			var updated = try loadedValues(&contents)
+			guard updated[name] != data else { return }
+			updated[name] = data
+			try write(updated)
+			contents.values = updated
+		}
+	}
+
+	/// Deletes the credentials for good, as their account is removed
+	func removeAll() throws {
+		try contents.withLock { contents in
+			contents.isRemoved = true
+			contents.values = [:]
+			try deleteItem()
+		}
 	}
 
 	private var baseQuery: [String: Any] {
@@ -43,8 +58,8 @@ final class AccountCredentials {
 		]
 	}
 
-	private func loadedValues() throws -> [String: Data] {
-		if let values {
+	private func loadedValues(_ contents: inout Contents) throws -> [String: Data] {
+		if let values = contents.values {
 			return values
 		}
 		var query = baseQuery
@@ -61,13 +76,20 @@ final class AccountCredentials {
 		default:
 			throw KeychainError(status: status)
 		}
-		values = loaded
+		contents.values = loaded
 		return loaded
 	}
 
+	private func deleteItem() throws {
+		let status = SecItemDelete(baseQuery as CFDictionary)
+		guard status == errSecSuccess || status == errSecItemNotFound else {
+			throw KeychainError(status: status)
+		}
+	}
+
 	private func write(_ newValues: [String: Data]) throws {
-		if newValues.isEmpty {
-			try removeAll()
+		guard !newValues.isEmpty else {
+			try deleteItem()
 			return
 		}
 		let data = try JSONEncoder().encode(newValues)
@@ -83,7 +105,6 @@ final class AccountCredentials {
 		} else if status != errSecSuccess {
 			throw KeychainError(status: status)
 		}
-		values = newValues
 	}
 }
 

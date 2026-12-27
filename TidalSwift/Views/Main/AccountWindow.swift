@@ -75,7 +75,7 @@ struct AccountWindow: View {
 		Group {
 			if let model, let browser = model.browser, let window {
 				AccountWindowContent(browser: browser, window: window, value: value, tidal: model as? TidalAccountModel)
-			} else if let model {
+			} else if let model, model.browser == nil {
 				UnsupportedAccountView(model: model)
 			} else if !accountExists {
 				NoAccountView()
@@ -151,8 +151,12 @@ struct AccountWindow: View {
 		appModel.windowOpened(value)
 		let model = appModel.model(for: accountID)
 		self.model = model
-		window = model?.browser?.window(value.windowID)
 		showRequestedWindows()
+		Task {
+			await model?.activate()
+			guard isRegistered, accountExists else { return }
+			window = model?.browser?.window(value.windowID)
+		}
 	}
 
 	private func showRequestedWindows() {

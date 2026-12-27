@@ -32,7 +32,7 @@ extension PlaybackSource {
 			pathExtension: stream.pathExtension,
 			isSpatialAudio: stream.isDolbyAtmos,
 			deliveredQuality: stream.audioQuality.map(AudioQualityTier.init),
-			sampleRate: stream.sampleRate,
+			sampleRate: stream.sampleRate.map(Double.init),
 			bitDepth: stream.bitDepth,
 			makeAsset: { stream.makeAsset(options: $0) },
 			download: { try await stream.download(to: $0) }

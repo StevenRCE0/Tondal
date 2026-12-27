@@ -43,7 +43,9 @@ extension ViewState {
 	@discardableResult
 	func loadPlaylistFolders() async -> Bool {
 		let confirmedBefore = library?.currentConfirmation ?? 0
-		if let session, let items = await session.playlistFolders.all()?.map({ $0.media(userId: session.userId) }) {
+		if let session, let folderItems = await session.playlistFolders.all() {
+			let userId = await session.userId
+			let items = await folderItems.mappedInBackground { $0.media(userId: userId) }
 			cache.loadedPlaylistFolderItems = items
 			showPlaylistFolders()
 			await library?.store(playlistsIn: items, confirmedBefore: confirmedBefore)

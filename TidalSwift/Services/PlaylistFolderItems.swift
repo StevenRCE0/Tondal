@@ -10,7 +10,7 @@ import Foundation
 import TidalSwiftLib
 
 /// A folder or a playlist among the library's playlists. Only Tidal has folders; every other provider's playlists are at the root.
-enum LibraryPlaylistItem: Codable, Equatable {
+nonisolated enum LibraryPlaylistItem: Codable, Equatable, Sendable {
 	case folder(PlaylistFolder)
 	/// - Parameters:
 	///   - folderId: The folder it is in, nil at the root
@@ -26,7 +26,7 @@ enum LibraryPlaylistItem: Codable, Equatable {
 	}
 }
 
-extension PlaylistFolderItem {
+nonisolated extension PlaylistFolderItem {
 	func media(userId: Int?) -> LibraryPlaylistItem {
 		switch self {
 		case let .folder(folder):
@@ -38,7 +38,7 @@ extension PlaylistFolderItem {
 }
 
 /// Reading the tree of the library's playlists and their folders
-extension Array where Element == LibraryPlaylistItem {
+nonisolated extension Array where Element == LibraryPlaylistItem {
 	var playlists: [MediaPlaylist] {
 		compactMap { item in
 			if case let .playlist(playlist, _, _) = item { playlist } else { nil }

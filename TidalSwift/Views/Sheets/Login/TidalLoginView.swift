@@ -47,7 +47,7 @@ struct TidalLoginView: View {
     .frame(width: 640)
 }
 
-private struct PreviewCredentialStore: CredentialStore {
+private nonisolated struct PreviewCredentialStore: CredentialStore {
     func credentials(for slot: CredentialSlot) throws -> Data? { nil }
     func saveCredentials(_ data: Data, for slot: CredentialSlot) throws {}
     func deleteCredentials(for slot: CredentialSlot) throws {}

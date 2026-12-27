@@ -57,7 +57,7 @@ struct AccountInfoView: View {
 			var tUser: User?
 			let tSubscription: Subscription?
 			
-			if let userId = session.userId {
+			if let userId = await session.userId {
 				tUser = await session.user(userId: userId)
 			}
 			tSubscription = await session.subscriptionInfo()

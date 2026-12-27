@@ -24,12 +24,12 @@ nonisolated struct WebLoginRequest: Hashable, Sendable {
 protocol StreamingAuthentication: AnyObject {
 	var isLoggedIn: Bool { get }
 	/// Loads stored credentials. Returns whether there were any.
-	func restoreSession() -> Bool
+	func restoreSession() async -> Bool
 	/// Writes changed credentials, e.g. after a token refresh. Called regularly and when the app quits.
 	func persistSession()
 	func refreshCredentialsIfNeeded() async throws
 	/// Removes all stored credentials
-	func logout()
+	func logout() async
 	func account() async throws -> MediaAccount
 	
 	/// Runs the device code or QR code flow, see ``StreamingLoginMethod``. Cancelling the consumer of the stream stops the polling.

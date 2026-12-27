@@ -138,7 +138,7 @@ struct AddToPlaylistView: View {
 		loadingState = .loading
 		let loaded: [MediaPlaylist]?
 		if let session = browser.session {
-			let userId = session.userId
+			let userId = await session.userId
 			loaded = await session.favorites?.userPlaylists()?.map { $0.media(userId: userId) }
 		} else {
 			loaded = try? await browser.service.libraryPlaylists().filter(\.isOwnedByUser)

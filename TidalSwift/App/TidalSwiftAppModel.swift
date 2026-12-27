@@ -138,7 +138,6 @@ final class TidalSwiftAppModel {
 			openWindows.append(value)
 		}
 		focusedWindow = value
-		model(for: value.accountID)?.activate()
 		saveOpenWindows(openWindows)
 		restoreOtherWindows()
 	}
@@ -249,10 +248,7 @@ final class TidalSwiftAppModel {
 		let account = accounts.account(id)
 		let storage = account?.storage
 		let model = model(for: id)
-		if let model {
-			model.deactivate()
-			model.service.logout()
-		}
+		model?.deactivate()
 		models[id] = nil
 		openWindows.removeAll { $0.accountID == id }
 		if focusedWindow?.accountID == id {
@@ -264,6 +260,7 @@ final class TidalSwiftAppModel {
 			StreamingProviders.provider(for: account.provider)?.removeLegacyLogin()
 		}
 		Task {
+			await model?.service.logout()
 			await model?.removeLocalContent()
 			storage?.removeAll()
 		}

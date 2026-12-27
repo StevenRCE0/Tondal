@@ -6,6 +6,8 @@ final class TidalStreamingService: StreamingService {
     /// For code that still uses TidalSwiftLib directly. New code goes through the ``StreamingService`` requirements.
     let session: Session
     var pendingWebLogin: PKCEAuthorization?
+    /// The session's logins as of the last ``updateLogins()``, for views, which can't wait for the session
+    var loginKinds: Set<LoginKind> = []
     /// The tracks loaded lately, so playing one by its ID doesn't load it again
     private var knownTracks: [Int: Track] = [:]
     private static let knownTracksLimit = 5000
@@ -31,14 +33,18 @@ final class TidalStreamingService: StreamingService {
     }
 
     /// Maps tracks to ``MediaTrack``s and keeps them for ``knownTrack(_:)``
-    func media(_ tracks: [Track]) -> [MediaTrack] {
+    func media(_ tracks: [Track]) async -> [MediaTrack] {
+        remember(tracks)
+        return await tracks.mappedInBackground(\.media)
+    }
+
+    func remember(_ tracks: [Track]) {
         if knownTracks.count + tracks.count > Self.knownTracksLimit {
             knownTracks.removeAll(keepingCapacity: true)
         }
         for track in tracks {
             knownTracks[track.id] = track
         }
-        return tracks.map(\.media)
     }
 
     func knownTrack(_ id: Int) -> Track? {
@@ -52,8 +58,12 @@ final class TidalStreamingService: StreamingService {
         return value
     }
 
-    func favorites() throws -> Favorites {
-        guard let favorites = session.favorites else {
+    func updateLogins() async {
+        loginKinds = await session.loginKinds
+    }
+
+    func favorites() async throws -> Favorites {
+        guard let favorites = await session.favorites else {
             throw StreamingServiceError.notLoggedIn
         }
         return favorites

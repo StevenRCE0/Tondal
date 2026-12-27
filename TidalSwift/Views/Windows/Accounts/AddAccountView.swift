@@ -95,8 +95,10 @@ struct AddAccountView: View {
         guard let pending else { return }
         self.pending = nil
         guard !pending.isAdded else { return }
-        pending.service.logout()
         try? pending.credentials.removeAll()
+        Task {
+            await pending.service.logout()
+        }
     }
 
     private func finish() {

@@ -20,9 +20,8 @@ struct TidalProvider: StreamingProvider {
 	
 	func adoptLegacyLogin(into credentials: AccountCredentials) -> Bool {
 		let legacyStore = legacyStore
-		let legacy = Session(config: nil, credentialStore: legacyStore)
-		// Loading also moves what even older versions kept in UserDefaults into the Keychain items
-		guard !legacy.loginKinds.isEmpty, legacy.loadSession() else { return false }
+		// Also moves what even older versions kept in UserDefaults into the Keychain items
+		guard legacyStore.adoptLegacyDefaults() else { return false }
 		do {
 			for slot in CredentialSlot.allCases {
 				try credentials.setValue(legacyStore.credentials(for: slot), for: slot.rawValue)
@@ -35,12 +34,16 @@ struct TidalProvider: StreamingProvider {
 	}
 	
 	func removeLegacyLogin() {
-		Session(config: nil, credentialStore: legacyStore).deletePersistentInformation()
+		do {
+			try legacyStore.removeAll()
+		} catch {
+			logger.error("Couldn't delete the login of an earlier version: \(error, privacy: .public)")
+		}
 	}
 }
 
 /// Keeps a session's logins in its account's Keychain item, one value per slot
-struct TidalCredentialStore: CredentialStore {
+nonisolated struct TidalCredentialStore: CredentialStore {
 	let account: AccountCredentials
 	
 	func credentials(for slot: CredentialSlot) throws -> Data? {

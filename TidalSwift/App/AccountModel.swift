@@ -22,8 +22,8 @@ protocol AccountModel<Service>: AnyObject, Observable {
 	/// The state of the account's main window. Nil if its service has no library to browse.
 	var browser: AccountBrowser? { get }
 
-	/// Starts what the account's window needs, as it opens
-	func activate()
+	/// Restores the login, then starts what the account's window needs, as it opens
+	func activate() async
 	/// Stops what ``activate()`` started, as the account is removed
 	func deactivate()
 	/// The app came to the front
@@ -31,7 +31,7 @@ protocol AccountModel<Service>: AnyObject, Observable {
 	/// Loads ``info`` and keeps the account's name in the account list current
 	func loadInfo() async
 	/// A login just succeeded: saves it and starts what it unlocks
-	func finishLogin()
+	func finishLogin() async
 	/// Writes changed credentials and state. Called regularly and when the app quits.
 	func saveState()
 	/// Deletes what the account keeps on this device apart from its credentials and settings, e.g. downloads, as it's removed
@@ -58,6 +58,7 @@ final class ServiceAccountModel<Service: StreamingService>: AccountModel {
 	let browser: AccountBrowser?
 	private(set) var info: MediaAccount?
 	@ObservationIgnored private unowned let appModel: TidalSwiftAppModel
+	@ObservationIgnored private let restoration: Task<Void, Never>
 	@ObservationIgnored private var isActive = false
 
 	init(account: StreamingAccount, service: Service, appModel: TidalSwiftAppModel) {
@@ -66,7 +67,9 @@ final class ServiceAccountModel<Service: StreamingService>: AccountModel {
 		self.appModel = appModel
 		let streaming = StreamingServiceRegistry(services: [service])
 		self.streaming = streaming
-		_ = service.restoreSession()
+		restoration = Task {
+			_ = await service.restoreSession()
+		}
 		let accountID = account.id
 		browser = service.supports(.library) ? AccountBrowser(
 			accountID: accountID,
@@ -83,8 +86,9 @@ final class ServiceAccountModel<Service: StreamingService>: AccountModel {
 		PlaybackContext(accountID: accountID, session: nil, streaming: streaming, offline: nil)
 	}
 
-	func activate() {
-		guard !isActive else { return }
+	func activate() async {
+		await restoration.value
+		guard !isActive, appModel.accounts.account(accountID) != nil else { return }
 		guard service.isLoggedIn else {
 			appModel.showAccount(accountID)
 			return
@@ -124,10 +128,10 @@ final class ServiceAccountModel<Service: StreamingService>: AccountModel {
 		browser?.saveState()
 	}
 
-	func finishLogin() {
+	func finishLogin() async {
 		service.persistSession()
 		browser?.library.refresh(force: true)
-		activate()
+		await activate()
 		Task {
 			await loadInfo()
 		}
